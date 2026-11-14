@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.1.4] - 2026-11-15
+- Changed the `quality-baseline` preset model from `gemini-3.8-flash` to `gemini-4-hydrogen`.
+
 ## [0.1.3] - 2026-10-22
 - Changed the default Gemini model from `gemini-3.7-flash` to `gemini-3.8-flash` and updated related tests and documentation.
 - Preserve existing line boundaries during local LLM resegmentation by default, with a CLI option to disable enforcement.
