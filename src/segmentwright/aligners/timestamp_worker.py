@@ -9,6 +9,7 @@ import unicodedata
 import soundfile as sf
 import torch
 from boundary_repair import repair_boundary
+from cohere_mapping import cohere_bounds
 
 
 def segments(lines, lang):
@@ -97,18 +98,13 @@ class Cohere:
         if lang == "en":
             spans = project(lines, words, offset)
         else:
-            targets = self.proc._alignment_targets(text, lang)[0]
-            offsets = self.proc.tokenizer(
-                text, add_special_tokens=False, return_offsets_mapping=True
-            )["offset_mapping"]
-            bounds = [(w, a, b) for (w, ids), (a, b) in zip(targets, offsets, strict=True) if ids]
-            assert [w for w, a, b in bounds] == [w for w, a, b in words]
+            bounds = cohere_bounds(self.proc, text, lang, words)
             spans = []
             pos = 0
             for line in lines:
                 times = [
                     (start, end)
-                    for (_, a, b), (_, start, end) in zip(bounds, words, strict=True)
+                    for (a, b), (_, start, end) in zip(bounds, words, strict=True)
                     if a < pos + len(line) and b > pos
                 ]
                 spans.append(

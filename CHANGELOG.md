@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+- Fixed Japanese Cohere alignment for characters encoded as multiple byte tokens.
+  Update the isolated Cohere worker using `requirements-cohere.txt` as described in the README.
+
 ## [0.2.0] - 2026-12-12
 - Made Cohere Transcribe 2.0 2B the default aligner, retained Parakeet as a legacy option, added experimental Nemotron Ultra V2 support, and added `--repair` / `--no-repair` to control Segmentwright’s timing corrections.
 

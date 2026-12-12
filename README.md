@@ -143,8 +143,13 @@ the project virtual environment after `uv sync`. Its Transformers dependency is 
 
 ```bash
 uv venv --python 3.12 .venv/alignment-runtimes/cohere
-uv pip install --python .venv/alignment-runtimes/cohere/bin/python 'transformers[torch,audio]==5.27.0' soundfile fugashi unidic-lite
+uv pip install --python .venv/alignment-runtimes/cohere/bin/python -r requirements-cohere.txt
 ```
+
+For an existing Cohere worker, rerun only the install command with that worker's interpreter.
+The pinned [Transformers revision](https://github.com/huggingface/transformers/commit/7e9e270f4cc745639346a7a334924d672c1866fd)
+restores characters encoded as multiple byte tokens during Japanese alignment. Workers on
+Transformers 5.27.0 need this update even after you run `uv sync` in the main environment.
 
 For the experimental Nemotron backend, install its companion runtime in a second worker environment.
 
