@@ -33,6 +33,7 @@ from .ollama import ManagedOllamaServer, OllamaRuntimeConfig, OllamaRuntimeStatu
 from .preflight import run_preflight_checks
 from .prompts import PromptSpec, resolve_prompt
 from .qa.long_omission import LongOmission, LongOmissionReport, detect_long_omissions
+from .qa.onset_repair import repair_onsets
 from .qa.token_gap_guard import TokenGapGuardResult, apply_token_gap_guard
 from .resegmentation.artifacts import write_resegmentation_artifacts
 from .resegmentation.local_llm import OllamaSegmentationConfig, call_ollama_resegmentation
@@ -339,58 +340,13 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
         },
     )
 
-    cues = [
-        SrtCue(start_sec=line.start_sec, end_sec=line.end_sec, text=line.text)
-        for processed in processed_chunks
-        for line in processed.line_spans
-    ]
-    all_line_spans = [line for processed in processed_chunks for line in processed.line_spans]
-    write_json(
-        config.artifacts_dir / "alignment.json",
-        {
-            "schema": "segmentwright.alignment.v1",
-            "chunks": [processed.raw_alignment for processed in processed_chunks],
-        },
+    stable_cues = write_alignment_and_srt_artifacts(
+        config=config,
+        vad_result=vad_result,
+        duration_sec=duration_sec,
+        processed_chunks=processed_chunks,
+        retry_trace=retry_trace,
     )
-    write_json(
-        config.artifacts_dir / "chunk_qa.json",
-        {
-            "schema": "segmentwright.chunk_qa.v1",
-            "chunks": [
-                {
-                    "chunk_id": processed.chunk.chunk_id,
-                    "parent_id": processed.chunk.parent_id,
-                    "start_sec": processed.chunk.start_sec,
-                    "end_sec": processed.chunk.end_sec,
-                    "qa_report": processed.qa_report.to_dict(),
-                }
-                for processed in processed_chunks
-            ],
-        },
-    )
-    qa_report = detect_long_omissions(
-        speech_segments=vad_result.speech_segments,
-        line_spans=all_line_spans,
-        threshold_sec=config.long_omission_sec,
-        coverage_gap_merge_sec=config.coverage_gap_merge_sec,
-    )
-    write_json(config.artifacts_dir / "qa_report.json", qa_report.to_dict())
-    if qa_report.has_long_omissions:
-        logger.warning(
-            "Detected %d long omission candidate(s) after retry processing",
-            len(qa_report.long_omissions),
-        )
-    write_retry_trace_artifact(config.artifacts_dir, retry_trace)
-    stable_cues = stabilize_cues(cues)
-    write_json(
-        config.artifacts_dir / "final_assembly.json",
-        build_final_assembly_report(
-            input_cues=cues,
-            output_cues=stable_cues,
-            source_duration_sec=duration_sec,
-        ).to_dict(),
-    )
-    config.output_path.write_text(format_srt(stable_cues), encoding="utf-8")
     reporter.stage_end("Finalize", details=format_count(len(stable_cues), "cue"))
     return len(stable_cues)
 
@@ -821,12 +777,12 @@ def write_alignment_and_srt_artifacts(
     processed_chunks: list[ProcessedChunk],
     retry_trace: list[dict[str, Any]],
 ) -> list[SrtCue]:
-    cues = [
-        SrtCue(start_sec=line.start_sec, end_sec=line.end_sec, text=line.text)
-        for processed in processed_chunks
-        for line in processed.line_spans
-    ]
     all_line_spans = [line for processed in processed_chunks for line in processed.line_spans]
+    stable_lines = stabilize_cues(all_line_spans)
+    corrections = []
+    if config.repair:
+        stable_lines, corrections = repair_onsets(stable_lines, vad_result.speech_segments)
+    stable_cues = [SrtCue(line.start_sec, line.end_sec, line.text) for line in stable_lines]
     write_json(
         config.artifacts_dir / "alignment.json",
         {
@@ -852,26 +808,27 @@ def write_alignment_and_srt_artifacts(
     )
     qa_report = detect_long_omissions(
         speech_segments=vad_result.speech_segments,
-        line_spans=all_line_spans,
+        line_spans=stable_lines,
         threshold_sec=config.long_omission_sec,
         coverage_gap_merge_sec=config.coverage_gap_merge_sec,
     )
     write_json(config.artifacts_dir / "qa_report.json", qa_report.to_dict())
     if qa_report.has_long_omissions:
         logger.warning(
-            "Detected %d long omission candidate(s) after transcript import processing",
+            "Detected %d long omission candidate(s) during final assembly",
             len(qa_report.long_omissions),
         )
     write_retry_trace_artifact(config.artifacts_dir, retry_trace)
-    stable_cues = stabilize_cues(cues)
-    write_json(
-        config.artifacts_dir / "final_assembly.json",
-        build_final_assembly_report(
-            input_cues=cues,
-            output_cues=stable_cues,
-            source_duration_sec=duration_sec,
-        ).to_dict(),
-    )
+    assembly = build_final_assembly_report(
+        input_cues=all_line_spans,
+        output_cues=stable_cues,
+        source_duration_sec=duration_sec,
+    ).to_dict()
+    assembly["onset_repair"] = {
+        "enabled": config.repair,
+        "corrections": [asdict(change) for change in corrections],
+    }
+    write_json(config.artifacts_dir / "final_assembly.json", assembly)
     config.output_path.write_text(format_srt(stable_cues), encoding="utf-8")
     return stable_cues
 

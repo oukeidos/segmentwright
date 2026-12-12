@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+- Added a shared onset check to `--repair` for subtitles whose first alignment unit
+  spans a pause. Corrections are recorded in `final_assembly.json`.
 - Exposed the original Cohere and Nemotron alignment units in `LineSpan.token_spans` and
   `alignment.json`, with timestamps in source seconds.
 - Fixed Japanese Cohere alignment for characters encoded as multiple byte tokens.

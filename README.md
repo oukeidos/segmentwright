@@ -38,6 +38,11 @@ a learned boundary head. Nemotron Ultra V2 combines CTC alignment with learned b
 These model-level operations also run with `--no-repair`, which skips Segmentwright’s own timing
 corrections.
 
+With repair enabled, all aligners share a final check for subtitles that start too early.
+The check moves the start to a later speech onset only when the first alignment unit
+spans the pause and the surrounding speech supports the move. It preserves the subtitle
+text and end time and requires no extra model calls.
+
 Supported languages:
 
 | Language | Code | Default alignment model | Legacy Parakeet |
@@ -307,7 +312,7 @@ settings are left to the selected model defaults.
 
 | Flag | Description |
 | --- | --- |
-| `--repair` / `--no-repair` | Enable or skip product timing correction (default on). Cohere and Nemotron verify suspect edges locally within the chunk; Parakeet uses the token-gap guard. Model decoding and final SRT stabilization are the same in both modes. |
+| `--repair` / `--no-repair` | Enable or skip timing correction (default on). Cohere and Nemotron verify suspect edges locally. Parakeet uses the token-gap guard. All three share the final onset check. Model decoding and SRT stabilization run in both modes. |
 | `--alignment-model` | `cohere` (default), `parakeet` (legacy, chosen by language), or `nemotron` (experimental). Full checkpoint IDs are accepted; custom legacy IDs use the Parakeet loader. |
 
 ### VAD and Chunk Planning
@@ -350,6 +355,11 @@ Parakeet stores them on each entry in `line_spans`. These are the original align
 in seconds from the start of the source media. Timing repair may move a subtitle boundary
 past an original unit. Unit sizes vary by model and language. A null score means the
 aligner supplied no unit score.
+
+`final_assembly.json` records the final onset corrections under `onset_repair`, including
+the one-based SRT cue number and the original and corrected start times. The final
+`qa_report.json` uses the assembled subtitle times. Chunk diagnostics retain the
+alignment results from before the final onset check.
 
 ## Troubleshooting
 

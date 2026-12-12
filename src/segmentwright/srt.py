@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+
+from .aligners.base import LineSpan
 
 
 @dataclass(frozen=True)
@@ -53,10 +55,10 @@ def format_srt(cues: list[SrtCue]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def stabilize_cues(cues: list[SrtCue], min_duration_sec: float = 0.05) -> list[SrtCue]:
+def stabilize_cues[T: (SrtCue, LineSpan)](cues: list[T], min_duration_sec: float = 0.05) -> list[T]:
     if min_duration_sec <= 0:
         raise ValueError("min_duration_sec must be greater than 0")
-    stable: list[SrtCue] = []
+    stable: list[T] = []
     cursor = 0.0
     for cue in sorted(cues, key=lambda item: (item.start_sec, item.end_sec)):
         if not cue.text.strip():
@@ -65,14 +67,14 @@ def stabilize_cues(cues: list[SrtCue], min_duration_sec: float = 0.05) -> list[S
             raise ValueError(f"Non-finite cue timestamp: {cue}")
         start = max(0.0, cue.start_sec, cursor)
         end = max(cue.end_sec, start + min_duration_sec)
-        stable.append(SrtCue(start_sec=start, end_sec=end, text=cue.text))
+        stable.append(replace(cue, start_sec=start, end_sec=end))
         cursor = end
     return stable
 
 
 def build_final_assembly_report(
     *,
-    input_cues: list[SrtCue],
+    input_cues: list[SrtCue] | list[LineSpan],
     output_cues: list[SrtCue],
     source_duration_sec: float,
 ) -> FinalAssemblyReport:
