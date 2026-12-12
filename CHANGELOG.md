@@ -1,15 +1,8 @@
 # Changelog
 
-## [Unreleased]
-- Join detached punctuation to neighboring text within a chunk before alignment.
-  Report the chunk and, when known, the affected lines on alignment failures.
-- Record reasons for moving or keeping candidate subtitle starts in `final_assembly.json`.
-- Added a shared onset check to `--repair` for subtitles whose first alignment unit
-  spans a pause. Corrections are recorded in `final_assembly.json`.
-- Exposed the original Cohere and Nemotron alignment units in `LineSpan.token_spans` and
-  `alignment.json`, with timestamps in source seconds.
-- Fixed Japanese Cohere alignment for characters encoded as multiple byte tokens.
-  Update the isolated Cohere worker using `requirements-cohere.txt` as described in the README.
+## [0.2.1] - 2026-12-12
+- Fixed Japanese character alignment in Cohere and joined standalone punctuation to nearby text. Update the Cohere worker with `requirements-cohere.txt` as described in the README.
+- Improved `--repair` for subtitles that start too early across all aligners. Diagnostics now include alignment timestamps, repair decisions and failure locations.
 
 ## [0.2.0] - 2026-12-12
 - Made Cohere Transcribe 2.0 2B the default aligner, retained Parakeet as a legacy option, added experimental Nemotron Ultra V2 support, and added `--repair` / `--no-repair` to control Segmentwright’s timing corrections.
