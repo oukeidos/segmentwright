@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+- Join detached punctuation to neighboring text within a chunk before alignment.
+  Report the chunk and, when known, the affected lines on alignment failures.
+- Record reasons for moving or keeping candidate subtitle starts in `final_assembly.json`.
 - Added a shared onset check to `--repair` for subtitles whose first alignment unit
   spans a pause. Corrections are recorded in `final_assembly.json`.
 - Exposed the original Cohere and Nemotron alignment units in `LineSpan.token_spans` and

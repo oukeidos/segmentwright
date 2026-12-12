@@ -5,6 +5,12 @@ from itertools import groupby
 from operator import itemgetter
 
 
+class CohereMappingError(ValueError):
+    def __init__(self, message: str, end: int):
+        super().__init__(message)
+        self.end = end
+
+
 def _source_units(tokenizer, text: str) -> Iterator[tuple[str, int, int]]:
     encoded = tokenizer(text, add_special_tokens=False, return_offsets_mapping=True)
     pieces = zip(encoded.tokens(), encoded["offset_mapping"], strict=True)
@@ -28,13 +34,14 @@ def cohere_bounds(processor, text: str, lang: str, words) -> list[tuple[int, int
     bounds = []
     for (target, labels), (unit, start, end) in zip(targets, units, strict=True):
         if target != unit:
-            raise ValueError(
+            raise CohereMappingError(
                 f"Cohere target mismatch at offsets {start}:{end}. "
-                "Check the Transformers revision in the Cohere worker setup."
+                "Check the Transformers revision in the Cohere worker setup.",
+                end,
             )
         if labels:
             if len(bounds) >= len(words) or words[len(bounds)][0] != unit:
-                raise ValueError(f"Cohere timestamp mismatch at offsets {start}:{end}")
+                raise CohereMappingError(f"Cohere timestamp mismatch at offsets {start}:{end}", end)
             bounds.append((start, end))
     if len(bounds) != len(words):
         raise ValueError("Extra Cohere timestamps without source offsets")

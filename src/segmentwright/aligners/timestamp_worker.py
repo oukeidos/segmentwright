@@ -4,12 +4,13 @@ import difflib
 import json
 import os
 import sys
+import traceback
 import unicodedata
 
 import soundfile as sf
 import torch
 from boundary_repair import repair_boundary
-from cohere_mapping import cohere_bounds
+from cohere_mapping import CohereMappingError, cohere_bounds
 
 
 def segments(lines, lang):
@@ -231,9 +232,19 @@ def process(engine, request):
         start = max(0, round(a * sr))
         return engine.align(audio[start : round(b * sr)], lines, lang, start / sr)[0]
 
-    spans, units, groups = engine.align(audio, lines, lang, 0)
-    if any(None in span for span in spans):
-        raise ValueError("Incomplete alignment for transcript chunk")
+    try:
+        spans, units, groups = engine.align(audio, lines, lang, 0)
+    except CohereMappingError as exc:
+        # A token can include the space before its word. Locate its last character.
+        pos = 0
+        for i, line in enumerate(lines):
+            if pos < exc.end <= pos + len(line):
+                return {"error": str(exc), "indices": [i]}
+            pos += len(line) + 1
+        raise
+    missing = [i for i, span in enumerate(spans) if None in span]
+    if missing:
+        return {"error": "Missing alignment timestamps", "indices": missing}
     records = []
     for i, (line, raw) in enumerate(zip(lines, spans, strict=True)):
         tokens = [(a, b) for w, a, b in units if a >= raw[0] - 1e-6 and b <= raw[1] + 1e-6]
@@ -264,9 +275,12 @@ def main():
     engine = (Cohere if backend == "cohere" else Nemotron)(path, device)
     print("ready", file=out, flush=True)
     for line in sys.stdin:
-        print(
-            json.dumps(process(engine, json.loads(line)), ensure_ascii=False), file=out, flush=True
-        )
+        try:
+            reply = process(engine, json.loads(line))
+        except Exception as exc:
+            traceback.print_exc()
+            reply = {"error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+        print(json.dumps(reply, ensure_ascii=False), file=out, flush=True)
 
 
 if __name__ == "__main__":

@@ -4,10 +4,12 @@ import json
 import logging
 import traceback
 from dataclasses import asdict, dataclass, is_dataclass, replace
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 from .aligners.base import LineSpan
+from .aligners.lines import AlignmentInput, ChunkAlignmentError, prepare_lines
 from .aligners.parakeet import ParakeetAlignerBackend
 from .aligners.timestamp import TimestampBackend
 from .cache import TranscriptCache, TranscriptCacheKey, hash_file
@@ -88,6 +90,10 @@ class SegmentedChunk:
     transcription: GeminiTranscriptionResult
     alignment_lines: list[str]
     segmentation_report: dict[str, Any]
+
+    @cached_property
+    def alignment_input(self) -> AlignmentInput:
+        return prepare_lines(self.alignment_lines)
 
 
 @dataclass
@@ -780,8 +786,11 @@ def write_alignment_and_srt_artifacts(
     all_line_spans = [line for processed in processed_chunks for line in processed.line_spans]
     stable_lines = stabilize_cues(all_line_spans)
     corrections = []
+    holds = []
     if config.repair:
-        stable_lines, corrections = repair_onsets(stable_lines, vad_result.speech_segments)
+        stable_lines, corrections = repair_onsets(
+            stable_lines, vad_result.speech_segments, holds=holds
+        )
     stable_cues = [SrtCue(line.start_sec, line.end_sec, line.text) for line in stable_lines]
     write_json(
         config.artifacts_dir / "alignment.json",
@@ -827,6 +836,7 @@ def write_alignment_and_srt_artifacts(
     assembly["onset_repair"] = {
         "enabled": config.repair,
         "corrections": [asdict(change) for change in corrections],
+        "holds": [asdict(hold) for hold in holds],
     }
     write_json(config.artifacts_dir / "final_assembly.json", assembly)
     config.output_path.write_text(format_srt(stable_cues), encoding="utf-8")
@@ -1327,7 +1337,16 @@ def run_alignment_stage(
         stage_name,
         details=f"{alignment_model}, {format_count(len(segmented), 'chunk')}",
     )
+    for item in segmented:
+        prepared = item.alignment_input
+        if prepared.punctuation:
+            action = "joined to neighboring text" if prepared.lines else "no timed cue emitted"
+            reporter.warning(
+                f"Chunk {item.chunk.chunk_id}: {len(prepared.punctuation)} punctuation-only "
+                f"line(s), {action}"
+            )
     if all(is_empty_segmented_chunk(item) for item in segmented):
+        punctuation_only = any(item.alignment_input.punctuation for item in segmented)
         lifecycle.record(
             stage_id=stage_id,
             generation=generation,
@@ -1338,7 +1357,7 @@ def run_alignment_stage(
             event="skipped",
             local=True,
             details={
-                "reason": "all_transcripts_empty",
+                "reason": "no_spoken_lines" if punctuation_only else "all_transcripts_empty",
                 "language": config.language,
                 "chunk_count": len(segmented),
             },
@@ -1351,7 +1370,11 @@ def run_alignment_stage(
             )
             for item in segmented
         ]
-        reporter.stage_end(stage_name, status="skipped", details="all transcripts empty")
+        reporter.stage_end(
+            stage_name,
+            status="skipped",
+            details="no spoken lines" if punctuation_only else "all transcripts empty",
+        )
         return processed
 
     aligner = (
@@ -1404,6 +1427,11 @@ def run_alignment_stage(
                         speech_segments=speech_segments,
                         aligner=aligner,
                     )
+            skipped = processed_item.raw_alignment.get("skipped_source_lines")
+            if skipped:
+                reporter.warning(
+                    f"Chunk {item.chunk.chunk_id}: no alignment targets for lines {skipped}"
+                )
             processed.append(processed_item)
             reporter.stage_progress(
                 stage_name,
@@ -1792,56 +1820,16 @@ def align_chunk(
 ) -> ProcessedChunk:
     if chunk.audio_path is None:
         raise ValueError(f"Chunk has no audio path: {chunk.chunk_id}")
-    chunk_speech = clip_speech_segments_absolute(
-        speech_segments=speech_segments,
-        chunk_start_sec=chunk.start_sec,
-        chunk_end_sec=chunk.end_sec,
-    )
     alignment_lines, segmentation_report = prepare_alignment_lines(
         config=config,
         chunk=chunk,
         transcription=transcription,
     )
-    if is_empty_transcript(transcription) and not alignment_lines:
-        return align_empty_segmented_chunk(
-            config=config,
-            segmented=SegmentedChunk(
-                chunk=chunk,
-                transcription=transcription,
-                alignment_lines=alignment_lines,
-                segmentation_report=segmentation_report,
-            ),
-            speech_segments=speech_segments,
-        )
-    if isinstance(aligner, TimestampBackend):
-        aligner.configure(config.repair, chunk_speech)
-    result = aligner.align(
-        chunk.audio_path,
-        alignment_lines,
-        chunk.start_sec,
-    )
-    guarded = apply_legacy_repair(config, result.line_spans, chunk_speech)
-    qa_report = detect_long_omissions(
-        speech_segments=chunk_speech,
-        line_spans=guarded.line_spans,
-        threshold_sec=config.long_omission_sec,
-        coverage_gap_merge_sec=config.coverage_gap_merge_sec,
-    )
-    raw_alignment = {
-        **result.raw,
-        "chunk_id": chunk.chunk_id,
-        "parent_id": chunk.parent_id,
-        "segmentation": segmentation_report,
-        "token_gap_guard": guarded.to_dict(),
-        "qa_report": qa_report.to_dict(),
-    }
-    return ProcessedChunk(
-        chunk=chunk,
-        transcript=transcription.transcript,
-        gemini_call_metadata=transcription.metadata,
-        line_spans=guarded.line_spans,
-        raw_alignment=raw_alignment,
-        qa_report=qa_report,
+    return align_segmented_chunk(
+        config=config,
+        segmented=SegmentedChunk(chunk, transcription, alignment_lines, segmentation_report),
+        speech_segments=speech_segments,
+        aligner=aligner,
     )
 
 
@@ -1869,11 +1857,13 @@ def align_segmented_chunk(
     )
     if isinstance(aligner, TimestampBackend):
         aligner.configure(config.repair, chunk_speech)
-    result = aligner.align(
-        chunk.audio_path,
-        segmented.alignment_lines,
-        chunk.start_sec,
-    )
+    prepared = segmented.alignment_input
+    try:
+        result = aligner.align(chunk.audio_path, prepared.lines, chunk.start_sec)
+    except Exception as exc:
+        error = ChunkAlignmentError(alignment_backend(config), chunk, prepared, exc)
+        logger.error("%s", error)
+        raise error from exc
     guarded = apply_legacy_repair(config, result.line_spans, chunk_speech)
     qa_report = detect_long_omissions(
         speech_segments=chunk_speech,
@@ -1883,6 +1873,12 @@ def align_segmented_chunk(
     )
     raw_alignment = {
         **result.raw,
+        "punctuation": prepared.punctuation,
+        "skipped_source_lines": [
+            number
+            for i in result.raw.get("empty_target_indices", [])
+            for number in prepared.source_numbers[i]
+        ],
         "chunk_id": chunk.chunk_id,
         "parent_id": chunk.parent_id,
         "segmentation": segmented.segmentation_report,
@@ -1919,9 +1915,9 @@ def align_empty_segmented_chunk(
         threshold_sec=config.long_omission_sec,
         coverage_gap_merge_sec=config.coverage_gap_merge_sec,
     )
-    # Empty transcripts accepted after normal model completion must not trigger
-    # VAD-based retry. VAD disagreement is preserved as diagnostics only.
-    qa_report = replace(diagnostic_qa_report, long_omissions=[])
+    # Only transcripts accepted as empty suppress VAD-based retry.
+    marks = segmented.alignment_input.punctuation
+    qa_report = diagnostic_qa_report if marks else replace(diagnostic_qa_report, long_omissions=[])
     vad_speech_duration_sec = sum(segment.duration_sec for segment in chunk_speech)
     warnings = ["empty_transcript_with_vad_activity"] if vad_speech_duration_sec > 0 else []
     raw_alignment = {
@@ -1933,20 +1929,22 @@ def align_empty_segmented_chunk(
         "line_count": 0,
         "failed": False,
         "skipped": True,
-        "skip_reason": "empty_transcript",
+        "skip_reason": "punctuation_only" if marks else "empty_transcript",
+        "punctuation": marks,
         "chunk_id": chunk.chunk_id,
         "parent_id": chunk.parent_id,
         "segmentation": segmented.segmentation_report,
-        "empty_transcript": {
-            "accepted": True,
-            "vad_speech_duration_sec": vad_speech_duration_sec,
-            "warnings": warnings,
-        },
         "vad_diagnostic_qa_report": diagnostic_qa_report.to_dict(),
         "token_gap_guard": apply_token_gap_guard([], speech_segments=chunk_speech).to_dict(),
         "qa_report": qa_report.to_dict(),
-        "qa_suppressed_reason": "empty_transcript_accepted_no_vad_retry",
     }
+    if not marks:
+        raw_alignment["empty_transcript"] = {
+            "accepted": True,
+            "vad_speech_duration_sec": vad_speech_duration_sec,
+            "warnings": warnings,
+        }
+        raw_alignment["qa_suppressed_reason"] = "empty_transcript_accepted_no_vad_retry"
     return ProcessedChunk(
         chunk=chunk,
         transcript=segmented.transcription.transcript,
@@ -1962,7 +1960,11 @@ def is_empty_transcript(transcription: GeminiTranscriptionResult) -> bool:
 
 
 def is_empty_segmented_chunk(segmented: SegmentedChunk) -> bool:
-    return is_empty_transcript(segmented.transcription) and not segmented.alignment_lines
+    if segmented.alignment_input.lines:
+        return False
+    if segmented.alignment_input.punctuation or is_empty_transcript(segmented.transcription):
+        return True
+    raise ValueError(f"No alignment lines for nonempty chunk {segmented.chunk.chunk_id}")
 
 
 def direct_segmentation_report(
@@ -2658,6 +2660,7 @@ def write_error_artifact(
                 "type": type(error).__name__,
                 "message": str(error),
                 "traceback": traceback.format_exception(error),
+                **({"alignment": error.context} if isinstance(error, ChunkAlignmentError) else {}),
             },
         },
     )

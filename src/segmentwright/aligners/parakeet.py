@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .base import AlignerBackend, AlignmentResult, LineSpan, TokenSpan
+from .lines import UnalignedLinesError
 
 DEFAULT_JAPANESE_PARAKEET_MODEL = "nvidia/parakeet-tdt_ctc-0.6b-ja"
 DEFAULT_ENGLISH_PARAKEET_MODEL = "nvidia/parakeet-ctc-0.6b"
@@ -86,7 +87,9 @@ class ParakeetAlignerBackend(AlignerBackend):
         ]
         target_ids = [token_id for token_ids in tokenized_lines for token_id in token_ids]
         if not target_ids:
-            raise AlignmentError("Parakeet alignment target is empty after CTC normalization")
+            raise UnalignedLinesError(
+                "Empty alignment target after CTC normalization", list(range(len(clean_lines)))
+            )
 
         waveform, valid_frames, emissions, aligned_tokens, scores = self._run_ctc_alignment(
             audio_path=audio_path,
@@ -247,13 +250,11 @@ def decode_audio_for_alignment(
     decoded_sample_rate = int(samples.sample_rate)
     if decoded_sample_rate != sample_rate:
         raise AlignmentError(
-            "TorchCodec returned an unexpected sample rate: "
-            f"{decoded_sample_rate} != {sample_rate}"
+            f"TorchCodec returned an unexpected sample rate: {decoded_sample_rate} != {sample_rate}"
         )
     if waveform.ndim != 2 or waveform.shape[0] == 0:
         raise AlignmentError(
-            "TorchCodec returned an unexpected audio tensor shape: "
-            f"{tuple(waveform.shape)}"
+            f"TorchCodec returned an unexpected audio tensor shape: {tuple(waveform.shape)}"
         )
     waveform = waveform.mean(dim=0)
     if waveform.numel() == 0:
@@ -318,9 +319,7 @@ def resolve_ctc_forward_logits(*, forward_output: Any, decoder: Any) -> tuple[An
     if len(forward_output) >= 3:
         logits_or_log_probs, encoded_len = forward_output[0], forward_output[1]
         return logits_or_log_probs, encoded_len
-    raise RuntimeError(
-        "Unexpected Parakeet forward output: expected encoder output or CTC logits"
-    )
+    raise RuntimeError("Unexpected Parakeet forward output: expected encoder output or CTC logits")
 
 
 def tokenize_for_nemo_bpe_ctc(tokenizer: Any, text: str, *, language: str = "ja") -> list[int]:
@@ -484,6 +483,7 @@ def build_raw_alignment(
         "line_count": len(clean_lines),
         "aligned_lines": len(line_spans),
         "skipped_empty_target_lines": sum(1 for token_ids in tokenized_lines if not token_ids),
+        "empty_target_indices": [i for i, ids in enumerate(tokenized_lines) if not ids],
         "target_units": len(target_ids),
         "aligned_units": len(ctc_spans),
         "zero_or_negative_units": zero_or_negative,

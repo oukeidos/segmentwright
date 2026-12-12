@@ -33,6 +33,30 @@ def test_projection_keeps_coverage_threshold_and_skips_unmatched_words(worker):
     assert groups == [[words[0], words[2]], []]
 
 
+def test_worker_reports_all_lines_missing_times(worker, monkeypatch):
+    monkeypatch.setattr(worker.sf, "read", lambda *a, **kw: (SimpleNamespace(ndim=1), 16000))
+    request = dict(
+        language="ja", offset=0, path="chunk.wav", lines=["a", "b", "c"], repair=True, speech=[]
+    )
+    engine = SimpleNamespace(align=lambda *args: ([[None, None], [0, 0.1], [None, None]], [], []))
+    assert worker.process(engine, request)["indices"] == [0, 2]
+
+
+def test_worker_reports_mapping_error_across_separator(worker, monkeypatch):
+    monkeypatch.setattr(worker.sf, "read", lambda *a, **kw: (SimpleNamespace(ndim=1), 16000))
+
+    def fail(*args):
+        raise worker.CohereMappingError("missing", 4)
+
+    request = dict(
+        language="ja", offset=0, path="chunk.wav", lines=["はい", "嫉妬?"], repair=True, speech=[]
+    )
+    assert worker.process(SimpleNamespace(align=fail), request) == {
+        "error": "missing",
+        "indices": [1],
+    }
+
+
 @pytest.mark.parametrize("model", [COHERE_MODEL, NEMOTRON_MODEL])
 @pytest.mark.parametrize("repair", [False, True])
 def test_worker_to_backend_preserves_primary_units(worker, monkeypatch, model, repair):

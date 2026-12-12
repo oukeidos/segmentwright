@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..config import COHERE_MODEL
 from .base import AlignmentResult, LineSpan, TokenSpan
+from .lines import UnalignedLinesError
 
 
 class TimestampBackend:
@@ -78,8 +79,10 @@ class TimestampBackend:
         self.proc.stdin.flush()
         reply = self.proc.stdout.readline()
         if not reply:
-            raise RuntimeError(f"{self.name} alignment failed; see alignment.log")
+            raise RuntimeError("Alignment worker exited without a response")
         records = json.loads(reply)
+        if isinstance(records, dict):
+            raise UnalignedLinesError(records["error"], records.get("indices", []))
         spans = [
             LineSpan(r["line"], *r["new"], [TokenSpan(**t) for t in r["token_spans"]])
             for r in records

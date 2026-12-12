@@ -350,14 +350,31 @@ Important preserved artifact files include `run_config.json`, `run_summary.json`
 `run_config.json`; generation-level scheduling decisions and budget skips are recorded in
 `retry_trace.json`; aggregate retry counts are recorded in `run_summary.json`.
 
+Before alignment, Segmentwright joins punctuation-only lines to neighboring text in
+the same chunk, even with `--no-repair`. For example, separate lines `春日君!` and `?`
+become one cue, `春日君!?`. Opening brackets and leading punctuation attach to the
+following line when possible. A chunk containing only punctuation produces a warning
+and no timed cue. The original transcript remains in `transcripts.json`.
+
+In `alignment.json`, `punctuation` maps each detached mark's source line to its
+alignment line, or to null when there is no text. Source lines are numbered from 1
+within the chunk after segmentation and before joining punctuation. Alignment errors
+include the model backend, chunk ID and time range. When the backend identifies
+specific lines, the console shows the first one and `errors.json` lists all of them
+under `error.alignment.failed_lines`.
+
 In `alignment.json`, Cohere and Nemotron store `token_spans` on each entry in `records`.
 Parakeet stores them on each entry in `line_spans`. These are the original alignment units
 in seconds from the start of the source media. Timing repair may move a subtitle boundary
 past an original unit. Unit sizes vary by model and language. A null score means the
 aligner supplied no unit score.
 
-`final_assembly.json` records the final onset corrections under `onset_repair`, including
-the one-based SRT cue number and the original and corrected start times. The final
+`final_assembly.json` records the final onset decisions under `onset_repair`. With
+`--repair`, the last speech region overlapping a cue becomes a candidate if it
+starts at least 400 ms after the cue starts. The `corrections` and `holds` lists
+give the one-based SRT cue number, original start, corrected or proposed start
+and reason for each decision. For example, `short_first_unit` means the first
+alignment unit lasted less than 500 ms and the original start was kept. The final
 `qa_report.json` uses the assembled subtitle times. Chunk diagnostics retain the
 alignment results from before the final onset check.
 

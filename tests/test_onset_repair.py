@@ -29,6 +29,16 @@ def test_moves_only_the_start_and_keeps_original_alignment():
     assert repair_onsets(output, speech) == (output, [])
 
 
+def test_held_candidate_records_the_reason_without_changing_the_line():
+    line = early_line(first_end=10.15)
+    holds = []
+    assert repair_onsets([line], [VadSegment(10.5, 11.2)], holds=holds) == ([line], [])
+    assert len(holds) == 1
+    assert holds[0].cue_number == 1
+    assert holds[0].candidate_sec == 10.5
+    assert holds[0].reason == "short_first_unit"
+
+
 def test_thresholds_are_inclusive_at_srt_precision():
     line = early_line(first_start=10.05, first_end=10.55)
     speech = [VadSegment(10.40000000001, 10.95)]
