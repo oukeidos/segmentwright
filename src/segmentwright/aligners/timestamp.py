@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from ..config import COHERE_MODEL
-from .base import AlignmentResult, LineSpan
+from .base import AlignmentResult, LineSpan, TokenSpan
 
 
 class TimestampBackend:
@@ -80,7 +80,10 @@ class TimestampBackend:
         if not reply:
             raise RuntimeError(f"{self.name} alignment failed; see alignment.log")
         records = json.loads(reply)
-        spans = [LineSpan(r["line"], *r["new"], []) for r in records]
+        spans = [
+            LineSpan(r["line"], *r["new"], [TokenSpan(**t) for t in r["token_spans"]])
+            for r in records
+        ]
         return AlignmentResult(
             spans,
             dict(

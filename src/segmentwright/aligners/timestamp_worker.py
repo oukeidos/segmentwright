@@ -25,16 +25,15 @@ def norm(s):
     return "".join(x for x in unicodedata.normalize("NFKC", s).casefold() if x.isalnum())
 
 
-def project(lines, words, off):
+def project(lines, words):
+    """Map matched characters back to their original timed units in source order."""
     source = "".join(map(norm, lines))
     chars = []
-    starts = []
-    ends = []
-    for w, a, b in words:
+    owners = []
+    for index, (w, _, _) in enumerate(words):
         s = norm(w)
         chars.extend(s)
-        starts.extend([a] * len(s))
-        ends.extend([b] * len(s))
+        owners.extend([index] * len(s))
     string = "".join(chars)
     lookup = {}
     for i, j, n in difflib.SequenceMatcher(
@@ -43,17 +42,17 @@ def project(lines, words, off):
         lookup.update((i + k, j + k) for k in range(n))
     pos = 0
     spans = []
+    groups = []
     for line in lines:
         n = len(norm(line))
         indices = [lookup[k] for k in range(pos, pos + n) if k in lookup]
         coverage = len(indices) / max(1, n)
-        spans.append(
-            [off + starts[indices[0]], off + ends[indices[-1]], coverage]
-            if coverage >= 0.8
-            else [None, None, coverage]
-        )
+        matched = dict.fromkeys(owners[i] for i in indices)
+        group = [words[i] for i in matched] if coverage >= 0.8 else []
+        groups.append(group)
+        spans.append([group[0][1], group[-1][2]] if group else [None, None])
         pos += n
-    return spans
+    return spans, groups
 
 
 class Cohere:
@@ -94,29 +93,29 @@ class Cohere:
             language=lang,
             audio_chunk_index=batch["audio_chunk_index"],
         )
-        words = [(w["text"], *w["timestamp"]) for w in result["chunks"]]
+        words = [
+            (w["text"], w["timestamp"][0] + offset, w["timestamp"][1] + offset)
+            for w in result["chunks"]
+        ]
         if lang == "en":
-            spans = project(lines, words, offset)
+            spans, groups = project(lines, words)
         else:
             bounds = cohere_bounds(self.proc, text, lang, words)
             spans = []
+            groups = []
             pos = 0
             for line in lines:
-                times = [
-                    (start, end)
-                    for (a, b), (_, start, end) in zip(bounds, words, strict=True)
+                group = [
+                    word
+                    for (a, b), word in zip(bounds, words, strict=True)
                     if a < pos + len(line) and b > pos
                 ]
+                groups.append(group)
                 spans.append(
-                    [
-                        min(t[0] for t in times) + offset,
-                        max(t[1] for t in times) + offset,
-                    ]
-                    if times
-                    else [None, None]
+                    [min(w[1] for w in group), max(w[2] for w in group)] if group else [None, None]
                 )
                 pos += len(line) + 1
-        return [v[:2] for v in spans], [(w, a + offset, b + offset) for w, a, b in words]
+        return spans, words, groups
 
 
 class Nemotron:
@@ -146,10 +145,12 @@ class Nemotron:
             for w in words
         ]
         pred = self.model.align(x, inputs)
-        units = [(w, r.start_time, r.end_time) for w, r in zip(words, pred, strict=True)]
-        return [v[:2] for v in project(lines, units, offset)], [
-            (w, a + offset, b + offset) for w, a, b in units
+        units = [
+            (w, r.start_time + offset, r.end_time + offset)
+            for w, r in zip(words, pred, strict=True)
         ]
+        spans, groups = project(lines, units)
+        return spans, units, groups
 
 
 def expand(records, speech, engine, audio, sr, lang, window):
@@ -230,7 +231,7 @@ def process(engine, request):
         start = max(0, round(a * sr))
         return engine.align(audio[start : round(b * sr)], lines, lang, start / sr)[0]
 
-    spans, units = engine.align(audio, lines, lang, 0)
+    spans, units, groups = engine.align(audio, lines, lang, 0)
     if any(None in span for span in spans):
         raise ValueError("Incomplete alignment for transcript chunk")
     records = []
@@ -241,7 +242,11 @@ def process(engine, request):
 
     if repair:
         expand(records, speech, engine, audio, sr, lang, window)
-    for r in records:
+    for r, group in zip(records, groups, strict=True):
+        # Keep the primary alignment even when repair moves the subtitle edges.
+        r["token_spans"] = [
+            dict(token=w, start_sec=a + offset, end_sec=b + offset, score=None) for w, a, b in group
+        ]
         for key in ("raw", "inward", "new"):
             r[key] = [t + offset for t in r[key]]
         for check in r["checks"]:

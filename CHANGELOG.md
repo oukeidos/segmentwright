@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+- Exposed the original Cohere and Nemotron alignment units in `LineSpan.token_spans` and
+  `alignment.json`, with timestamps in source seconds.
 - Fixed Japanese Cohere alignment for characters encoded as multiple byte tokens.
   Update the isolated Cohere worker using `requirements-cohere.txt` as described in the README.
 

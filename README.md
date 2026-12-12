@@ -345,6 +345,12 @@ Important preserved artifact files include `run_config.json`, `run_summary.json`
 `run_config.json`; generation-level scheduling decisions and budget skips are recorded in
 `retry_trace.json`; aggregate retry counts are recorded in `run_summary.json`.
 
+In `alignment.json`, Cohere and Nemotron store `token_spans` on each entry in `records`.
+Parakeet stores them on each entry in `line_spans`. These are the original alignment units
+in seconds from the start of the source media. Timing repair may move a subtitle boundary
+past an original unit. Unit sizes vary by model and language. A null score means the
+aligner supplied no unit score.
+
 ## Troubleshooting
 
 ### FFmpeg is not found

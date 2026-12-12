@@ -15,6 +15,11 @@ class TokenSpan:
 
 @dataclass(frozen=True)
 class LineSpan:
+    """Subtitle boundaries and original alignment units, in source seconds.
+
+    Timing repair can move a boundary past one of the original units.
+    """
+
     text: str
     start_sec: float
     end_sec: float
