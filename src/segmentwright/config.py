@@ -33,10 +33,13 @@ DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 GEMINI_35_FLASH_LITE_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_JAPANESE_ALIGNMENT_MODEL = "nvidia/parakeet-tdt_ctc-0.6b-ja"
 DEFAULT_ENGLISH_ALIGNMENT_MODEL = "nvidia/parakeet-ctc-0.6b"
-DEFAULT_ALIGNMENT_MODELS = {
+COHERE_MODEL = "CohereLabs/cohere-transcribe-2.0"
+NEMOTRON_MODEL = "17slever17/Nemotron-3.5-ForcedAligner-Ultra-V2"
+LEGACY_ALIGNMENT_MODELS = {
     "ja": DEFAULT_JAPANESE_ALIGNMENT_MODEL,
     "en": DEFAULT_ENGLISH_ALIGNMENT_MODEL,
 }
+DEFAULT_ALIGNMENT_MODELS = LEGACY_ALIGNMENT_MODELS  # Backward-compatible Parakeet checkpoint map.
 DEFAULT_TARGET_CHUNK_SEC = 180.0
 DEFAULT_MAX_CHUNK_SEC = 180.0
 DEFAULT_MIN_RETRY_SPLIT_SEC = 30.0
@@ -87,6 +90,7 @@ class AppConfig:
     language_explicit: bool = False
     gemini_model: str = DEFAULT_GEMINI_MODEL
     alignment_model: str | None = None
+    repair: bool = True
     prompt_preset: str = SUBTITLE_LINES_PROMPT_PRESET
     prompt_text: str | None = None
     prompt_file: Path | None = None
@@ -139,17 +143,25 @@ def expand_path(path: Path) -> Path:
 
 
 def default_alignment_model_for_language(language: str) -> str:
-    try:
-        return DEFAULT_ALIGNMENT_MODELS[language]
-    except KeyError as exc:
-        supported = ", ".join(sorted(SUPPORTED_LANGUAGES))
-        raise ValueError(f"Invalid language {language!r}; expected one of: {supported}") from exc
+    if language not in SUPPORTED_LANGUAGES:
+        raise ValueError(f"Unsupported alignment language: {language}")
+    return COHERE_MODEL
 
 
 def resolve_alignment_model(config: AppConfig) -> str:
-    if config.alignment_model:
-        return config.alignment_model
-    return default_alignment_model_for_language(config.language)
+    if config.alignment_model == "parakeet":
+        return LEGACY_ALIGNMENT_MODELS[config.language]
+    if config.alignment_model in (None, "cohere"):
+        return default_alignment_model_for_language(config.language)
+    if config.alignment_model == "nemotron":
+        return NEMOTRON_MODEL
+    return config.alignment_model
+
+
+def alignment_backend(config: AppConfig) -> str:
+    return {COHERE_MODEL: "cohere", NEMOTRON_MODEL: "nemotron"}.get(
+        resolve_alignment_model(config), "parakeet"
+    )
 
 
 def validate_config(config: AppConfig) -> None:
@@ -176,9 +188,7 @@ def validate_config(config: AppConfig) -> None:
         raise ValueError(f"Output path must end with .srt: {config.output_path}")
 
     if config.output_path.exists() and config.input_path.samefile(config.output_path):
-        raise ValueError(
-            f"Output path must not point to the input file: {config.output_path}"
-        )
+        raise ValueError(f"Output path must not point to the input file: {config.output_path}")
 
     if config.device not in {"auto", "cuda", "cpu"}:
         raise ValueError(f"Invalid device {config.device!r}; expected auto, cuda, or cpu")
@@ -191,9 +201,7 @@ def validate_config(config: AppConfig) -> None:
             f"Invalid Gemini thinking level {config.gemini_thinking_level!r}; "
             f"expected one of: {supported}"
         )
-    if config.gemini_temperature is not None and not (
-        0.0 <= config.gemini_temperature <= 2.0
-    ):
+    if config.gemini_temperature is not None and not (0.0 <= config.gemini_temperature <= 2.0):
         raise ValueError("--temperature must be between 0.0 and 2.0")
     if config.response_format not in RESPONSE_FORMATS:
         supported = ", ".join(sorted(RESPONSE_FORMATS))

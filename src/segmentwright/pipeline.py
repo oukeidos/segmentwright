@@ -9,9 +9,16 @@ from typing import Any
 
 from .aligners.base import LineSpan
 from .aligners.parakeet import ParakeetAlignerBackend
+from .aligners.timestamp import TimestampBackend
 from .cache import TranscriptCache, TranscriptCacheKey, hash_file
 from .chunking import ChunkPlannerConfig, PlannedChunk, plan_chunks
-from .config import PRODUCT_PRESETS, SUPPORTED_LANGUAGES, AppConfig, resolve_alignment_model
+from .config import (
+    PRODUCT_PRESETS,
+    SUPPORTED_LANGUAGES,
+    AppConfig,
+    alignment_backend,
+    resolve_alignment_model,
+)
 from .env import load_gemini_api_key
 from .gemini import GeminiTranscriber, GeminiTranscriptionError, GeminiTranscriptionResult
 from .lifecycle import ModelLifecycleRecorder
@@ -26,7 +33,7 @@ from .ollama import ManagedOllamaServer, OllamaRuntimeConfig, OllamaRuntimeStatu
 from .preflight import run_preflight_checks
 from .prompts import PromptSpec, resolve_prompt
 from .qa.long_omission import LongOmission, LongOmissionReport, detect_long_omissions
-from .qa.token_gap_guard import apply_token_gap_guard
+from .qa.token_gap_guard import TokenGapGuardResult, apply_token_gap_guard
 from .resegmentation.artifacts import write_resegmentation_artifacts
 from .resegmentation.local_llm import OllamaSegmentationConfig, call_ollama_resegmentation
 from .resegmentation.projection import (
@@ -125,7 +132,10 @@ def run_pipeline(config: AppConfig) -> None:
     )
     try:
         if config.transcript_path is not None:
-            cue_count = run_pipeline_from_transcript(config, reporter=reporter)
+            document = load_transcript_chunks(config.transcript_path)
+            if not config.language_explicit and document.language:
+                config = replace(config, language=document.language)
+            cue_count = run_pipeline_from_transcript(config, reporter=reporter, document=document)
         else:
             cue_count = run_pipeline_with_gemini(config, reporter=reporter)
         write_run_summary_artifact(
@@ -385,13 +395,18 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
     return len(stable_cues)
 
 
-def run_pipeline_from_transcript(config: AppConfig, *, reporter: ConsoleReporter) -> int:
+def run_pipeline_from_transcript(
+    config: AppConfig,
+    *,
+    reporter: ConsoleReporter,
+    document: TranscriptChunksDocument | None = None,
+) -> int:
     if config.transcript_path is None:
         raise ValueError("--transcript is required for transcript import mode")
 
     config.artifacts_dir.mkdir(parents=True, exist_ok=True)
     config.output_path.parent.mkdir(parents=True, exist_ok=True)
-    document = load_transcript_chunks(config.transcript_path)
+    document = document or load_transcript_chunks(config.transcript_path)
     effective_language = (
         config.language if config.language_explicit else document.language or config.language
     )
@@ -1360,7 +1375,7 @@ def run_alignment_stage(
             stage_id=stage_id,
             generation=generation,
             role="forced_alignment",
-            backend="parakeet",
+            backend=alignment_backend(config),
             model_name=alignment_model,
             device=config.device,
             event="skipped",
@@ -1382,7 +1397,9 @@ def run_alignment_stage(
         reporter.stage_end(stage_name, status="skipped", details="all transcripts empty")
         return processed
 
-    aligner = ParakeetAlignerBackend(
+    aligner = (
+        ParakeetAlignerBackend if alignment_backend(config) == "parakeet" else TimestampBackend
+    )(
         device=config.device,
         model_name=alignment_model,
         language=config.language,
@@ -1391,7 +1408,7 @@ def run_alignment_stage(
         stage_id=stage_id,
         generation=generation,
         role="forced_alignment",
-        backend="parakeet",
+        backend=alignment_backend(config),
         model_name=alignment_model,
         device=config.device,
         event="load_start",
@@ -1408,7 +1425,7 @@ def run_alignment_stage(
             stage_id=stage_id,
             generation=generation,
             role="forced_alignment",
-            backend="parakeet",
+            backend=alignment_backend(config),
             model_name=alignment_model,
             device=config.device,
             event="load_end",
@@ -1443,7 +1460,7 @@ def run_alignment_stage(
             stage_id=stage_id,
             generation=generation,
             role="forced_alignment",
-            backend="parakeet",
+            backend=alignment_backend(config),
             model_name=alignment_model,
             device=config.device,
             event="error",
@@ -1456,7 +1473,7 @@ def run_alignment_stage(
             stage_id=stage_id,
             generation=generation,
             role="forced_alignment",
-            backend="parakeet",
+            backend=alignment_backend(config),
             model_name=alignment_model,
             device=config.device,
             event="unload_start",
@@ -1469,7 +1486,7 @@ def run_alignment_stage(
             stage_id=stage_id,
             generation=generation,
             role="forced_alignment",
-            backend="parakeet",
+            backend=alignment_backend(config),
             model_name=alignment_model,
             device=config.device,
             event="unload_end",
@@ -1683,12 +1700,8 @@ def transcribe_one_chunk(
             "finish_reason_class": cached_call_metadata.get("finish_reason_class"),
             "usage_metadata": cached_call_metadata.get("usage_metadata"),
             "token_usage": cached_call_metadata.get("token_usage"),
-            "empty_acceptance_reason": cached_call_metadata.get(
-                "empty_acceptance_reason"
-            ),
-            "post_transcription_action": cached_call_metadata.get(
-                "post_transcription_action"
-            ),
+            "empty_acceptance_reason": cached_call_metadata.get("empty_acceptance_reason"),
+            "post_transcription_action": cached_call_metadata.get("post_transcription_action"),
         }
         metadata = enrich_gemini_chunk_metadata(
             metadata=metadata,
@@ -1793,9 +1806,7 @@ def enrich_gemini_chunk_metadata(
             "empty_transcript_noop" if empty_transcript else "normal_pipeline",
         )
         existing_transcript = (
-            enriched.get("transcript")
-            if isinstance(enriched.get("transcript"), dict)
-            else {}
+            enriched.get("transcript") if isinstance(enriched.get("transcript"), dict) else {}
         )
         enriched["transcript"] = {
             **existing_transcript,
@@ -1806,13 +1817,21 @@ def enrich_gemini_chunk_metadata(
     return enriched
 
 
+def apply_legacy_repair(
+    config: AppConfig, line_spans: list[LineSpan], speech_segments: list[VadSegment]
+) -> TokenGapGuardResult:
+    if config.repair and alignment_backend(config) == "parakeet":
+        return apply_token_gap_guard(line_spans, speech_segments=speech_segments)
+    return TokenGapGuardResult(line_spans, [])
+
+
 def align_chunk(
     *,
     config: AppConfig,
     chunk: PlannedChunk,
     transcription: GeminiTranscriptionResult,
     speech_segments: list[VadSegment],
-    aligner: ParakeetAlignerBackend,
+    aligner: ParakeetAlignerBackend | TimestampBackend,
 ) -> ProcessedChunk:
     if chunk.audio_path is None:
         raise ValueError(f"Chunk has no audio path: {chunk.chunk_id}")
@@ -1837,12 +1856,14 @@ def align_chunk(
             ),
             speech_segments=speech_segments,
         )
+    if isinstance(aligner, TimestampBackend):
+        aligner.configure(config.repair, chunk_speech)
     result = aligner.align(
         chunk.audio_path,
         alignment_lines,
         chunk.start_sec,
     )
-    guarded = apply_token_gap_guard(result.line_spans, speech_segments=chunk_speech)
+    guarded = apply_legacy_repair(config, result.line_spans, chunk_speech)
     qa_report = detect_long_omissions(
         speech_segments=chunk_speech,
         line_spans=guarded.line_spans,
@@ -1872,7 +1893,7 @@ def align_segmented_chunk(
     config: AppConfig,
     segmented: SegmentedChunk,
     speech_segments: list[VadSegment],
-    aligner: ParakeetAlignerBackend,
+    aligner: ParakeetAlignerBackend | TimestampBackend,
 ) -> ProcessedChunk:
     if is_empty_segmented_chunk(segmented):
         return align_empty_segmented_chunk(
@@ -1889,12 +1910,14 @@ def align_segmented_chunk(
         chunk_start_sec=chunk.start_sec,
         chunk_end_sec=chunk.end_sec,
     )
+    if isinstance(aligner, TimestampBackend):
+        aligner.configure(config.repair, chunk_speech)
     result = aligner.align(
         chunk.audio_path,
         segmented.alignment_lines,
         chunk.start_sec,
     )
-    guarded = apply_token_gap_guard(result.line_spans, speech_segments=chunk_speech)
+    guarded = apply_legacy_repair(config, result.line_spans, chunk_speech)
     qa_report = detect_long_omissions(
         speech_segments=chunk_speech,
         line_spans=guarded.line_spans,
@@ -1943,9 +1966,7 @@ def align_empty_segmented_chunk(
     # VAD-based retry. VAD disagreement is preserved as diagnostics only.
     qa_report = replace(diagnostic_qa_report, long_omissions=[])
     vad_speech_duration_sec = sum(segment.duration_sec for segment in chunk_speech)
-    warnings = (
-        ["empty_transcript_with_vad_activity"] if vad_speech_duration_sec > 0 else []
-    )
+    warnings = ["empty_transcript_with_vad_activity"] if vad_speech_duration_sec > 0 else []
     raw_alignment = {
         "schema": "segmentwright.empty_alignment_noop.v1",
         "model": resolve_alignment_model(config),
@@ -2328,6 +2349,8 @@ def build_run_config_report(
         "alignment": {
             "model": alignment_model,
             "model_override": config.alignment_model,
+            "backend": alignment_backend(config),
+            "repair": config.repair,
             "language": config.language,
         },
         "gemini_thinking_level": config.gemini_thinking_level,
@@ -2492,9 +2515,7 @@ def summarize_token_calls(calls: list[dict[str, Any]]) -> dict[str, Any]:
     prompt_modalities = details["prompt_tokens_by_modality"]
     counts["text_input_token_count"] = prompt_modalities.get("TEXT", 0)
     counts["audio_input_token_count"] = prompt_modalities.get("AUDIO", 0)
-    counts["candidate_text_token_count"] = details["candidates_tokens_by_modality"].get(
-        "TEXT", 0
-    )
+    counts["candidate_text_token_count"] = details["candidates_tokens_by_modality"].get("TEXT", 0)
     total = counts.get("total_token_count")
     candidates = counts.get("candidates_token_count")
     return {
@@ -2645,6 +2666,8 @@ def write_run_summary_artifact(
         "segmentation": config.segmentation,
         "gemini_model": config.gemini_model if config.transcript_path is None else None,
         "alignment_model": resolve_alignment_model(config),
+        "alignment_backend": alignment_backend(config),
+        "repair": config.repair,
         "cue_count": cue_count,
         "warning_count": reporter.warning_count,
         "current_stage": reporter.current_stage,

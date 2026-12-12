@@ -7,7 +7,6 @@ from dataclasses import replace
 from pathlib import Path
 
 from .config import (
-    DEFAULT_ALIGNMENT_MODELS,
     DEFAULT_ENV_FILE,
     DEFAULT_FIRE_RED_VAD_MODEL_DIR,
     DEFAULT_GEMINI_MODEL,
@@ -105,13 +104,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--alignment-model",
         help=(
-            "Override the forced-alignment model. Defaults by language: "
-            + ", ".join(
-                f"{language}={model}"
-                for language, model in sorted(DEFAULT_ALIGNMENT_MODELS.items())
-            )
-            + "."
+            "Forced aligner: cohere (2B, default), parakeet (legacy, language-specific), "
+            "nemotron (experimental), or checkpoint ID."
         ),
+    )
+    parser.add_argument(
+        "--repair",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Apply product timing repairs for the selected aligner (default: on).",
     )
     parser.add_argument(
         "--gemini-thinking-level",
@@ -145,9 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--transcript",
         type=Path,
-        help=(
-            "Use a pre-generated chunk-level transcript JSON and skip built-in ASR."
-        ),
+        help=("Use a pre-generated chunk-level transcript JSON and skip built-in ASR."),
     )
     parser.add_argument(
         "--strict-transcript-chunks",
@@ -249,9 +248,8 @@ def build_config(args: argparse.Namespace) -> AppConfig:
     preset = PRODUCT_PRESETS[args.preset]
     transcript_path = expand_path(args.transcript) if args.transcript else None
     language = args.language or DEFAULT_LANGUAGE
-    segmentation = (
-        args.segmentation
-        or ("resegmentation" if transcript_path is not None else preset.segmentation)
+    segmentation = args.segmentation or (
+        "resegmentation" if transcript_path is not None else preset.segmentation
     )
     return AppConfig(
         input_path=input_path,
@@ -264,6 +262,7 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         language_explicit=args.language is not None,
         gemini_model=args.gemini_model or preset.gemini_model,
         alignment_model=args.alignment_model,
+        repair=args.repair,
         gemini_thinking_level=args.gemini_thinking_level,
         gemini_temperature=args.gemini_temperature,
         prompt_preset=args.prompt_preset or preset.prompt_preset,
@@ -298,6 +297,7 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         overwrite=args.overwrite,
         verbose=args.verbose,
     )
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

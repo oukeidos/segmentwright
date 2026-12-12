@@ -1,0 +1,95 @@
+"""Persistent model process to isolate the aligner's ML runtime from NeMo."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from ..config import COHERE_MODEL
+from .base import AlignmentResult, LineSpan
+
+
+class TimestampBackend:
+    def __init__(self, device, model_name, language):
+        self.name = "cohere" if model_name == COHERE_MODEL else "nemotron"
+        self.device = device
+        self.model = model_name
+        self.language = language
+        self.proc = None
+        self.configure(True, [])
+
+    def configure(self, repair, speech):
+        self.repair = repair
+        self.speech = speech
+
+    def load(self):
+        runtime = Path(sys.prefix) / "alignment-runtimes" / self.name
+        worker_python = runtime / "bin" / "python"
+        python = os.environ.get(
+            f"SEGMENTWRIGHT_{self.name.upper()}_PYTHON",
+            str(worker_python) if worker_python.exists() else sys.executable,
+        )
+        env = os.environ.copy()
+        if runtime.is_dir():
+            env["PYTHONPATH"] = os.pathsep.join(
+                str(p) for p in (runtime / "lib", env.get("PYTHONPATH")) if p
+            )
+            if (runtime / "model").is_dir():
+                env.setdefault(f"SEGMENTWRIGHT_{self.name.upper()}_MODEL", str(runtime / "model"))
+        self.proc = subprocess.Popen(
+            [
+                python,
+                "-u",
+                str(Path(__file__).with_name("timestamp_worker.py")),
+                self.name,
+                self.model,
+                self.device,
+            ],
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        if self.proc.stdout.readline().strip() != "ready":
+            self.close()
+            raise RuntimeError(
+                f"Could not load {self.name}. See alignment.log and the worker setup in README."
+            )
+
+    def close(self):
+        if self.proc:
+            self.proc.stdin.close()
+            self.proc.wait()
+            self.proc.stdout.close()
+            self.proc = None
+
+    def align(self, path, lines, offset):
+        request = dict(
+            path=str(path),
+            lines=lines,
+            offset=offset,
+            language=self.language,
+            repair=self.repair,
+            speech=[[s.start_sec - offset, s.end_sec - offset] for s in self.speech],
+        )
+        self.proc.stdin.write(json.dumps(request) + "\n")
+        self.proc.stdin.flush()
+        reply = self.proc.stdout.readline()
+        if not reply:
+            raise RuntimeError(f"{self.name} alignment failed; see alignment.log")
+        records = json.loads(reply)
+        spans = [LineSpan(r["line"], *r["new"], []) for r in records]
+        return AlignmentResult(
+            spans,
+            dict(
+                schema="segmentwright.timestamp_alignment.v1",
+                model=self.model,
+                language=self.language,
+                offset_sec=offset,
+                repair=self.repair,
+                records=records,
+                failed=False,
+            ),
+        )

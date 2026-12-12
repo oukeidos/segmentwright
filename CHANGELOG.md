@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.2.0] - 2026-12-12
+- Made Cohere Transcribe 2.0 2B the default aligner, retained Parakeet as a legacy option, added experimental Nemotron Ultra V2 support, and added `--repair` / `--no-repair` to control Segmentwright’s timing corrections.
+
 ## [0.1.4] - 2026-11-15
 - Changed the `quality-baseline` preset model from `gemini-3.8-flash` to `gemini-4-hydrogen`.
 

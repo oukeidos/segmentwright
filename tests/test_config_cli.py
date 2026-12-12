@@ -166,8 +166,22 @@ def test_alignment_model_defaults_by_language(tmp_path: Path) -> None:
         build_parser().parse_args([str(input_path), str(output_path), "--language", "en"])
     )
 
-    assert resolve_alignment_model(ja_config) == "nvidia/parakeet-tdt_ctc-0.6b-ja"
-    assert resolve_alignment_model(en_config) == "nvidia/parakeet-ctc-0.6b"
+    assert resolve_alignment_model(ja_config) == "CohereLabs/cohere-transcribe-2.0"
+    assert (
+        resolve_alignment_model(replace(ja_config, alignment_model="parakeet"))
+        == "nvidia/parakeet-tdt_ctc-0.6b-ja"
+    )
+    assert resolve_alignment_model(en_config) == resolve_alignment_model(ja_config)
+    assert (
+        resolve_alignment_model(replace(en_config, alignment_model="parakeet"))
+        == "nvidia/parakeet-ctc-0.6b"
+    )
+    args = build_parser().parse_args(
+        [str(input_path), str(output_path), "--alignment-model", "nemotron", "--no-repair"]
+    )
+    assert not build_config(args).repair
+    assert resolve_alignment_model(build_config(args)).startswith("17slever17/Nemotron-")
+    assert ja_config.repair
 
 
 def test_cli_rejects_removed_cheaper_candidate_preset(tmp_path: Path) -> None:
@@ -340,9 +354,7 @@ def test_validate_rejects_output_pointing_to_input_file(tmp_path: Path) -> None:
     output_path.symlink_to(input_path)
 
     config = build_config(
-        build_parser().parse_args(
-            [str(input_path), str(output_path), "--overwrite"]
-        )
+        build_parser().parse_args([str(input_path), str(output_path), "--overwrite"])
     )
 
     with pytest.raises(ValueError, match="must not point to the input file"):
@@ -547,8 +559,31 @@ def test_main_preserves_explicit_artifacts_dir_after_reported_failure(
     monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda: [])
     monkeypatch.setattr(cli_module, "run_pipeline", fake_run_pipeline)
 
-    assert (
-        main([str(input_path), str(output_path), "--artifacts", str(artifacts_path)])
-        == 1
-    )
+    assert main([str(input_path), str(output_path), "--artifacts", str(artifacts_path)]) == 1
     assert (artifacts_path / "errors.json").is_file()
+
+
+@pytest.mark.parametrize("language", ["en", "ja"])
+def test_product_guard_runs_only_for_legacy_with_repair(tmp_path, language):
+    from segmentwright.aligners.base import LineSpan, TokenSpan
+    from segmentwright.pipeline import apply_legacy_repair
+
+    config = build_config(
+        build_parser().parse_args(
+            [str(tmp_path / "in.wav"), str(tmp_path / "out.srt"), "--language", language]
+        )
+    )
+    spans = [
+        LineSpan(
+            "example",
+            1.0,
+            5.0,
+            [TokenSpan("a", 1.0, 1.1), TokenSpan("b", 4.5, 4.7), TokenSpan("c", 4.7, 5.0)],
+        )
+    ]
+    for model in ("cohere", "nemotron", "parakeet"):
+        for enabled in (True, False):
+            result = apply_legacy_repair(
+                replace(config, alignment_model=model, repair=enabled), spans, []
+            )
+            assert bool(result.corrections) == (enabled and model == "parakeet")

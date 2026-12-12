@@ -6,7 +6,7 @@ write an SRT file.
 
 Segmentwright addresses a practical gap in Gemini 3-class speech transcription: the text can be
 accurate, while direct timestamp output is often unreliable for subtitles. It treats the ASR model
-as a transcript generator, then uses local segmentation and CTC forced alignment to build SRT
+as a transcript generator, then uses local segmentation and forced alignment to build SRT
 timestamps.
 
 It can run in three ways:
@@ -32,14 +32,18 @@ media
 ```
 
 The transcript source can be Gemini or an external JSON file. Gemini is never asked to produce final
-timestamps. Timestamp recovery is done locally with CTC forced-alignment models.
+timestamps. The selected backend aligns the supplied text to the audio locally. Legacy Parakeet
+derives line boundaries from CTC token spans. Cohere Transcribe 2.0 uses CTC alignment followed by
+a learned boundary head. Nemotron Ultra V2 combines CTC alignment with learned boundary estimates.
+These model-level operations also run with `--no-repair`, which skips Segmentwright’s own timing
+corrections.
 
 Supported languages:
 
-| Language | Code | Default alignment model |
-| --- | --- | --- |
-| Japanese | `ja` | `nvidia/parakeet-tdt_ctc-0.6b-ja` |
-| English | `en` | `nvidia/parakeet-ctc-0.6b` |
+| Language | Code | Default alignment model | Legacy Parakeet |
+| --- | --- | --- | --- |
+| Japanese | `ja` | Cohere Transcribe 2.0 2B | `nvidia/parakeet-tdt_ctc-0.6b-ja` |
+| English | `en` | Cohere Transcribe 2.0 2B | `nvidia/parakeet-ctc-0.6b` |
 
 Product presets:
 
@@ -134,7 +138,24 @@ models unless `--ollama-auto-pull` is passed.
 
 ### 6. First-run model downloads
 
-The Parakeet alignment models are downloaded by the NeMo / Hugging Face stack on first use.
+Cohere loads its checkpoint from Hugging Face on first use. Install the Cohere worker in
+the project virtual environment after `uv sync`. Its Transformers dependency is isolated from NeMo.
+
+```bash
+uv venv --python 3.12 .venv/alignment-runtimes/cohere
+uv pip install --python .venv/alignment-runtimes/cohere/bin/python 'transformers[torch,audio]==5.27.0' soundfile fugashi unidic-lite
+```
+
+For the experimental Nemotron backend, install its companion runtime in a second worker environment.
+
+```bash
+uv venv --python 3.12 .venv/alignment-runtimes/nemotron
+uv pip install --python .venv/alignment-runtimes/nemotron/bin/python fugashi unidic-lite 'https://huggingface.co/17slever17/Nemotron-3.5-ForcedAligner-Ultra-V2/resolve/9c07ef0d53d33916f9ad57ce6765c9c20f4bf8e1/companion/dist/nemotron_fa_ultra-0.7.0-py3-none-any.whl'
+```
+
+`SEGMENTWRIGHT_COHERE_PYTHON` and `SEGMENTWRIGHT_NEMOTRON_PYTHON` can select existing worker
+interpreters. The corresponding `_MODEL` variables accept local checkpoint directories.
+Parakeet runs in the main environment with NeMo. All three backends use the selected device.
 
 The FireRedVAD model files are also downloaded automatically by default from Hugging Face
 (`FireRedTeam/FireRedVAD`) to `~/.cache/segmentwright/FireRedVAD/VAD`. Use
@@ -188,7 +209,7 @@ forced alignment, and writes SRT.
 
 For built-in Gemini transcription, Segmentwright plans chunks at 180 seconds by default
 (`--target-chunk-sec 180`, `--max-chunk-sec 180`). External transcript JSON uses the chunk times you
-provide. Very long chunks can increase CTC forced-alignment VRAM use, so keep external transcript
+provide. Very long chunks can increase forced-alignment VRAM use, so keep external transcript
 chunks reasonably sized for your GPU. If alignment runs out of memory, split the transcript into
 shorter chunks.
 
@@ -281,7 +302,8 @@ settings are left to the selected model defaults.
 
 | Flag | Description |
 | --- | --- |
-| `--alignment-model` | Override the forced-alignment model. By default, Japanese uses `nvidia/parakeet-tdt_ctc-0.6b-ja`; English uses `nvidia/parakeet-ctc-0.6b`. |
+| `--repair` / `--no-repair` | Enable or skip product timing correction (default on). Cohere and Nemotron verify suspect edges locally within the chunk; Parakeet uses the token-gap guard. Model decoding and final SRT stabilization are the same in both modes. |
+| `--alignment-model` | `cohere` (default), `parakeet` (legacy, chosen by language), or `nemotron` (experimental). Full checkpoint IDs are accepted; custom legacy IDs use the Parakeet loader. |
 
 ### VAD and Chunk Planning
 
@@ -376,7 +398,7 @@ CPU alignment is usually slower.
 
 ### First run is slow
 
-The first run may download FireRedVAD and Parakeet model files. Later runs reuse local caches unless
+The first run may download FireRedVAD and selected alignment model files. Later runs reuse local caches unless
 you change cache locations or remove the downloaded files.
 
 ### Output file or artifacts directory already exists
