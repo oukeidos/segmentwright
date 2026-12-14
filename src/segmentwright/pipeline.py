@@ -58,9 +58,11 @@ from .retry import (
 from .srt import SrtCue, build_final_assembly_report, format_srt, stabilize_cues
 from .transcript import Transcript, parse_plain_text_transcript
 from .transcript_chunks import (
+    TranscriptChunkModel,
     TranscriptChunksDocument,
     load_transcript_chunks,
     validate_transcript_chunks,
+    write_transcript_chunks,
 )
 from .vad.base import VadResult, VadSegment
 from .vad.firered import FireRedVadBackend
@@ -130,6 +132,8 @@ def run_pipeline(config: AppConfig) -> None:
     config.output_path.parent.mkdir(parents=True, exist_ok=True)
     reporter = ConsoleReporter(verbose=config.verbose, artifacts_dir=config.artifacts_dir)
     mode = "external transcript" if config.transcript_path is not None else "gemini"
+    if config.transcribe_only:
+        mode = "transcribe_only"
     reporter.run_start(
         input_path=config.input_path,
         output_path=config.output_path,
@@ -183,7 +187,7 @@ def run_pipeline(config: AppConfig) -> None:
         raise
 
 
-def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) -> int:
+def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) -> int | None:
     lifecycle = ModelLifecycleRecorder(config.artifacts_dir / "model_lifecycle.json")
     try:
         reporter.stage_start("Preflight")
@@ -266,6 +270,49 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
         reporter.stage_end("Configure run")
 
         cache = TranscriptCache(config.resolved_cache_dir)
+        if config.transcribe_only:
+            transcribed = run_transcription_stage(
+                config=config,
+                generation=0,
+                chunks=chunks,
+                source_id=source_id,
+                prompt_spec=prompt_spec,
+                cache=cache,
+                lifecycle=lifecycle,
+                reporter=reporter,
+            )
+            reporter.stage_start("Export transcript")
+            write_json(
+                config.artifacts_dir / "token_usage.json",
+                build_token_usage_report(
+                    calls=[
+                        {
+                            **item.transcription.metadata,
+                            "metadata_path": str(
+                                gemini_call_metadata_path(config.artifacts_dir, item.chunk)
+                            ),
+                        }
+                        for item in transcribed
+                    ],
+                    accepted_chunk_ids={item.chunk.chunk_id for item in transcribed},
+                ),
+            )
+            write_transcript_chunks(
+                config.output_path,
+                language=config.language,
+                chunks=[
+                    TranscriptChunkModel(
+                        id=item.chunk.chunk_id,
+                        start=item.chunk.start_sec,
+                        end=item.chunk.end_sec,
+                        text="\n".join(item.transcription.transcript.lines),
+                    )
+                    for item in transcribed
+                ],
+            )
+            reporter.stage_end("Export transcript", details=format_count(len(transcribed), "chunk"))
+            return None
+
         processed_chunks, retry_trace, ollama_status = process_chunk_generations(
             config=config,
             normalized_wav=normalized_wav,
@@ -2296,16 +2343,19 @@ def build_run_config_report(
             "metadata": transcript_document.metadata,
             "chunk_count": len(transcript_document.chunks),
         }
+    run_mode = "external_transcript" if transcript_document is not None else "gemini"
     return {
         "schema": "segmentwright.run_config.v1",
-        "run_mode": "external_transcript" if transcript_document is not None else "gemini",
+        "run_mode": "transcribe_only" if config.transcribe_only else run_mode,
         "preset": config.preset,
         "preset_defaults": asdict(preset),
         "language": config.language,
         "language_explicit": config.language_explicit,
         "gemini_model": config.gemini_model,
         "transcript_import": transcript_import,
-        "alignment": {
+        "alignment": None
+        if config.transcribe_only
+        else {
             "model": alignment_model,
             "model_override": config.alignment_model,
             "backend": alignment_backend(config),
@@ -2323,8 +2373,10 @@ def build_run_config_report(
             "character_count": len(prompt_spec.text),
         },
         "response_format": config.response_format,
-        "segmentation": config.segmentation,
-        "resegmentation": {
+        "segmentation": None if config.transcribe_only else config.segmentation,
+        "resegmentation": None
+        if config.transcribe_only
+        else {
             "model": config.resegmentation_model,
             "ollama_url": config.resegmentation_ollama_url,
             "prompt": config.resegmentation_prompt,
@@ -2340,7 +2392,9 @@ def build_run_config_report(
             "max_chunk_sec": config.max_chunk_sec,
             "min_retry_split_sec": config.min_retry_split_sec,
         },
-        "retry": {
+        "retry": None
+        if config.transcribe_only
+        else {
             "long_omission_sec": config.long_omission_sec,
             "coverage_gap_merge_sec": config.coverage_gap_merge_sec,
             "max_retries": config.max_retries,
@@ -2632,7 +2686,12 @@ def write_run_summary_artifact(
         "current_stage": reporter.current_stage,
         "stages": [record.to_dict() for record in reporter.stage_records],
     }
-    payload.update(build_retry_run_summary(config))
+    if config.transcribe_only:
+        payload.update(
+            segmentation=None, alignment_model=None, alignment_backend=None, repair=False
+        )
+    else:
+        payload.update(build_retry_run_summary(config))
     if error is not None:
         payload["error"] = {
             "type": type(error).__name__,

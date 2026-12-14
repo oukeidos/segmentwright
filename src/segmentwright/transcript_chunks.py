@@ -82,6 +82,13 @@ class TranscriptChunksValidation:
         }
 
 
+def write_transcript_chunks(
+    path: Path, *, language: str, chunks: list[TranscriptChunkModel]
+) -> None:
+    document = TranscriptChunksModel(version=1, language=language, chunks=chunks)
+    path.write_text(document.model_dump_json(indent=2, exclude_none=True), encoding="utf-8")
+
+
 def load_transcript_chunks(path: Path) -> TranscriptChunksDocument:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -178,9 +185,7 @@ def validate_transcript_chunks(
                     f"media duration {duration_sec:.3f}s"
                 )
             if previous_end is not None and chunk.start_sec < previous_end - epsilon_sec:
-                chunk_errors.append(
-                    f"Chunk overlaps previous end {previous_end:.3f}s"
-                )
+                chunk_errors.append(f"Chunk overlaps previous end {previous_end:.3f}s")
             if previous_end is not None and chunk.start_sec > previous_end + epsilon_sec:
                 local_warnings.append(
                     f"gap_from_previous_chunk_sec={chunk.start_sec - previous_end:.3f}"

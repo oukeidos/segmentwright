@@ -124,6 +124,7 @@ class AppConfig:
     force_gemini: bool = False
     overwrite: bool = False
     verbose: bool = False
+    transcribe_only: bool = False
 
     @property
     def resolved_cache_dir(self) -> Path:
@@ -184,8 +185,25 @@ def validate_config(config: AppConfig) -> None:
         supported = ", ".join(sorted(SUPPORTED_INPUT_EXTENSIONS))
         raise ValueError(f"Unsupported input extension {suffix!r}; supported: {supported}")
 
-    if config.output_path.suffix.lower() != ".srt":
-        raise ValueError(f"Output path must end with .srt: {config.output_path}")
+    if config.transcribe_only and config.transcript_path is not None:
+        raise ValueError("--transcript cannot be used with --transcribe-only")
+    if config.transcribe_only and config.alignment_model is not None:
+        raise ValueError("--alignment-model cannot be used with --transcribe-only")
+    output_suffix = ".json" if config.transcribe_only else ".srt"
+    if config.output_path.suffix.lower() != output_suffix:
+        raise ValueError(f"Output path must end with {output_suffix}: {config.output_path}")
+    if config.transcribe_only and config.output_path.parent == config.artifacts_dir:
+        if config.output_path.name in {
+            "run_config.json",
+            "run_summary.json",
+            "errors.json",
+            "media.json",
+            "vad.json",
+            "model_lifecycle.json",
+            "chunk_manifest.json",
+            "token_usage.json",
+        }:
+            raise ValueError("Transcript output conflicts with a run artifact")
 
     if config.output_path.exists() and config.input_path.samefile(config.output_path):
         raise ValueError(f"Output path must not point to the input file: {config.output_path}")

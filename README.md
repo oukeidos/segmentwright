@@ -206,6 +206,26 @@ uv run segmentwright input.mkv output.srt --artifacts artifacts/run-001
 Without `--artifacts`, intermediate audio chunks, transcripts, logs, and diagnostics are temporary
 and are deleted after the run.
 
+### Export a Gemini Transcript
+
+Transcribe once and reuse the JSON with the same media:
+
+```bash
+uv run segmentwright input.mkv transcript.json --transcribe-only
+uv run segmentwright input.mkv direct.srt --transcript transcript.json --segmentation direct
+uv run segmentwright input.mkv resegmented.srt --transcript transcript.json
+```
+
+The first command runs media normalization, VAD, chunk planning and Gemini transcription.
+It writes the version 1 JSON described below, preserving chunk times and line breaks.
+Silent chunks have empty text. The output persists even without `--artifacts`.
+Use `--artifacts` to keep diagnostics including `token_usage.json`, or `--cache-dir` to
+reuse transcription results across runs.
+
+Export skips Ollama, forced alignment, alignment-based retries and SRT generation.
+Use `--segmentation` and `--alignment-model` on the later import command.
+Direct alignment works best when the transcript already has subtitle-sized lines.
+
 ### External Transcript Scripts
 
 You can use any external ASR script if it writes a chunk-level transcript JSON file.
@@ -261,7 +281,8 @@ only the fields it needs.
 | Flag | Description |
 | --- | --- |
 | `INPUT` | Input audio or video file. Supported extensions: `.mp4`, `.mkv`, `.mov`, `.webm`, `.mp3`, `.m4a`, `.wav`. |
-| `OUTPUT` | Output `.srt` path. |
+| `OUTPUT` | Output `.srt` path or `.json` with `--transcribe-only`. |
+| `--transcribe-only` | Export Gemini transcription as version 1 JSON for later use with `--transcript`. |
 | `--preset` | Select `quality-baseline` or `lite-experimental`. Default: `quality-baseline`. |
 | `--language` | Source speech language: `ja` or `en`. Default: `ja`, unless `--transcript` provides a language. |
 | `--overwrite` | Replace an existing output file, and allow reuse of a non-empty explicit artifacts directory. |

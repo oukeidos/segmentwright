@@ -74,10 +74,15 @@ def run_validated_pipeline(config: AppConfig) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="segmentwright",
-        description="Generate aligned SRT subtitles from speech media.",
+        description="Generate aligned SRT subtitles or a reusable Gemini transcript.",
     )
     parser.add_argument("input", type=Path)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, help=".srt or .json with --transcribe-only")
+    parser.add_argument(
+        "--transcribe-only",
+        action="store_true",
+        help="Write Gemini transcript JSON for --transcript and skip segmentation and alignment.",
+    )
 
     parser.add_argument("--artifacts", type=Path)
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE)
@@ -241,6 +246,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def build_config(args: argparse.Namespace) -> AppConfig:
+    if args.transcribe_only and args.segmentation is not None:
+        raise ValueError("--segmentation cannot be used with --transcribe-only")
     input_path = expand_path(args.input)
     artifacts_dir = (
         expand_path(args.artifacts) if args.artifacts else default_artifacts_dir(input_path)
@@ -270,6 +277,7 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         prompt_text=args.prompt_text,
         response_format=args.response_format or preset.response_format,
         segmentation=segmentation,
+        transcribe_only=args.transcribe_only,
         transcript_path=transcript_path,
         strict_transcript_chunks=args.strict_transcript_chunks,
         transcript_chunk_warning_sec=args.transcript_chunk_warning_sec,

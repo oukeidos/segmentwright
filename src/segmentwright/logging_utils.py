@@ -188,12 +188,11 @@ class ConsoleReporter:
         *,
         output_path: Path,
         artifacts_dir: Path | None,
-        cue_count: int,
+        cue_count: int | None,
     ) -> None:
+        result = "transcript" if cue_count is None else format_count(cue_count, "cue")
         self._write(
-            "Success: "
-            f"wrote {format_count(cue_count, 'cue')} to {output_path} "
-            f"in {format_duration(self.elapsed_sec)}"
+            f"Success: wrote {result} to {output_path} in {format_duration(self.elapsed_sec)}"
         )
         if artifacts_dir is not None:
             self._write(f"Artifacts: {artifacts_dir}")

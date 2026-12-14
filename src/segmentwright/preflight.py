@@ -18,10 +18,13 @@ class PreflightReport:
     cuda_ok: bool
 
 
-REQUIRED_RUNTIME_MODULES = (
+VAD_MODULES = (
     "fireredvad",
     "huggingface_hub",
     "torch",
+)
+REQUIRED_RUNTIME_MODULES = (
+    *VAD_MODULES,
     "torchaudio",
     "torchcodec",
     "nemo.collections.asr",
@@ -35,9 +38,10 @@ def run_preflight_checks(config: AppConfig) -> PreflightReport:
         # Load only to validate presence. The key value must never be logged or persisted.
         load_gemini_api_key(config.env_file)
         gemini_key_ok = True
-    missing_modules = [
-        module_name for module_name in REQUIRED_RUNTIME_MODULES if not module_available(module_name)
-    ]
+    required = (
+        (*VAD_MODULES, "google.genai") if config.transcribe_only else REQUIRED_RUNTIME_MODULES
+    )
+    missing_modules = [name for name in required if not module_available(name)]
     if missing_modules:
         missing = ", ".join(missing_modules)
         context = (

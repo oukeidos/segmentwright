@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.2.2] - 2026-12-14
+- Added `--transcribe-only` to export Gemini transcripts as reusable chunk JSON.
+
 ## [0.2.1] - 2026-12-12
 - Fixed Japanese character alignment in Cohere and joined standalone punctuation to nearby text. Update the Cohere worker with `requirements-cohere.txt` as described in the README.
 - Improved `--repair` for subtitles that start too early across all aligners. Diagnostics now include alignment timestamps, repair decisions and failure locations.
