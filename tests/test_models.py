@@ -1,0 +1,178 @@
+"""Exercise the model CLI without relying on a local GPU or production weights."""
+
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from segmentwright import models
+
+
+def pin(data: bytes) -> tuple[int, str]:
+    return len(data), hashlib.sha256(data).hexdigest()
+
+
+@pytest.fixture
+def bundle(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    target = tmp_path / "installed"
+    monkeypatch.setenv("SEGMENTWRIGHT_JA_MODEL_DIR", str(target))
+    monkeypatch.setitem(models.FILES, models.MODEL, {"clock.joblib": pin(b"ok")})
+    (source / "clock.joblib").write_bytes(b"ok")
+    (source / "not-installed").touch()
+    return source, target
+
+
+def test_install_verify_and_rediscover(bundle, capsys):
+    source, target = bundle
+    with pytest.raises(ValueError, match="segmentwright models install"):
+        models.require_model()
+    assert models.require_model(source) == source
+    args = ["install", models.MODEL, "--source", str(source)]
+    assert models.cli(args) == 0
+    assert {p.name for p in target.iterdir()} == {"clock.joblib"}
+    assert models.cli(args) == 0
+    assert models.cli(["verify", models.MODEL]) == 0
+    assert models.require_model() == target
+    assert models.verified_bytes(target, "clock.joblib") == b"ok"
+    (target / "clock.joblib").write_bytes(b"no")
+    with pytest.raises(ValueError, match="Invalid model file"):
+        models.verified_bytes(target, "clock.joblib")
+    assert models.cli(["verify"]) == 1
+    assert "SHA-256 mismatch" in capsys.readouterr().err
+    assert models.cli(args) == 1  # never overwrite an existing cache, even a corrupt one
+    assert (target / "clock.joblib").read_bytes() == b"no"
+
+
+@pytest.mark.parametrize("data", [b"no", b"bad", None])
+def test_reject_tampered_bundle_without_publishing(data, bundle):
+    source, target = bundle
+    path = source / "clock.joblib"
+    if data is None:
+        path.unlink()
+    else:
+        path.write_bytes(data)
+    before = set(target.parent.iterdir())
+    assert models.cli(["install", "--source", str(source)]) == 1
+    assert set(target.parent.iterdir()) == before
+
+
+def test_missing_options_are_errors():
+    for args in (["install"], ["verify", "--source", "bad"], ["status", "--external"]):
+        with pytest.raises(SystemExit) as error:
+            models.cli(args)
+        assert error.value.code == 2
+
+
+def test_external_overrides(tmp_path, monkeypatch):
+    cohere, nemotron, vad = [tmp_path / name for name in models.SOURCES]
+    monkeypatch.setenv("SEGMENTWRIGHT_COHERE_MODEL", str(cohere))
+    monkeypatch.setenv("SEGMENTWRIGHT_DIARIZATION_MODEL", str(nemotron))
+    monkeypatch.setenv("SEGMENTWRIGHT_NEMOTRON_MODEL", "/different/aligner")
+    dirs = models.external_paths(vad)
+    assert dirs == {"cohere": cohere, "nemotron": nemotron, "vad": vad}
+    for name, directory in dirs.items():
+        monkeypatch.setitem(models.FILES, name, {"weight": pin(b"v1")})
+        directory.mkdir()
+        (directory / "weight").write_bytes(b"v1")
+    assert models.verify_external(vad) == dirs
+    (nemotron / "weight").write_bytes(b"v2")
+    with pytest.raises(ValueError, match="Invalid nemotron"):
+        models.verify_external(vad)
+
+
+def test_external_install_is_explicit_pinned_and_reuses_snapshots(tmp_path, monkeypatch, capsys):
+    import huggingface_hub
+
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setattr(models.sys, "prefix", str(tmp_path / "venv"))
+    monkeypatch.delenv("SEGMENTWRIGHT_COHERE_MODEL", raising=False)
+    monkeypatch.delenv("SEGMENTWRIGHT_DIARIZATION_MODEL", raising=False)
+    for name in models.SOURCES:
+        monkeypatch.setitem(models.FILES, name, {"weight": pin(b"v1")})
+
+    calls = []
+
+    def fake_download(*, repo_id, revision, allow_patterns):
+        calls.append((repo_id, revision))
+        assert len(revision) == 40
+        assert allow_patterns in (["VAD/weight"], ["weight"])
+        folder = Path(tmp_path / "hub" / ("models--" + repo_id.replace("/", "--")))
+        snapshot = folder / "snapshots" / revision
+        file = snapshot / allow_patterns[0]
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"v1")
+        return str(snapshot)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", fake_download)
+    vad = tmp_path / "vad"
+    assert models.cli(["status", "--firered-vad-model-dir", str(vad)]) == 0
+    assert "Missing" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="Invalid cohere"):
+        models.verify_external(vad)
+    assert not calls
+    args = ["install", "--external", "--firered-vad-model-dir", str(vad)]
+    assert models.cli(args) == 0
+    assert models.cli(args) == 0
+    assert calls == list(models.SOURCES.values())
+    assert (vad / "weight").read_bytes() == b"v1"
+    assert models.verify_external(vad) == models.external_paths(vad)
+
+
+def test_github_install_pinned_and_reused(bundle, monkeypatch):
+    _, target = bundle
+    calls = []
+
+    def download(cmd, *, check):
+        assert check and not target.exists()
+        assert cmd[:7] == [
+            "gh",
+            "release",
+            "download",
+            f"v{models.VERSION}",
+            "--repo",
+            models.GITHUB_REPO,
+            "--dir",
+        ]
+        assert cmd[8:] == ["--pattern", "clock.joblib"]
+        (Path(cmd[7]) / "clock.joblib").write_bytes(b"ok")
+        calls.append(cmd)
+
+    monkeypatch.setattr(models.subprocess, "run", download)
+    assert models.cli(["install", models.MODEL, "--github"]) == 0
+    assert models.require_model() == target
+    assert models.cli(["install", "--github"]) == 0
+    (target / "clock.joblib").write_bytes(b"no")
+    assert models.cli(["install", "--github"]) == 1
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("failure", ["missing-gh", "access", "incomplete", "corrupt", "extra"])
+def test_failed_github_install_leaves_no_files(bundle, monkeypatch, failure):
+    _, target = bundle
+    before = set(target.parent.iterdir())
+
+    def download(cmd, *, check):
+        if failure == "missing-gh":
+            raise FileNotFoundError
+        if failure == "access":
+            raise models.subprocess.CalledProcessError(1, cmd)
+        if failure == "incomplete":
+            return
+        stage = Path(cmd[7])
+        (stage / "clock.joblib").write_bytes(b"no" if failure == "corrupt" else b"ok")
+        if failure == "extra":
+            (stage / "unexpected").touch()
+
+    monkeypatch.setattr(models.subprocess, "run", download)
+    assert models.cli(["install", "--github"]) == 1
+    assert set(target.parent.iterdir()) == before
+
+
+def test_github_requires_install_and_excludes_source(bundle):
+    source, _ = bundle
+    for args in (["verify", "--github"], ["install", "--source", str(source), "--github"]):
+        with pytest.raises(SystemExit) as error:
+            models.cli(args)
+        assert error.value.code == 2

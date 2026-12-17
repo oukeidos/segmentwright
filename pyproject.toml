@@ -1,8 +1,9 @@
 [project]
 name = "segmentwright"
-version = "0.2.2"
+version = "0.3.0"
 description = "Generate locally aligned subtitles from speech media."
 readme = "README.md"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "google-genai>=1.0.0",
@@ -17,6 +18,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ja = [
+    "numpy==2.4.6",
+    "scipy==1.17.1",
+    "numba==0.65.1",
+    "scikit-learn==1.9.0",
+    "joblib==1.5.3",
+    "transformers==4.57.6",
+    "safetensors==0.7.0",
+    "tokenizers==0.22.2",
+]
 dev = [
     "pytest>=8.0.0",
     "ruff>=0.8.0",
@@ -26,7 +37,7 @@ dev = [
 segmentwright = "segmentwright.cli:main"
 
 [build-system]
-requires = ["setuptools>=69.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

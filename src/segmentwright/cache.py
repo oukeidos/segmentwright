@@ -20,14 +20,17 @@ class TranscriptCacheKey:
     prompt_hash: str
     response_format: str
     segmentation: str
-    preset: str | None = None
     language: str = "ja"
     gemini_thinking_level: str | None = None
     gemini_temperature: float | None = None
 
     def digest(self) -> str:
-        payload = json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        return _digest(asdict(self))
+
+
+def _digest(fields: dict[str, Any]) -> str:
+    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -52,7 +55,17 @@ class TranscriptCache:
     def load_entry(self, key: TranscriptCacheKey) -> CachedTranscript | None:
         path = self.path_for(key)
         if not path.exists():
-            return None
+            # Older cache keys also included the product preset and the old Gemma name.
+            fields = asdict(key)
+            if key.segmentation == "gemma":
+                fields["segmentation"] = "resegmentation"
+            for preset in ("quality-baseline", "lite-experimental", "auto", None):
+                digest = _digest({**fields, "preset": preset})
+                path = path.with_name(f"{digest}.json")
+                if path.is_file():
+                    break
+            else:
+                return None
         data = json.loads(path.read_text(encoding="utf-8"))
         raw_json = data.get("raw_json")
         if not isinstance(raw_json, str):

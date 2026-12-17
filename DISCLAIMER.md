@@ -120,6 +120,7 @@ Network access may occur for:
 
 - Gemini transcription API calls
 - first-time model downloads through Hugging Face / NeMo stacks
+- private Japanese model downloads via GitHub CLI when you request `models install --github`
 - optional Ollama model pulling when explicitly enabled
 - package installation or dependency resolution outside normal runtime
 
@@ -223,7 +224,7 @@ relevant software, model artifacts, runtimes, or services.
 You are responsible for:
 
 - setup and environment configuration
-- choosing models, services, and presets
+- choosing models, services, and segmentation engines
 - reviewing subtitle text and timing
 - validating output quality for your use case
 - monitoring API cost and local resource use

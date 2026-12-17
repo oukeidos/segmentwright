@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
+from .env import load_segmentation_default
 from .prompts import (
-    PLAIN_TRANSCRIPT_PROMPT_PRESET,
     PROMPT_PRESETS,
     SUBTITLE_LINES_PROMPT_PRESET,
 )
@@ -26,11 +26,11 @@ SUPPORTED_INPUT_EXTENSIONS = {
 
 DEFAULT_ENV_FILE = Path("~/.segmentwright/.env")
 DEFAULT_FIRE_RED_VAD_MODEL_DIR = Path("~/.cache/segmentwright/FireRedVAD/VAD")
-DEFAULT_PRESET = "quality-baseline"
+DEFAULT_SEGMENTATION = "direct"
+DEFAULT_IMPORTED_SEGMENTATION = "gemma"
 DEFAULT_LANGUAGE = "ja"
 SUPPORTED_LANGUAGES = {"ja", "en"}
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
-GEMINI_35_FLASH_LITE_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_JAPANESE_ALIGNMENT_MODEL = "nvidia/parakeet-tdt_ctc-0.6b-ja"
 DEFAULT_ENGLISH_ALIGNMENT_MODEL = "nvidia/parakeet-ctc-0.6b"
 COHERE_MODEL = "CohereLabs/cohere-transcribe-2.0"
@@ -45,37 +45,9 @@ DEFAULT_MAX_CHUNK_SEC = 180.0
 DEFAULT_MIN_RETRY_SPLIT_SEC = 30.0
 GEMINI_THINKING_LEVELS = {"minimal", "low", "medium", "high"}
 RESPONSE_FORMATS = {"json_lines", "plain_text"}
-SEGMENTATION_MODES = {"direct", "resegmentation"}
+SEGMENTATION_MODES = {"integrated", "gemma", "direct", "resegmentation"}
 DEFAULT_RESEGMENTATION_MODEL = "gemma4:12b"
 DEFAULT_RESEGMENTATION_OLLAMA_URL = "http://localhost:11434"
-
-
-@dataclass(frozen=True)
-class ProductPreset:
-    name: str
-    gemini_model: str
-    prompt_preset: str
-    response_format: str
-    segmentation: str
-    resegmentation_prompt: str = DEFAULT_RESEGMENTATION_PROMPT_PRESET
-
-
-PRODUCT_PRESETS: dict[str, ProductPreset] = {
-    "quality-baseline": ProductPreset(
-        name="quality-baseline",
-        gemini_model=DEFAULT_GEMINI_MODEL,
-        prompt_preset=SUBTITLE_LINES_PROMPT_PRESET,
-        response_format="json_lines",
-        segmentation="direct",
-    ),
-    "lite-experimental": ProductPreset(
-        name="lite-experimental",
-        gemini_model=GEMINI_35_FLASH_LITE_MODEL,
-        prompt_preset=PLAIN_TRANSCRIPT_PROMPT_PRESET,
-        response_format="plain_text",
-        segmentation="resegmentation",
-    ),
-}
 
 
 @dataclass(frozen=True)
@@ -85,7 +57,6 @@ class AppConfig:
     artifacts_dir: Path
     env_file: Path
     artifacts_explicit: bool = False
-    preset: str = DEFAULT_PRESET
     language: str = DEFAULT_LANGUAGE
     language_explicit: bool = False
     gemini_model: str = DEFAULT_GEMINI_MODEL
@@ -95,7 +66,11 @@ class AppConfig:
     prompt_text: str | None = None
     prompt_file: Path | None = None
     response_format: str = "json_lines"
-    segmentation: str = "direct"
+    segmentation: str | None = DEFAULT_SEGMENTATION
+    requested_segmentation: str | None = None
+    explicit_ollama_options: bool = False
+    integrated_model_dir: Path | None = None
+    speaker_markers: bool = True
     gemini_thinking_level: str | None = None
     gemini_temperature: float | None = None
     transcript_path: Path | None = None
@@ -132,6 +107,57 @@ class AppConfig:
             return self.cache_dir
         return self.artifacts_dir / "cache"
 
+    @property
+    def speaker_path(self) -> Path:
+        return self.output_path.with_suffix(".speakers.json")
+
+
+def resolve_segmentation(config: AppConfig) -> AppConfig:
+    """Resolve after importing the transcript language, before loading any models."""
+    if config.transcribe_only:
+        return config
+    requested = config.requested_segmentation or config.segmentation
+    if requested is None:
+        default = (
+            DEFAULT_IMPORTED_SEGMENTATION
+            if config.transcript_path is not None
+            else DEFAULT_SEGMENTATION
+        )
+        requested = load_segmentation_default(config.env_file, config.language) or default
+    if requested not in SEGMENTATION_MODES:
+        raise ValueError(
+            f"Invalid SEGMENTWRIGHT_{config.language.upper()}_SEGMENTATION. "
+            "Choose gemma, direct or integrated (Japanese only)."
+        )
+    mode = "gemma" if requested == "resegmentation" else requested
+    if mode == "integrated":
+        if config.language != "ja":
+            raise ValueError(
+                "Integrated segmentation supports Japanese (ja) only. Use direct or gemma."
+            )
+        if config.alignment_model not in (None, "cohere", COHERE_MODEL):
+            raise ValueError("Integrated segmentation requires the built-in Cohere aligner")
+        if config.explicit_ollama_options:
+            raise ValueError("Ollama options require --segmentation gemma")
+        if config.device == "cpu":
+            raise ValueError("Integrated segmentation requires CUDA")
+        if config.speaker_path.exists() and (
+            not config.overwrite
+            or config.speaker_path.samefile(config.input_path)
+            or (config.transcript_path and config.speaker_path.samefile(config.transcript_path))
+        ):
+            raise ValueError(
+                f"Speaker output already exists or conflicts with input: {config.speaker_path}"
+            )
+    elif config.integrated_model_dir is not None:
+        raise ValueError("--integrated-model-dir requires integrated segmentation")
+    return replace(
+        config,
+        segmentation=mode,
+        requested_segmentation=requested,
+        repair=False if mode == "integrated" else config.repair,
+    )
+
 
 def default_artifacts_dir(input_path: Path, now: datetime | None = None) -> Path:
     stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
@@ -166,10 +192,6 @@ def alignment_backend(config: AppConfig) -> str:
 
 
 def validate_config(config: AppConfig) -> None:
-    if config.preset not in PRODUCT_PRESETS:
-        supported = ", ".join(sorted(PRODUCT_PRESETS))
-        raise ValueError(f"Invalid preset {config.preset!r}; expected one of: {supported}")
-
     if config.language not in SUPPORTED_LANGUAGES:
         supported = ", ".join(sorted(SUPPORTED_LANGUAGES))
         raise ValueError(f"Invalid language {config.language!r}; expected one of: {supported}")
@@ -231,7 +253,7 @@ def validate_config(config: AppConfig) -> None:
         raise ValueError(
             f"Invalid prompt preset {config.prompt_preset!r}; expected one of: {supported}"
         )
-    if config.segmentation not in SEGMENTATION_MODES:
+    if config.segmentation is not None and config.segmentation not in SEGMENTATION_MODES:
         supported = ", ".join(sorted(SEGMENTATION_MODES))
         raise ValueError(
             f"Invalid segmentation mode {config.segmentation!r}; expected one of: {supported}"
@@ -267,10 +289,6 @@ def validate_config(config: AppConfig) -> None:
             raise ValueError("--force-gemini cannot be used with --transcript")
         if config.transcript_chunk_warning_sec <= 0:
             raise ValueError("--transcript-chunk-warning-sec must be greater than 0")
-    if config.response_format == "plain_text" and config.segmentation == "direct":
-        # This can work only if Gemini returns multiple lines. Keep the combination available for
-        # manual experiments, but the product presets avoid it.
-        pass
     if not isinstance(config.firered_vad_auto_download, bool):
         raise ValueError("firered_vad_auto_download must be a boolean")
 

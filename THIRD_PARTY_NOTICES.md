@@ -5,7 +5,7 @@ third-party software, build-time tools, downloaded model artifacts, host runtime
 remote services that may be used with the current `segmentwright` product surface.
 
 The exact third-party set varies by operating system, Python version, architecture, CUDA
-availability, selected preset, selected language, and whether local resegmentation is used.
+availability, selected segmentation engine, selected language, and whether local resegmentation is used.
 
 ## Notice Basis
 
@@ -13,7 +13,8 @@ This notice reflects the current repository state based on:
 
 - `pyproject.toml`
 - `uv.lock`
-- the `segmentwright` source tree at version `0.1.0`
+- the `segmentwright` source tree, including the optional Japanese engine
+- `requirements-ja-audio.txt`, `requirements-ja-ginza.txt`, and the versioned model pins
 
 ## First-Party Software
 
@@ -217,7 +218,7 @@ the normal end-user runtime as standalone application dependencies:
 | Component | Source | License / Terms | Notes |
 | --- | --- | --- | --- |
 | `ffmpeg` / `ffprobe` | User-provided host binaries | The license terms for the exact FFmpeg build installed on the host apply. FFmpeg builds are commonly LGPL-2.1-or-later or GPL, depending on build configuration. | Required for media normalization, probing, and chunk extraction. Segmentwright does not vendor FFmpeg binaries. |
-| Ollama server and CLI | User-installed Ollama runtime | Ollama project license and terms apply to the installed runtime. | Used only when local resegmentation is active. Segmentwright can start a local `ollama serve` process, but it does not install Ollama. |
+| Ollama server and CLI | User-installed Ollama runtime | Ollama project license and terms apply to the installed runtime. | Used only by the Gemma resegmentation path. Segmentwright can start a local `ollama serve` process, but it does not install Ollama. |
 | Google Generative Language API (`Gemini`) | Remote Google service | Google API, model, and service terms apply. | Used for built-in Gemini transcription. `--transcript` mode skips this service. No Gemini SDK model weights are redistributed by this repository. |
 | Hugging Face Hub | Remote Hugging Face service | Hugging Face service and repository terms apply. | Used to download FireRedVAD model files and NeMo/Hugging Face model artifacts. |
 
@@ -229,12 +230,60 @@ repository. They are downloaded or materialized locally when the relevant code p
 | Artifact | Source | License / Terms | Notes |
 | --- | --- | --- | --- |
 | FireRedVAD model files (`model.pth.tar`, `cmvn.ark`) | <https://huggingface.co/FireRedTeam/FireRedVAD> | Apache-2.0 according to the upstream model card | Downloaded automatically by default if the configured FireRedVAD model directory is missing. |
-| Japanese forced-alignment model `nvidia/parakeet-tdt_ctc-0.6b-ja` | <https://huggingface.co/nvidia/parakeet-tdt_ctc-0.6b-ja> | CC-BY-4.0 according to the upstream model card | Default Japanese CTC-capable NeMo model used for forced alignment. |
-| English forced-alignment model `nvidia/parakeet-ctc-0.6b` | <https://huggingface.co/nvidia/parakeet-ctc-0.6b> | CC-BY-4.0 according to the upstream model card | Default English CTC model used for forced alignment. |
-| Default local resegmentation model `gemma4:12b` | <https://ollama.com/library/gemma4:12b> | Google Gemma terms apply to the model weights; Ollama terms apply to Ollama distribution and runtime | Used by default when `--segmentation resegmentation` is active. Segmentwright does not vendor or pull it unless the user enables auto-pull. |
+| Japanese forced-alignment model `nvidia/parakeet-tdt_ctc-0.6b-ja` | <https://huggingface.co/nvidia/parakeet-tdt_ctc-0.6b-ja> | CC-BY-4.0 according to the upstream model card | Legacy Japanese alignment option. |
+| English forced-alignment model `nvidia/parakeet-ctc-0.6b` | <https://huggingface.co/nvidia/parakeet-ctc-0.6b> | CC-BY-4.0 according to the upstream model card | Legacy English alignment option. |
+| Default Gemma resegmentation model `gemma4:12b` | <https://ollama.com/library/gemma4:12b> | Google Gemma terms apply to the model weights; Ollama terms apply to Ollama distribution and runtime | Used with `--segmentation gemma` (also `resegmentation`). Install it separately in Ollama. |
 | Lower-spec resegmentation model `gemma3:4b-it-qat` | <https://ollama.com/library/gemma3:4b-it-qat> | Google Gemma terms apply to the model weights; Ollama terms apply to Ollama distribution and runtime | Optional lower-memory local resegmentation model. |
 | Conservative comparison model `gemma3:12b-it-qat` | <https://ollama.com/library/gemma3:12b-it-qat> | Google Gemma terms apply to the model weights; Ollama terms apply to Ollama distribution and runtime | Supported for older comparison runs and manual overrides. |
 | Custom Gemini, Ollama, or alignment model IDs | User-selected model provider or local model source | Terms for the selected upstream model and service apply | Segmentwright exposes model override flags. The user is responsible for reviewing the terms for custom models. |
+
+## Optional Japanese Integrated Engine
+
+`models install --github` uses a separately installed [GitHub CLI](https://github.com/cli/cli)
+to download private release assets. The CLI is not bundled with Segmentwright.
+
+The local `ja-integrated` v1.0.0 bundle is separate from the source and wheel. It
+contains four fine-tuned Japanese encoders, their shared tokenizer and configuration,
+and supporting estimators, weights and inference parameters. No public distribution
+of this bundle has been approved. Before any publication, review the rights to
+the subtitle and audio training materials, the derived checkpoints, and the
+applicable upstream attribution, license and notice requirements. The project's
+source license does not establish permission to redistribute these artifacts.
+
+### Model provenance
+
+[Product pins](src/segmentwright/models/pins.py) record the expected sizes and
+SHA-256 digests for the 13 local inference files and 15 external model files.
+The training input and intermediate research checkpoints are excluded. The
+following license identifiers describe the upstream model cards.
+
+| Component | Source and revision | License | Role |
+| --- | --- | --- | --- |
+| Japanese ModernBERT | [SB Intuitions modernbert-ja-130m](https://huggingface.co/sbintuitions/modernbert-ja-130m/tree/28c180b16463ba6f3fa79b48756fbf21586fe23e) | MIT | Base model for the direct, language, C5 context and two-line speaker models, plus shared tokenizer and configuration. Preserve the upstream copyright and license notice with any permitted redistribution. |
+| Cohere Transcribe 2.0 | [Cohere Labs](https://huggingface.co/CohereLabs/cohere-transcribe-2.0/tree/e7a14c47621a0b2f905fe22e42f601ac0e218201) | Apache-2.0 | Forced alignment and acoustic features. |
+| Nemotron 3 Diarization | [NVIDIA](https://huggingface.co/nvidia/Nemotron-3-Diarization/tree/52a432672732425e4c19765b9fec9b5810e6f4ba) | OpenMDW-1.1 | Speaker activity. This is separate from the experimental Nemotron forced aligner. |
+| FireRedVAD | [FireRedTeam](https://huggingface.co/FireRedTeam/FireRedVAD/tree/7990aaccc6b7aec1e527743bd30201f2c4a03b8c/VAD) | Apache-2.0 | Speech activity. |
+
+### Optional language and audio runtimes
+
+- The Japanese text worker uses Transformers, Tokenizers and Safetensors
+  (Apache-2.0). The separate [audio overlay](requirements-ja-audio.txt) uses a
+  [pinned Transformers revision](https://github.com/huggingface/transformers/commit/7e9e270f4cc745639346a7a334924d672c1866fd),
+  Tokenizers, Hugging Face Hub, Safetensors and Kernels (Apache-2.0).
+- [Fugashi](https://github.com/polm/fugashi#license-and-copyright-notice) is MIT.
+  Its wheels include MeCab binaries under a BSD license. The
+  [unidic-lite](https://pypi.org/project/unidic-lite/1.0.8/) package offers its
+  wrapper under MIT or WTFPL and distributes UniDic 2.1.2 under BSD terms.
+  Retain the dictionary and bundled binary notices if packaging these wheels.
+- The [parser environment](requirements-ja-ginza.txt) uses spaCy,
+  [GiNZA and ja-ginza](https://github.com/megagonlabs/ginza#license) (MIT),
+  SudachiPy and SudachiDict-core (Apache-2.0). The ja-ginza 5.3.0 model metadata
+  lists the training and lexical sources separately, including UD Japanese BCCWJ
+  and GSK2014-A. Retain the model metadata and consult the source-specific terms
+  before reusing any underlying corpus.
+- The estimators rely on the tested scikit-learn 1.9.0 and joblib 1.5.3
+  versions (BSD-3-Clause). Only load serialized estimators whose bytes match the
+  digest in the installed source. The local bundle includes no Python runtime.
 
 ## Redistribution Guidance
 

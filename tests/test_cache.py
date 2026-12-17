@@ -1,4 +1,8 @@
-from segmentwright.cache import TranscriptCacheKey
+import hashlib
+import json
+from dataclasses import asdict, replace
+
+from segmentwright.cache import TranscriptCache, TranscriptCacheKey
 
 
 def test_transcript_cache_key_is_stable() -> None:
@@ -12,7 +16,6 @@ def test_transcript_cache_key_is_stable() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
     )
 
     assert key.digest() == key.digest()
@@ -30,7 +33,6 @@ def test_transcript_cache_key_changes_with_prompt() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
     )
     changed = TranscriptCacheKey(
         source_id="source",
@@ -42,7 +44,6 @@ def test_transcript_cache_key_changes_with_prompt() -> None:
         prompt_hash="other",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
     )
 
     assert base.digest() != changed.digest()
@@ -59,7 +60,6 @@ def test_transcript_cache_key_changes_with_thinking_level() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
         gemini_thinking_level="low",
     )
     changed = TranscriptCacheKey(
@@ -72,7 +72,6 @@ def test_transcript_cache_key_changes_with_thinking_level() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
         gemini_thinking_level="medium",
     )
 
@@ -90,7 +89,6 @@ def test_transcript_cache_key_changes_with_temperature() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
         gemini_temperature=None,
     )
     changed = TranscriptCacheKey(
@@ -103,7 +101,6 @@ def test_transcript_cache_key_changes_with_temperature() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
         gemini_temperature=0.0,
     )
 
@@ -121,7 +118,6 @@ def test_transcript_cache_key_changes_with_response_format() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
     )
     changed = TranscriptCacheKey(
         source_id="source",
@@ -133,7 +129,6 @@ def test_transcript_cache_key_changes_with_response_format() -> None:
         prompt_hash="hash",
         response_format="plain_text",
         segmentation="direct",
-        preset="quality-baseline",
     )
 
     assert base.digest() != changed.digest()
@@ -150,7 +145,6 @@ def test_transcript_cache_key_changes_with_segmentation() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
     )
     changed = TranscriptCacheKey(
         source_id="source",
@@ -162,13 +156,12 @@ def test_transcript_cache_key_changes_with_segmentation() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="resegmentation",
-        preset="quality-baseline",
     )
 
     assert base.digest() != changed.digest()
 
 
-def test_transcript_cache_key_changes_with_preset() -> None:
+def test_legacy_cache_hit_requires_matching_transcription_settings(tmp_path) -> None:
     base = TranscriptCacheKey(
         source_id="source",
         chunk_start_sec=0.0,
@@ -179,22 +172,17 @@ def test_transcript_cache_key_changes_with_preset() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
     )
-    changed = TranscriptCacheKey(
-        source_id="source",
-        chunk_start_sec=0.0,
-        chunk_end_sec=300.0,
-        chunk_audio_hash="audio",
-        gemini_model="gemini-3.5-flash",
-        prompt_preset="subtitle-lines",
-        prompt_hash="hash",
-        response_format="json_lines",
-        segmentation="direct",
-        preset="manual",
-    )
-
-    assert base.digest() != changed.digest()
+    key = replace(base, segmentation="gemma")
+    fields = dict(asdict(key), segmentation="resegmentation", preset="quality-baseline")
+    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    cache = TranscriptCache(tmp_path)
+    path = cache.path_for(key).with_name(hashlib.sha256(payload.encode()).hexdigest() + ".json")
+    path.parent.mkdir()
+    path.write_text(json.dumps(dict(raw_json=json.dumps({"lines": [{"text": "hello"}]}))))
+    assert cache.load(key).lines == ["hello"]
+    assert cache.load(replace(key, prompt_hash="other")) is None
+    assert cache.load(replace(key, language="en")) is None
 
 
 def test_transcript_cache_key_changes_with_language() -> None:
@@ -208,7 +196,6 @@ def test_transcript_cache_key_changes_with_language() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
         language="ja",
     )
     changed = TranscriptCacheKey(
@@ -221,7 +208,6 @@ def test_transcript_cache_key_changes_with_language() -> None:
         prompt_hash="hash",
         response_format="json_lines",
         segmentation="direct",
-        preset="quality-baseline",
         language="en",
     )
 

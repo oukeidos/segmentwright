@@ -10,6 +10,8 @@ from segmentwright.cli import build_config, build_parser
 from segmentwright.config import COHERE_MODEL
 from segmentwright.pipeline import SegmentedChunk, align_segmented_chunk
 
+pytestmark = pytest.mark.usefixtures("isolated_settings")
+
 
 @pytest.mark.parametrize(
     ("lines", "expected", "numbers"),

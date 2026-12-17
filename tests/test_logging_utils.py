@@ -37,7 +37,6 @@ def test_console_reporter_writes_run_stage_warning_and_success(tmp_path: Path) -
         input_path=tmp_path / "in.wav",
         output_path=tmp_path / "out.srt",
         mode="external transcript",
-        preset="lite-experimental",
         artifacts_dir=tmp_path / "artifacts",
     )
     reporter.stage_start("Test stage", details="2 chunks")

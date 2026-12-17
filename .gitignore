@@ -12,4 +12,6 @@ runs/
 *.srt
 *.vtt
 *.egg-info/
+/build/
+/dist/
 .env

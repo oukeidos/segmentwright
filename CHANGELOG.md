@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.0] - 2026-12-17
+- Replaced product presets with `--segmentation` and per-language defaults. Built-in transcription defaults to `direct` and imported transcripts to `gemma`.
+- Added the Japanese integrated engine with verified private model installation, joint subtitle layout and timing, speaker metadata and optional SRT speaker markers (on by default).
+
 ## [0.2.2] - 2026-12-14
 - Added `--transcribe-only` to export Gemini transcripts as reusable chunk JSON.
 

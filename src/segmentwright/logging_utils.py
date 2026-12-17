@@ -112,12 +112,10 @@ class ConsoleReporter:
         input_path: Path,
         output_path: Path,
         mode: str,
-        preset: str,
         artifacts_dir: Path | None,
     ) -> None:
         self._write("Segmentwright")
         self._write(f"Mode: {mode}")
-        self._write(f"Preset: {preset}")
         self._write(f"Input: {input_path}")
         self._write(f"Output: {output_path}")
         if artifacts_dir is not None:

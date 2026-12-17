@@ -15,11 +15,11 @@ from .aligners.timestamp import TimestampBackend
 from .cache import TranscriptCache, TranscriptCacheKey, hash_file
 from .chunking import ChunkPlannerConfig, PlannedChunk, plan_chunks
 from .config import (
-    PRODUCT_PRESETS,
     SUPPORTED_LANGUAGES,
     AppConfig,
     alignment_backend,
     resolve_alignment_model,
+    resolve_segmentation,
 )
 from .env import load_gemini_api_key
 from .gemini import GeminiTranscriber, GeminiTranscriptionError, GeminiTranscriptionResult
@@ -37,6 +37,7 @@ from .prompts import PromptSpec, resolve_prompt
 from .qa.long_omission import LongOmission, LongOmissionReport, detect_long_omissions
 from .qa.onset_repair import repair_onsets
 from .qa.token_gap_guard import TokenGapGuardResult, apply_token_gap_guard
+from .resegmentation import ja_runtime
 from .resegmentation.artifacts import write_resegmentation_artifacts
 from .resegmentation.local_llm import OllamaSegmentationConfig, call_ollama_resegmentation
 from .resegmentation.projection import (
@@ -127,6 +128,18 @@ class RetryUnavailable:
     reason: str
 
 
+def engine_selection(config: AppConfig) -> str:
+    source = config.gemini_model if config.transcript_path is None else "imported transcript"
+    if config.transcribe_only:
+        return f"{config.language}, {source}"
+    engine = config.segmentation
+    if engine == "integrated":
+        engine = f"integrated {ja_runtime.VERSION}, Cohere + Nemotron"
+    elif engine in ("gemma", "resegmentation"):
+        engine = f"Ollama {config.resegmentation_model}"
+    return f"{config.language}, {source}, {engine}"
+
+
 def run_pipeline(config: AppConfig) -> None:
     config.artifacts_dir.mkdir(parents=True, exist_ok=True)
     config.output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -138,7 +151,6 @@ def run_pipeline(config: AppConfig) -> None:
         input_path=config.input_path,
         output_path=config.output_path,
         mode=mode,
-        preset=config.preset,
         artifacts_dir=config.artifacts_dir if config.artifacts_explicit else None,
     )
     try:
@@ -146,8 +158,10 @@ def run_pipeline(config: AppConfig) -> None:
             document = load_transcript_chunks(config.transcript_path)
             if not config.language_explicit and document.language:
                 config = replace(config, language=document.language)
+            config = resolve_segmentation(config)
             cue_count = run_pipeline_from_transcript(config, reporter=reporter, document=document)
         else:
+            config = resolve_segmentation(config)
             cue_count = run_pipeline_with_gemini(config, reporter=reporter)
         write_run_summary_artifact(
             config=config,
@@ -190,8 +204,11 @@ def run_pipeline(config: AppConfig) -> None:
 def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) -> int | None:
     lifecycle = ModelLifecycleRecorder(config.artifacts_dir / "model_lifecycle.json")
     try:
-        reporter.stage_start("Preflight")
+        reporter.stage_start("Preflight", details=engine_selection(config))
         run_preflight_checks(config)
+        ja_paths = None
+        if not config.transcribe_only and config.segmentation == "integrated":
+            ja_paths = ja_runtime.runtime_paths(config)
         reporter.stage_end("Preflight")
 
         normalized_wav = config.artifacts_dir / "source.wav"
@@ -317,6 +334,7 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
             config=config,
             normalized_wav=normalized_wav,
             initial_chunks=chunks,
+            ja_paths=ja_paths,
             speech_segments=vad_result.speech_segments,
             source_id=source_id,
             prompt_spec=prompt_spec,
@@ -352,7 +370,6 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
             "gemini_thinking_level": config.gemini_thinking_level,
             "gemini_temperature": config.gemini_temperature,
             "gemini_response_format": config.response_format,
-            "preset": config.preset,
             "prompt_preset": prompt_spec.preset,
             "prompt_source": prompt_spec.source,
             "prompt_language": prompt_spec.language,
@@ -399,6 +416,7 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
         duration_sec=duration_sec,
         processed_chunks=processed_chunks,
         retry_trace=retry_trace,
+        reporter=reporter,
     )
     reporter.stage_end("Finalize", details=format_count(len(stable_cues), "cue"))
     return len(stable_cues)
@@ -419,7 +437,7 @@ def run_pipeline_from_transcript(
     effective_language = (
         config.language if config.language_explicit else document.language or config.language
     )
-    config = replace(config, language=effective_language, max_retries=0)
+    config = resolve_segmentation(replace(config, language=effective_language, max_retries=0))
     lifecycle = ModelLifecycleRecorder(config.artifacts_dir / "model_lifecycle.json")
     prompt_spec = PromptSpec(
         text="",
@@ -432,8 +450,11 @@ def run_pipeline_from_transcript(
     ollama_status: OllamaRuntimeStatus | None = None
     retry_trace: list[dict[str, Any]] = []
     try:
-        reporter.stage_start("Preflight")
+        reporter.stage_start("Preflight", details=engine_selection(config))
         run_preflight_checks(config)
+        ja_paths = None
+        if not config.transcribe_only and config.segmentation == "integrated":
+            ja_paths = ja_runtime.runtime_paths(config)
         reporter.stage_end("Preflight")
 
         normalized_wav = config.artifacts_dir / "source.wav"
@@ -525,23 +546,17 @@ def run_pipeline_from_transcript(
             document=document,
             chunks=chunks,
         )
-        segmented, ollama_status = run_segmentation_stage(
+        processed_chunks, ollama_status = segment_and_align(
             config=config,
             generation=0,
             transcribed=transcribed,
-            lifecycle=lifecycle,
-            reporter=reporter,
-        )
-        if ollama_status is not None:
-            write_json(config.artifacts_dir / "ollama.json", ollama_status.to_dict())
-        processed_chunks = run_alignment_stage(
-            config=config,
-            generation=0,
-            segmented=segmented,
             speech_segments=vad_result.speech_segments,
             lifecycle=lifecycle,
             reporter=reporter,
+            ja_paths=ja_paths,
         )
+        if ollama_status is not None:
+            write_json(config.artifacts_dir / "ollama.json", ollama_status.to_dict())
         write_json(
             config.artifacts_dir / "run_config.json",
             build_run_config_report(
@@ -573,6 +588,7 @@ def run_pipeline_from_transcript(
         duration_sec=duration_sec,
         processed_chunks=processed_chunks,
         retry_trace=retry_trace,
+        reporter=reporter,
     )
     reporter.stage_end("Finalize", details=format_count(len(stable_cues), "cue"))
     return len(stable_cues)
@@ -775,7 +791,6 @@ def write_transcripts_artifact(
             "gemini_response_format": (
                 config.response_format if transcription_backend == "gemini" else None
             ),
-            "preset": config.preset,
             "prompt_preset": prompt_spec.preset,
             "prompt_source": prompt_spec.source,
             "prompt_language": prompt_spec.language,
@@ -829,12 +844,14 @@ def write_alignment_and_srt_artifacts(
     duration_sec: float,
     processed_chunks: list[ProcessedChunk],
     retry_trace: list[dict[str, Any]],
+    reporter: ConsoleReporter | None = None,
 ) -> list[SrtCue]:
     all_line_spans = [line for processed in processed_chunks for line in processed.line_spans]
-    stable_lines = stabilize_cues(all_line_spans)
+    integrated = config.segmentation == "integrated"
+    stable_lines = all_line_spans if integrated else stabilize_cues(all_line_spans)
     corrections = []
     holds = []
-    if config.repair:
+    if config.repair and not integrated:
         stable_lines, corrections = repair_onsets(
             stable_lines, vad_result.speech_segments, holds=holds
         )
@@ -886,6 +903,53 @@ def write_alignment_and_srt_artifacts(
         "holds": [asdict(hold) for hold in holds],
     }
     write_json(config.artifacts_dir / "final_assembly.json", assembly)
+    if integrated:
+        if not assembly["valid"]:
+            raise ValueError(
+                "Invalid integrated timing. Inspect final_assembly.json before export."
+            )
+        chunks, speakers = [], []
+        for item in processed_chunks:
+            raw = item.raw_alignment
+            offset = raw["offset_ms"]
+            pred = raw["segmentation"]
+            chunks.append(dict(chunk_id=item.chunk.chunk_id, offset_ms=offset, **pred))
+            for cue in pred["cues"]:
+                speakers.append(
+                    {
+                        "index": len(speakers) + 1,
+                        "chunk_id": item.chunk.chunk_id,
+                        "start_ms": offset + cue["start_ms"],
+                        "end_ms": offset + cue["end_ms"],
+                        "lines": cue["lines"],
+                        "speaker_count": cue["speaker_count"],
+                        "needs_review": cue["needs_review"] if cue["p"] else None,
+                        "best_guess": cue["best_guess"],
+                        "two_speaker_score": cue["two_speaker_score"],
+                        "timing_warning": cue.get("timing_warning"),
+                    }
+                )
+        flagged = ja_runtime.flag_timing(speakers, vad_result.speech_segments)
+        if flagged:
+            message = f"Check timing on {flagged} cue(s) flagged in {config.speaker_path}"
+            if reporter is not None:
+                reporter.warning(message)
+            else:
+                logger.warning(message)
+        info = ja_runtime.engine_info()
+        if config.speaker_markers:
+            stable_cues = [
+                cue.with_speaker_markers(row["speaker_count"], row["needs_review"])
+                for cue, row in zip(stable_cues, speakers, strict=True)
+            ]
+        write_json(
+            config.artifacts_dir / "integrated.json",
+            dict(schema="segmentwright.integrated.v1", engine=info, chunks=chunks),
+        )
+        write_json(
+            config.speaker_path,
+            dict(schema="segmentwright.speakers.v1", engine=info, cues=speakers),
+        )
     config.output_path.write_text(format_srt(stable_cues), encoding="utf-8")
     return stable_cues
 
@@ -983,6 +1047,7 @@ def process_chunk_generations(
     config: AppConfig,
     normalized_wav: Path,
     initial_chunks: list[PlannedChunk],
+    ja_paths: dict[str, str] | None = None,
     speech_segments: list[VadSegment],
     source_id: str,
     prompt_spec: PromptSpec,
@@ -1007,24 +1072,18 @@ def process_chunk_generations(
             lifecycle=lifecycle,
             reporter=reporter,
         )
-        segmented, generation_ollama_status = run_segmentation_stage(
+        aligned, generation_ollama_status = segment_and_align(
             config=config,
             generation=generation,
             transcribed=transcribed,
+            speech_segments=speech_segments,
             lifecycle=lifecycle,
             reporter=reporter,
+            ja_paths=ja_paths,
         )
         if generation_ollama_status is not None:
             ollama_status = generation_ollama_status
             write_json(config.artifacts_dir / "ollama.json", ollama_status.to_dict())
-        aligned = run_alignment_stage(
-            config=config,
-            generation=generation,
-            segmented=segmented,
-            speech_segments=speech_segments,
-            lifecycle=lifecycle,
-            reporter=reporter,
-        )
         current_generation, generation_trace = plan_retries_for_generation(
             config=config,
             generation=generation,
@@ -1162,6 +1221,121 @@ def run_transcription_stage(
     return results
 
 
+def segment_and_align(
+    *,
+    config: AppConfig,
+    generation: int,
+    transcribed: list[TranscribedChunk],
+    speech_segments: list[VadSegment],
+    lifecycle: ModelLifecycleRecorder,
+    reporter: ConsoleReporter,
+    ja_paths: dict[str, str] | None,
+) -> tuple[list[ProcessedChunk], OllamaRuntimeStatus | None]:
+    if config.segmentation != "integrated":
+        segmented, status = run_segmentation_stage(
+            config=config,
+            generation=generation,
+            transcribed=transcribed,
+            lifecycle=lifecycle,
+            reporter=reporter,
+        )
+        return run_alignment_stage(
+            config=config,
+            generation=generation,
+            segmented=segmented,
+            speech_segments=speech_segments,
+            lifecycle=lifecycle,
+            reporter=reporter,
+        ), status
+
+    # The engine aligns speech while selecting screens. Running the legacy
+    # aligner again would discard the joint timing solution and speaker mapping.
+    name = "Japanese integrated segmentation"
+    reporter.stage_start(name, details="Cohere + Nemotron + ModernBERT")
+    requests = []
+    for item in transcribed:
+        c = item.chunk
+        text = "".join(item.transcription.transcript.lines)
+        if text:
+            if not c.audio_path:
+                raise ValueError(f"Missing audio for {c.chunk_id}")
+            requests.append(
+                dict(
+                    id=c.chunk_id,
+                    source=c.source_id,
+                    offset_ms=round(c.start_sec * 1000),
+                    wav=str(c.audio_path.absolute()),
+                    text=text,
+                )
+            )
+    event = dict(
+        stage_id=f"integrated:generation-{generation}",
+        generation=generation,
+        role="segmentation_alignment",
+        backend="integrated",
+        model_name=f"ja-integrated-{ja_runtime.VERSION}",
+        device="cuda",
+        local=True,
+    )
+    lifecycle.record(**event, event="start")
+    try:
+        predictions = ja_runtime.run_worker(
+            ja_paths or ja_runtime.runtime_paths(config),
+            requests,
+            config.artifacts_dir / "external_logs" / f"integrated-{generation}.log",
+            lambda count: reporter.stage_progress(name, count, len(requests)),
+        )
+    finally:
+        lifecycle.record(**event, event="stop")
+    processed = []
+    for item in transcribed:
+        c = item.chunk
+        offset = round(c.start_sec * 1000)
+        text = "".join(item.transcription.transcript.lines)
+        pred = (
+            predictions[c.chunk_id]
+            if text
+            else dict(
+                cuts=[],
+                lines=[],
+                F4=[],
+                clock=[],
+                cues=[],
+                fallback=False,
+                limit=round(c.duration_sec * 1000),
+            )
+        )
+        spans = [
+            LineSpan(line, (offset + a) / 1000, (offset + b) / 1000, [])
+            for line, a, b in ja_runtime.display_rows(pred, text)
+        ]
+        qa = detect_long_omissions(
+            speech_segments=clip_speech_segments_absolute(
+                speech_segments=speech_segments,
+                chunk_start_sec=c.start_sec,
+                chunk_end_sec=c.end_sec,
+            ),
+            line_spans=spans,
+            threshold_sec=config.long_omission_sec,
+            coverage_gap_merge_sec=config.coverage_gap_merge_sec,
+        )
+        raw = dict(
+            chunk_id=c.chunk_id,
+            parent_id=c.parent_id,
+            backend="integrated",
+            offset_ms=offset,
+            segmentation=pred,
+            qa_report=qa.to_dict(),
+        )
+        processed.append(
+            ProcessedChunk(
+                c, item.transcription.transcript, item.transcription.metadata, spans, raw, qa
+            )
+        )
+    reporter.stage_end(name, details=format_count(len(processed), "chunk"))
+    return processed, None
+
+
 def run_segmentation_stage(
     *,
     config: AppConfig,
@@ -1178,7 +1352,7 @@ def run_segmentation_stage(
         stage_name,
         details=f"{config.segmentation}, {format_count(len(transcribed), 'chunk')}",
     )
-    if config.segmentation != "resegmentation":
+    if config.segmentation not in ("gemma", "resegmentation"):
         segmented = []
         for index, item in enumerate(transcribed, start=1):
             segmented.append(
@@ -1693,7 +1867,6 @@ def transcribe_one_chunk(
         prompt_hash=prompt_spec.sha256,
         response_format=config.response_format,
         segmentation=config.segmentation,
-        preset=config.preset,
         language=config.language,
         gemini_thinking_level=config.gemini_thinking_level,
         gemini_temperature=config.gemini_temperature,
@@ -1713,7 +1886,6 @@ def transcribe_one_chunk(
             "cache_hit": True,
             "status": "success",
             "cache_path": str(cached.path),
-            "preset": config.preset,
             "language": config.language,
             "prompt": {
                 "source": prompt_spec.source,
@@ -1808,7 +1980,6 @@ def enrich_gemini_chunk_metadata(
     enriched = {
         **metadata,
         "status": metadata.get("status", "success" if transcript is not None else "failed"),
-        "preset": config.preset,
         "language": config.language,
         "prompt": {
             "source": prompt_spec.source,
@@ -2083,7 +2254,7 @@ def prepare_alignment_lines(
             chunk=chunk,
             transcription=transcription,
         )
-    if config.segmentation != "resegmentation":
+    if config.segmentation not in ("gemma", "resegmentation"):
         raise ValueError(f"Unknown segmentation mode: {config.segmentation}")
 
     result = resegment_transcript_for_chunk(
@@ -2316,7 +2487,7 @@ def resegmentation_artifact_dir(artifacts_dir: Path, chunk: PlannedChunk) -> Pat
 
 def build_ollama_runtime_config(config: AppConfig) -> OllamaRuntimeConfig:
     return OllamaRuntimeConfig(
-        enabled=config.segmentation == "resegmentation",
+        enabled=config.segmentation in ("gemma", "resegmentation"),
         base_url=config.resegmentation_ollama_url,
         model=config.resegmentation_model,
         auto_pull=config.ollama_auto_pull,
@@ -2331,7 +2502,6 @@ def build_run_config_report(
     ollama_status: OllamaRuntimeStatus | None = None,
     transcript_document: TranscriptChunksDocument | None = None,
 ) -> dict[str, Any]:
-    preset = PRODUCT_PRESETS[config.preset]
     alignment_model = resolve_alignment_model(config)
     transcript_import = None
     if transcript_document is not None:
@@ -2347,8 +2517,6 @@ def build_run_config_report(
     return {
         "schema": "segmentwright.run_config.v1",
         "run_mode": "transcribe_only" if config.transcribe_only else run_mode,
-        "preset": config.preset,
-        "preset_defaults": asdict(preset),
         "language": config.language,
         "language_explicit": config.language_explicit,
         "gemini_model": config.gemini_model,
@@ -2374,7 +2542,11 @@ def build_run_config_report(
         },
         "response_format": config.response_format,
         "segmentation": None if config.transcribe_only else config.segmentation,
-        "resegmentation": None
+        "requested_segmentation": config.requested_segmentation,
+        "speaker_markers": config.segmentation == "integrated" and config.speaker_markers,
+        "resegmentation": ja_runtime.engine_info()
+        if config.segmentation == "integrated"
+        else None
         if config.transcribe_only
         else {
             "model": config.resegmentation_model,
@@ -2418,7 +2590,6 @@ def build_run_config_report(
                 "prompt_hash",
                 "response_format",
                 "segmentation",
-                "preset",
                 "language",
                 "gemini_thinking_level",
                 "gemini_temperature",
@@ -2487,7 +2658,6 @@ def build_token_usage_report(
                 "response_format": (call.get("request") or {}).get("response_format")
                 if isinstance(call.get("request"), dict)
                 else None,
-                "preset": call.get("preset"),
                 "prompt": call.get("prompt"),
                 "segmentation": call.get("segmentation"),
                 "token_usage": call.get("token_usage"),
@@ -2674,7 +2844,6 @@ def write_run_summary_artifact(
         "input_path": str(config.input_path),
         "output_path": str(config.output_path),
         "artifacts_dir": str(config.artifacts_dir),
-        "preset": config.preset,
         "language": config.language,
         "segmentation": config.segmentation,
         "gemini_model": config.gemini_model if config.transcript_path is None else None,

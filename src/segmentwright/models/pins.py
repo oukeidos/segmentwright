@@ -1,0 +1,115 @@
+"""Frozen Japanese inference v1. File sizes in bytes and SHA-256 digests.
+
+These values ship in the product wheel. Never load pins from a user-supplied
+bundle, particularly for sklearn estimators serialized using joblib.
+"""
+
+VERSION = "1.0.0"
+MODEL = "ja-integrated"
+# https://huggingface.co/CohereLabs/cohere-transcribe-2.0/commit/e7a14c47621a0b2f905fe22e42f601ac0e218201
+SOURCES = {
+    "cohere": ("CohereLabs/cohere-transcribe-2.0", "e7a14c47621a0b2f905fe22e42f601ac0e218201"),
+    "nemotron": ("nvidia/Nemotron-3-Diarization", "52a432672732425e4c19765b9fec9b5810e6f4ba"),
+    "vad": ("FireRedTeam/FireRedVAD", "7990aaccc6b7aec1e527743bd30201f2c4a03b8c"),
+}
+FILES = {
+    "ja-integrated": {
+        "C5.safetensors": (
+            529378188,
+            "f4a2e10cfe70799f0c851206c45610d958a7ce08ee5328422864e119b571a044",
+        ),
+        "clock.joblib": (
+            652155,
+            "d85004e03fa71dbaf7fa099c3f237d8cbfe1675cf2793a5af85700aec07279c1",
+        ),
+        "compact-lock.json": (
+            567,
+            "554fb99b4f334f7151d3a5ca11880a279cf2689e0cd6d933dda9fcfe2797ebf3",
+        ),
+        "config.json": (1225, "4addf9d5c4abafb6df22cbd15aae58d530b27b5e5a78903d996def5d7c30e6a2"),
+        "direct.safetensors": (
+            529378188,
+            "a802e44f7dd5a220cc4450cf257abb51943742767e8de7d5892d0324c26d3407",
+        ),
+        "lang.safetensors": (
+            529378960,
+            "d7600e0d04b29819776f39829c72ee2c3324aabeff2360aa686a06f8117ed06d",
+        ),
+        "norm.npz": (1240, "bbc8dc3cf2f21fefc7308f5a05c5ea4fca914b5052336dcdfb970d80f31bd4d4"),
+        "point.joblib": (
+            693202,
+            "2b00226ba21de199621c8b1f8abfbfba59530be57a2341c46e946ce3b01700e6",
+        ),
+        "softline.safetensors": (
+            670648,
+            "668a17a45df937ddd5d4417247fe0a3aa8feaf4847a53eef0bf23a1b0d3240fa",
+        ),
+        "span.joblib": (120767, "0fd0a53b342f665388136034d7fcd0157bc4b1ba2076c526ebb269a7eef3102e"),
+        "speaker.safetensors": (
+            529377416,
+            "d612ca59292611dedea7addca06d256688c191c96bdabde0622963ada29d0cda",
+        ),
+        "tokenizer.json": (
+            6724873,
+            "0a94ac9a0a02c067bdef25b72ae9f4ee33f48f552e55988d444f6d25eeb1d062",
+        ),
+        "widths.npy": (33928, "f129423a01af4c70dc63b6d98bae965e1a8d3370d0591d3e7a27cc04ab3eea46"),
+    },
+    "cohere": {
+        "alignment_tokenizer/tokenizer.json": (
+            1639617,
+            "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587",
+        ),
+        "alignment_tokenizer/tokenizer_config.json": (
+            269,
+            "0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68",
+        ),
+        "chat_template.jinja": (
+            1921,
+            "54a355aeca36937a3152140f93316847497717c68bdcbd534ec0db154812746c",
+        ),
+        "config.json": (1938, "ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68"),
+        "generation_config.json": (
+            250,
+            "66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4",
+        ),
+        "model.safetensors": (
+            4294823566,
+            "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30",
+        ),
+        "processor_config.json": (
+            1187,
+            "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773",
+        ),
+        "special_tokens_map.json": (
+            4086,
+            "d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf",
+        ),
+        "tokenizer.json": (
+            1816684,
+            "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5",
+        ),
+        "tokenizer_config.json": (
+            4238,
+            "9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3",
+        ),
+    },
+    "nemotron": {
+        "config.json": (1458, "dd795ec07ffa09acf18d231aa3fa8642aa5c521760953754e02559a7413b6873"),
+        "model.safetensors": (
+            396954592,
+            "c074d86335b3b794f8fa5edc25594558f128bdb3914d27806a3a5a2e44963cb6",
+        ),
+        "processor_config.json": (
+            623,
+            "91726746788a024a2f0f2f699a6c3667f0d74e6a0e9288fc44fe3018e23af68e",
+        ),
+    },
+    "vad": {
+        "cmvn.ark": (1311, "c87f6f13edf0f0ec7535ddfc9cc3387d9268cb234b70182d566c5e2edf3ca473"),
+        "model.pth.tar": (
+            2368049,
+            "63f4fb1b00a6b8607c118dd48efc18d5e40d67d99b7bf9aa7a8d61540cf23d71",
+        ),
+    },
+}

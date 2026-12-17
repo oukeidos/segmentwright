@@ -9,13 +9,53 @@ accurate, while direct timestamp output is often unreliable for subtitles. It tr
 as a transcript generator, then uses local segmentation and forced alignment to build SRT
 timestamps.
 
-It can run in three ways:
+Segmentwright supports Japanese and English. Use Gemini for transcription or supply a
+chunk-level JSON file with `--transcript` to skip Gemini.
 
-1. Send audio to Gemini, receive segmented transcript lines, then align them locally.
-2. Send audio to Gemini, receive plain text, split it locally, then align it locally.
-3. Read an external chunk-level transcript JSON, split it locally, then align it locally.
+## Choose a segmentation engine
 
-Current limitation: forced alignment supports Japanese and English only.
+Built-in transcription defaults to **`direct`**. Segmentwright aligns the subtitle lines
+returned by `gemini-4-hydrogen`. Use `--gemini-model` to change the transcription model.
+
+Imported transcripts (`--transcript`) default to **`gemma`**. Install Ollama for local
+resegmentation or use `--segmentation direct` to keep existing lines.
+
+| `--segmentation` | Built-in transcript | How subtitles are made |
+| --- | --- | --- |
+| `direct` | JSON lines | Align the lines supplied by Gemini or the imported transcript. No Ollama required. |
+| `gemma` | Plain text | Ollama runs `gemma4:12b` with the `medium` prompt before alignment. |
+| `integrated` (Japanese only) | JSON lines | A [separately installed local engine](JAPANESE.md) uses speech and text to choose screen breaks, line breaks, timing and two-line speaker labels. Requires CUDA and access to the private model bundle. |
+
+For `integrated`, follow the [Japanese runtime setup](JAPANESE.md#install-on-linux)
+first. With GitHub CLI access to the private release, run
+`.venv/bin/segmentwright models install ja-integrated --github --external`.
+The [installation guide](JAPANESE.md#install-the-private-model-bundle) covers
+verification and offline installation. The other engines need no GitHub login.
+
+### Per-user defaults
+
+To use the integrated engine for Japanese and keep the English defaults, add this line to
+`~/.segmentwright/.env` after installing the [Japanese bundle](JAPANESE.md).
+
+```dotenv
+SEGMENTWRIGHT_JA_SEGMENTATION=integrated
+```
+
+To change the English default separately, set `SEGMENTWRIGHT_EN_SEGMENTATION`.
+A command-line `--segmentation` choice takes priority, followed by the matching process
+environment variable, the selected env file and finally the input-specific default.
+Each language setting applies to both input types. Use `--env-file` to replace
+the default file for that run. Imported transcripts supply the language when `--language` is
+omitted. Built-in transcription defaults to Japanese. A missing bundle or an unsupported
+language stops the run without switching engines. `--transcribe-only` ignores engine defaults.
+
+### Upgrading to 0.3.0
+
+Remove `--preset` from existing commands. Use `--segmentation direct` to keep the former
+`quality-baseline` behavior. To reproduce `lite-experimental`, specify
+`--gemini-model gemini-3.5-flash-lite --segmentation gemma`. Replace the preview's
+`auto` selection with the settings above. The old `resegmentation` spelling is an alias
+for `gemma`. Prompt and response format overrides remain available.
 
 ## Pipeline Overview
 
@@ -50,15 +90,6 @@ Supported languages:
 | Japanese | `ja` | Cohere Transcribe 2.0 2B | `nvidia/parakeet-tdt_ctc-0.6b-ja` |
 | English | `en` | Cohere Transcribe 2.0 2B | `nvidia/parakeet-ctc-0.6b` |
 
-Product presets:
-
-| Preset              | Transcription           | Response     | Segmentation         |
-| ------------------- | ----------------------- | ------------ | -------------------- |
-| `quality-baseline`  | `gemini-4-hydrogen`     | JSON `lines` | direct alignment     |
-| `lite-experimental` | `gemini-3.5-flash-lite` | plain text   | local resegmentation |
-
-The default preset is `quality-baseline`.
-
 ## Installation
 
 Segmentwright uses Python 3.12 and `uv`.
@@ -83,13 +114,14 @@ Install FFmpeg separately and make sure `ffmpeg` and `ffprobe` are available on 
 ### 4. Configure a Gemini API key
 
 Built-in Gemini transcription needs a Gemini API key. External transcript mode does not call Gemini
-and does not need this key.
+and does not need this key. If the file already exists, edit it in place to preserve your
+key and language settings.
 
 macOS or Linux:
 
 ```bash
 mkdir -p ~/.segmentwright
-cp .env.example ~/.segmentwright/.env
+test -e ~/.segmentwright/.env || cp .env.example ~/.segmentwright/.env
 chmod 600 ~/.segmentwright/.env
 ```
 
@@ -103,7 +135,9 @@ Windows PowerShell:
 
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.segmentwright"
-Copy-Item .env.example "$env:USERPROFILE\.segmentwright\.env"
+if (-not (Test-Path "$env:USERPROFILE\.segmentwright\.env")) {
+    Copy-Item .env.example "$env:USERPROFILE\.segmentwright\.env"
+}
 ```
 
 Env file path:
@@ -122,9 +156,9 @@ GEMINI_API_KEY=...
 GOOGLE_API_KEY=...
 ```
 
-### 5. Install Ollama for local resegmentation
+### 5. Install Ollama only if you use Gemma
 
-Local resegmentation uses Ollama. Install Ollama separately, then pull a model:
+Gemma resegmentation uses Ollama. Install Ollama separately, then pull a model:
 
 ```bash
 ollama pull gemma4:12b
@@ -188,14 +222,14 @@ English run:
 uv run segmentwright input.mkv output.srt --language en
 ```
 
-Use the Gemini 3.5 Flash-Lite experimental preset with local resegmentation:
+Override the saved engine for a single run. The integrated example requires the
+[Japanese installation](JAPANESE.md).
 
 ```bash
-uv run segmentwright input.mkv output.srt --preset lite-experimental
+uv run segmentwright input.mkv output.srt --segmentation gemma
+uv run segmentwright input.mkv output.srt --segmentation direct
+uv run --extra ja segmentwright input.mkv output.srt --segmentation integrated
 ```
-
-Flash-Lite can return Japanese plain transcripts with ASCII spaces between tokens. Segmentwright
-preserves source text and does not normalize those spaces automatically.
 
 Preserve diagnostic artifacts:
 
@@ -213,7 +247,7 @@ Transcribe once and reuse the JSON with the same media:
 ```bash
 uv run segmentwright input.mkv transcript.json --transcribe-only
 uv run segmentwright input.mkv direct.srt --transcript transcript.json --segmentation direct
-uv run segmentwright input.mkv resegmented.srt --transcript transcript.json
+uv run segmentwright input.mkv resegmented.srt --transcript transcript.json --segmentation gemma
 ```
 
 The first command runs media normalization, VAD, chunk planning and Gemini transcription.
@@ -234,8 +268,9 @@ You can use any external ASR script if it writes a chunk-level transcript JSON f
 uv run segmentwright input.mkv output.srt --transcript transcript.json
 ```
 
-In this mode Segmentwright skips Gemini, reads transcript chunks, runs local resegmentation, runs
-forced alignment, and writes SRT.
+In this mode Segmentwright skips Gemini and uses the chosen engine to process the supplied
+transcript chunks and write SRT. Gemma preserves line breaks by default and can add new
+breaks within long paragraphs. Use `--segmentation direct` to skip resegmentation.
 
 For built-in Gemini transcription, Segmentwright plans chunks at 180 seconds by default
 (`--target-chunk-sec 180`, `--max-chunk-sec 180`). External transcript JSON uses the chunk times you
@@ -283,7 +318,8 @@ only the fields it needs.
 | `INPUT` | Input audio or video file. Supported extensions: `.mp4`, `.mkv`, `.mov`, `.webm`, `.mp3`, `.m4a`, `.wav`. |
 | `OUTPUT` | Output `.srt` path or `.json` with `--transcribe-only`. |
 | `--transcribe-only` | Export Gemini transcription as version 1 JSON for later use with `--transcript`. |
-| `--preset` | Select `quality-baseline` or `lite-experimental`. Default: `quality-baseline`. |
+| `--version` | Print the installed version and exit. |
+| `--env-file` | Read engine defaults and the Gemini API key from this file. Defaults to `~/.segmentwright/.env`. |
 | `--language` | Source speech language: `ja` or `en`. Default: `ja`, unless `--transcript` provides a language. |
 | `--overwrite` | Replace an existing output file, and allow reuse of a non-empty explicit artifacts directory. |
 | `--verbose` | Show detailed Segmentwright and third-party model logs in the terminal. |
@@ -295,8 +331,7 @@ These flags apply only when `--transcript` is not used.
 
 | Flag | Description |
 | --- | --- |
-| `--env-file` | Env file for `GEMINI_API_KEY` or `GOOGLE_API_KEY`. Default: `~/.segmentwright/.env`. |
-| `--gemini-model` | Override the preset Gemini model. |
+| `--gemini-model` | Select the Gemini transcription model. Defaults to `gemini-4-hydrogen`. |
 | `--prompt-preset` | Built-in prompt: `subtitle-lines` or `plain-transcript`. |
 | `--prompt-file` | Read a custom UTF-8 prompt from a file. Mutually exclusive with `--prompt-text`. |
 | `--prompt-text` | Use a custom prompt string. Mutually exclusive with `--prompt-file`. |
@@ -314,9 +349,14 @@ These flags apply only when `--transcript` is not used.
 
 ### Segmentation and Ollama
 
+Japanese integrated SRTs mark each line of a confirmed two-speaker cue with `- `.
+Use `--no-speaker-markers` to disable this formatting. Speaker JSON keeps the source text.
+
 | Flag | Description |
 | --- | --- |
-| `--segmentation` | Select `direct` or `resegmentation`. `--transcript` defaults to `resegmentation`. |
+| `--segmentation` | Choose `direct` (built-in default), `gemma` (`--transcript` default) or `integrated` (Japanese only). |
+| `--integrated-model-dir` | Use a verified local Japanese model bundle at this path. |
+| `--speaker-markers`, `--no-speaker-markers` | Enable or disable two-speaker prefixes in integrated SRT output. Enabled by default. |
 | `--resegmentation-model`, `--ollama-model` | Ollama model for local resegmentation. Default: `gemma4:12b`. |
 | `--resegmentation-ollama-url` | Ollama base URL. Default: `http://localhost:11434`. |
 | `--resegmentation-prompt` | Local segmentation prompt: `short`, `medium`, `long`, or `full`. Default: `medium`. |
@@ -325,7 +365,7 @@ These flags apply only when `--transcript` is not used.
 | `--ollama-auto-pull` | Pull the configured Ollama model automatically if it is missing. |
 | `--ollama-start-timeout-sec` | Seconds to wait for an auto-started Ollama server. Default: `30`. |
 
-For resegmentation, Segmentwright sends `think=false` and `num_ctx=4096` to Ollama. For
+For Gemma resegmentation, Segmentwright sends `think=false` and `num_ctx=4096` to Ollama. For
 `gemma3:4b-it-qat` and `gemma3:12b-it-qat`, it also sends `temperature=0.0`. Other sampling
 settings are left to the selected model defaults.
 
@@ -412,7 +452,7 @@ different file with `--env-file`. `--transcript` mode does not need a Gemini key
 
 ### Ollama model is missing
 
-Pull the model before running a preset that uses local resegmentation:
+Pull the model before using Gemma.
 
 ```bash
 ollama pull gemma4:12b
@@ -421,7 +461,7 @@ ollama pull gemma4:12b
 Or let Segmentwright pull it:
 
 ```bash
-uv run segmentwright input.mkv output.srt --preset lite-experimental --ollama-auto-pull
+uv run segmentwright input.mkv output.srt --segmentation gemma --ollama-auto-pull
 ```
 
 ### Local resegmentation runs out of RAM or VRAM
@@ -430,7 +470,7 @@ Use a smaller Ollama model:
 
 ```bash
 uv run segmentwright input.mkv output.srt \
-  --preset lite-experimental \
+  --segmentation gemma \
   --ollama-model gemma3:4b-it-qat
 ```
 

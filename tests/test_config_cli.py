@@ -7,6 +7,8 @@ import segmentwright.cli as cli_module
 from segmentwright.cli import build_config, build_parser, main
 from segmentwright.config import resolve_alignment_model, validate_config
 
+pytestmark = pytest.mark.usefixtures("isolated_settings")
+
 
 def test_cli_defaults(tmp_path: Path) -> None:
     input_path = tmp_path / "input.mp4"
@@ -17,7 +19,6 @@ def test_cli_defaults(tmp_path: Path) -> None:
     config = build_config(args)
 
     assert config.env_file == Path("~/.segmentwright/.env").expanduser()
-    assert config.preset == "quality-baseline"
     assert config.language == "ja"
     assert config.gemini_model == "gemini-4-hydrogen"
     assert config.alignment_model is None
@@ -99,7 +100,7 @@ def test_cli_accepts_transcript_import_mode(tmp_path: Path) -> None:
     config = build_config(args)
 
     assert config.transcript_path == transcript_path
-    assert config.segmentation == "resegmentation"
+    assert config.segmentation is None  # resolved after reading transcript language
     assert config.language == "ja"
     assert config.language_explicit is False
 
@@ -207,21 +208,20 @@ def test_cli_resegmentation_preserves_line_breaks_by_default(tmp_path: Path, dis
     assert config.resegmentation_preserve_line_breaks is not disable
 
 
-def test_cli_lite_experimental_preset(tmp_path: Path) -> None:
+def test_cli_explicit_gemini_model(tmp_path: Path) -> None:
     input_path = tmp_path / "input.mp4"
     input_path.write_bytes(b"placeholder")
     output_path = tmp_path / "output.srt"
 
     args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--preset", "lite-experimental"]
+        [str(input_path), str(output_path), "--gemini-model", "gemini-3.5-flash-lite"]
     )
     config = build_config(args)
 
-    assert config.preset == "lite-experimental"
     assert config.gemini_model == "gemini-3.5-flash-lite"
-    assert config.prompt_preset == "plain-transcript"
-    assert config.response_format == "plain_text"
-    assert config.segmentation == "resegmentation"
+    assert config.prompt_preset == "subtitle-lines"
+    assert config.response_format == "json_lines"
+    assert config.segmentation == "direct"
     assert config.resegmentation_prompt == "medium"
 
 
@@ -234,8 +234,6 @@ def test_cli_manual_overrides_preserve_unset_values(tmp_path: Path) -> None:
         [
             str(input_path),
             str(output_path),
-            "--preset",
-            "quality-baseline",
             "--gemini-model",
             "custom-model",
             "--prompt-preset",
@@ -255,7 +253,6 @@ def test_cli_manual_overrides_preserve_unset_values(tmp_path: Path) -> None:
     )
     config = build_config(args)
 
-    assert config.preset == "quality-baseline"
     assert config.gemini_model == "custom-model"
     assert config.prompt_preset == "subtitle-lines"
     assert config.response_format == "json_lines"

@@ -43,12 +43,16 @@ def test_is_local_ollama_url() -> None:
     assert not is_local_ollama_url("http://192.168.0.2:11434")
 
 
-def test_build_ollama_runtime_config_disabled_for_direct() -> None:
-    config = app_config()
+def test_default_direct_skips_ollama() -> None:
+    assert not build_ollama_runtime_config(app_config()).enabled
+
+
+def test_build_ollama_runtime_config_enabled_for_gemma() -> None:
+    config = replace(app_config(), segmentation="gemma")
 
     runtime = build_ollama_runtime_config(config)
 
-    assert runtime.enabled is False
+    assert runtime.enabled is True
 
 
 def test_build_ollama_runtime_config_enabled_for_resegmentation() -> None:

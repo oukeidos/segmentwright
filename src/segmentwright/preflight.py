@@ -54,6 +54,10 @@ def run_preflight_checks(config: AppConfig) -> PreflightReport:
             f"{missing}. Install product dependencies with `uv sync`."
         )
     ensure_firered_vad_model(config)
+    if config.segmentation == "integrated" and not config.transcribe_only and not cuda_available():
+        raise RuntimeError(
+            "Japanese integrated segmentation requires CUDA. Use --segmentation gemma for Ollama."
+        )
     if config.device == "cuda" and not cuda_available():
         raise RuntimeError("--device cuda was requested but CUDA is not available")
     return PreflightReport(

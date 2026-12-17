@@ -13,6 +13,8 @@ from segmentwright.transcript import Transcript
 from segmentwright.transcript_chunks import load_transcript_chunks, validate_transcript_chunks
 from segmentwright.vad.base import VadResult
 
+pytestmark = pytest.mark.usefixtures("isolated_settings")
+
 
 @pytest.mark.parametrize(
     ("output", "flags", "message"),
@@ -41,9 +43,9 @@ def test_reject_invalid_export(tmp_path, output, flags, message):
         validate_config(build_config(args))
 
 
-@pytest.mark.parametrize("preset", ["quality-baseline", "lite-experimental"])
+@pytest.mark.parametrize("response", ["json_lines", "plain_text"])
 def test_transcribe_only_round_trip(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, response: str
 ) -> None:
     media = tmp_path / "input.wav"
     media.write_bytes(b"audio")
@@ -69,7 +71,7 @@ def test_transcribe_only_round_trip(
 
     def result(lines: list[str]) -> GeminiTranscriptionResult:
         raw = "\n".join(lines)
-        if preset == "quality-baseline":
+        if response == "json_lines":
             raw = json.dumps({"lines": [{"text": text} for text in lines]})
         return GeminiTranscriptionResult(Transcript(lines, raw), {})
 
@@ -83,8 +85,10 @@ def test_transcribe_only_round_trip(
         str(media),
         str(output),
         "--transcribe-only",
-        "--preset",
-        preset,
+        "--response-format",
+        response,
+        "--prompt-preset",
+        "plain-transcript" if response == "plain_text" else "subtitle-lines",
         "--env-file",
         str(env),
         "--language",

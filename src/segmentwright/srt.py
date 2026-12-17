@@ -12,6 +12,14 @@ class SrtCue:
     end_sec: float
     text: str
 
+    def with_speaker_markers(self, speaker_count: int | None, needs_review: bool | None) -> SrtCue:
+        """Apply display-only punctuation after segmentation, timing and width checks."""
+        if speaker_count != 2 or needs_review is not False or self.text.count("\n") != 1:
+            return self
+        lines = self.text.split("\n")
+        text = "\n".join(line if line.startswith("- ") else "- " + line for line in lines)
+        return replace(self, text=text)
+
 
 @dataclass(frozen=True)
 class FinalAssemblyReport:
