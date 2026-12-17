@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1] - 2026-12-17
+- Repair short or overly dense imported chunks for Japanese integrated segmentation and record the original boundaries.
+- Share verified Cohere and Nemotron diarization weights with Segmentwright Scribe 0.7.1.
+
 ## [0.3.0] - 2026-12-17
 - Replaced product presets with `--segmentation` and per-language defaults. Built-in transcription defaults to `direct` and imported transcripts to `gemma`.
 - Added the Japanese integrated engine with verified private model installation, joint subtitle layout and timing, speaker metadata and optional SRT speaker markers (on by default).

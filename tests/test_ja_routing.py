@@ -178,7 +178,10 @@ def test_reject_corrupt_worker_response(defect):
         (2, ["--no-speaker-markers"], "はい\nそう"),
     ],
 )
-def test_import_to_srt_and_speaker_sidecar(tmp_path: Path, monkeypatch, count, flags, rendered):
+@pytest.mark.parametrize("short_turn", [False, True])
+def test_import_to_srt_and_speaker_sidecar(
+    tmp_path: Path, monkeypatch, count, flags, rendered, short_turn
+):
     (tmp_path / "source.wav").touch()
     document = tmp_path / "input.json"
     document.write_text(
@@ -188,7 +191,14 @@ def test_import_to_srt_and_speaker_sidecar(tmp_path: Path, monkeypatch, count, f
                 language="ja",
                 chunks=[
                     dict(id="empty", start=0, end=1, text=""),
-                    dict(id="speech", start=1, end=2, text="は\nいそう"),
+                    *(
+                        [
+                            dict(id="speech", start=1, end=1.35, text="は\nい"),
+                            dict(id="next", start=1.35, end=2, text="そう"),
+                        ]
+                        if short_turn
+                        else [dict(id="speech", start=1, end=2, text="は\nいそう")]
+                    ),
                 ],
             )
         )
@@ -229,6 +239,9 @@ def test_import_to_srt_and_speaker_sidecar(tmp_path: Path, monkeypatch, count, f
         str(tmp_path / ".env"),
         *flags,
     ]
+    run = tmp_path / "run"
+    if short_turn:
+        args.extend(["--artifacts", str(run)])
     (tmp_path / ".env").write_text("SEGMENTWRIGHT_JA_SEGMENTATION=integrated")
     assert main(args) == 0
     assert f"00:00:01,100 --> 00:00:01,700\n{rendered}" in (tmp_path / "out.srt").read_text()
@@ -236,6 +249,14 @@ def test_import_to_srt_and_speaker_sidecar(tmp_path: Path, monkeypatch, count, f
     assert len(cues) == 1 and cues[0]["start_ms"] == 1100 and cues[0]["speaker_count"] == count
     assert cues[0]["lines"] == ["はい", "そう"]
     assert cues[0]["best_guess"] == (count or 2) and cues[0]["needs_review"] == (count is None)
+    if short_turn:
+        trace = run / "external_transcript"
+        original = json.loads((trace / "input.json").read_text())
+        assert original == json.loads(document.read_text())
+        report = json.loads((trace / "integrated_merges.json").read_text())
+        assert report["original_count"] == 3 and report["effective_count"] == 2
+        assert [c["id"] for c in report["merges"][0]["sources"]] == ["speech", "next"]
+        del args[-2:]
     (tmp_path / "out.srt").unlink()
     assert main(args) == 1
     assert not (tmp_path / "out.srt").exists()

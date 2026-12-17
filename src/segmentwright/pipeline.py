@@ -39,6 +39,7 @@ from .qa.onset_repair import repair_onsets
 from .qa.token_gap_guard import TokenGapGuardResult, apply_token_gap_guard
 from .resegmentation import ja_runtime
 from .resegmentation.artifacts import write_resegmentation_artifacts
+from .resegmentation.import_repair import repair_import
 from .resegmentation.local_llm import OllamaSegmentationConfig, call_ollama_resegmentation
 from .resegmentation.projection import (
     ResegmentationResult,
@@ -490,6 +491,22 @@ def run_pipeline_from_transcript(
             validation=validation,
         )
         log_transcript_validation_warnings(validation, reporter=reporter)
+        if config.segmentation == "integrated":
+            original_count = len(document.chunks)
+            document, merges = repair_import(document, duration_sec)
+            write_json(
+                config.artifacts_dir / "external_transcript" / "integrated_merges.json",
+                dict(
+                    original_count=original_count,
+                    effective_count=len(document.chunks),
+                    merges=merges,
+                ),
+            )
+            if merges:
+                reporter.warning(
+                    f"Joined infeasible integrated chunks: {original_count} inputs, "
+                    f"{len(document.chunks)} processing chunks."
+                )
         reporter.stage_end(
             "Import transcript",
             details=(

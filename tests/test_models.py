@@ -8,6 +8,11 @@ import pytest
 from segmentwright import models
 
 
+@pytest.fixture(autouse=True)
+def isolated_shared_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEGMENTWRIGHT_SHARED_MODEL_DIR", str(tmp_path / "shared"))
+
+
 def pin(data: bytes) -> tuple[int, str]:
     return len(data), hashlib.sha256(data).hexdigest()
 
@@ -176,3 +181,35 @@ def test_github_requires_install_and_excludes_source(bundle):
         with pytest.raises(SystemExit) as error:
             models.cli(args)
         assert error.value.code == 2
+
+
+def test_shared_weights_override_snapshot_but_respect_user_paths(tmp_path, monkeypatch):
+    from segmentwright.shared_weights import publish
+
+    for var in ["SEGMENTWRIGHT_COHERE_MODEL", "SEGMENTWRIGHT_DIARIZATION_MODEL"]:
+        monkeypatch.delenv(var, raising=False)
+    original = tmp_path / "weights"
+    original.write_bytes(b"pinned")
+    for group in ("cohere", "nemotron"):
+        monkeypatch.setitem(models.FILES, group, {"weight": pin(b"pinned")})
+        shared = publish(group, {"weight": pin(b"pinned")[1]}, lambda _: original)
+        assert models.external_paths()[group] == shared
+        assert original.samefile(shared / "weight")
+    assert models.shared_cohere() == models.external_paths()["cohere"]
+    monkeypatch.setenv("SEGMENTWRIGHT_COHERE_MODEL", str(tmp_path / "custom"))
+    assert models.external_paths()["cohere"] == tmp_path / "custom"
+    original.write_bytes(b"wrong!")
+    with pytest.raises(ValueError, match="SHA-256"):
+        models.shared_cohere()
+
+
+def test_shared_publish_rejects_corruption_and_uses_entire_manifest(tmp_path):
+    from segmentwright.shared_weights import cache_path, publish
+
+    hashes = {"one": pin(b"expected")[1]}
+    assert cache_path("cohere", hashes) != cache_path("cohere", {**hashes, "two": "different"})
+    invalid = tmp_path / "bad"
+    invalid.write_bytes(b"invalid")
+    with pytest.raises(RuntimeError, match="integrity"):
+        publish("cohere", hashes, lambda _: invalid)
+    assert not cache_path("cohere", hashes).exists()

@@ -49,7 +49,7 @@ the default file for that run. Imported transcripts supply the language when `--
 omitted. Built-in transcription defaults to Japanese. A missing bundle or an unsupported
 language stops the run without switching engines. `--transcribe-only` ignores engine defaults.
 
-### Upgrading to 0.3.0
+### Upgrading to 0.3.x
 
 Remove `--preset` from existing commands. Use `--segmentation direct` to keep the former
 `quality-baseline` behavior. To reproduce `lite-experimental`, specify
@@ -271,6 +271,13 @@ uv run segmentwright input.mkv output.srt --transcript transcript.json
 In this mode Segmentwright skips Gemini and uses the chosen engine to process the supplied
 transcript chunks and write SRT. Gemma preserves line breaks by default and can add new
 breaks within long paragraphs. Use `--segmentation direct` to skip resegmentation.
+
+[Segmentwright Scribe](https://github.com/oukeidos/segmentwright-scribe) presets belong
+on the transcription command. Pass the resulting v1 JSON unchanged. The Japanese
+integrated engine [joins infeasible imported chunks](JAPANESE.md#short-imported-chunks)
+before inference. Scribe 0.7.1 and later can [share verified model weights](JAPANESE.md#shared-external-weights)
+with Segmentwright. The default Cohere aligner can reuse the shared weights when no
+explicit or runtime-local model is configured.
 
 For built-in Gemini transcription, Segmentwright plans chunks at 180 seconds by default
 (`--target-chunk-sec 180`, `--max-chunk-sec 180`). External transcript JSON uses the chunk times you

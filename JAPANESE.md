@@ -1,7 +1,7 @@
 # Japanese integrated subtitles
 
 Use this engine for Japanese speech with a Japanese transcript. This engine needs
-a CUDA GPU, the pinned Japanese bundle and two isolated Python environments. Segmentwright v0.3.0 uses
+a CUDA GPU, the pinned Japanese bundle and two isolated Python environments. Segmentwright v0.3.1 uses
 `ja-integrated` v1.0.0. Its 13 inference files are [private release assets](https://github.com/oukeidos/segmentwright-models/releases/tag/v1.0.0).
 Only accounts with repository access can download them. The public source and Python
 wheel contain the inference code and SHA-256 manifest. Both `direct` and `gemma` work
@@ -39,6 +39,21 @@ and screen changes. It uses its own Cohere alignment, timing and seam protection
 onset repair, custom alignment backends and Ollama options do not apply. Empty chunks
 produce no cues. Chunks need enough audio for at least 500 ms per cue and 14 characters
 per second. Large transcript gaps and chunks spanning long musical sections warrant review.
+
+### Short imported chunks
+
+With `--transcript`, the integrated engine checks the available audio before inference.
+For a nonempty chunk below 500 ms or above 14 characters per second it joins the
+fewest adjacent chunks needed to meet these minimums, preferring nonempty neighbors
+and then shorter spans. It never crosses a gap greater than 50 ms or an intervening
+empty chunk. If no feasible group exists, the error identifies the affected chunk.
+Individual cue timing after decoding may still require additional time.
+
+The original JSON and ASR cache remain unchanged. With `--artifacts DIR`,
+`external_transcript/normalized.json` retains the input boundaries and
+`external_transcript/integrated_merges.json` lists each group's original IDs,
+timestamps and character counts. The processing manifest uses the first ID in each
+group. Direct alignment, Gemma and built-in transcription keep their existing behavior.
 
 ## Install on Linux
 
@@ -83,6 +98,27 @@ files are already installed, the following commands require no network access.
 .venv/bin/segmentwright models install ja-integrated --source /path/to/ja-integrated-1.0.0
 .venv/bin/segmentwright models verify ja-integrated --external
 ```
+
+### Shared external weights
+
+`models install --external` can seed or reuse the shared cache for Cohere and Nemotron
+diarization. To share existing installations with [Scribe](https://github.com/oukeidos/segmentwright-scribe)
+0.7.1, run the first command below in Segmentwright and the applicable remaining commands
+in Scribe. New Scribe installations use the cache automatically.
+
+```bash
+.venv/bin/segmentwright models install --external
+# In the Scribe checkout, for each installed preset
+.venv/bin/segmentwright-scribe local share --preset cohere
+.venv/bin/segmentwright-scribe local share --preset haas-ja
+```
+
+The cache normally lives in `~/.cache/segmentwright/shared`. It follows `XDG_CACHE_HOME`
+or an explicit `SEGMENTWRIGHT_SHARED_MODEL_DIR` set for both processes. The full SHA-256
+manifest identifies each set, even across upstream revisions. Treat linked files as
+read-only. Hard links save disk space on the same filesystem. If linking is unavailable,
+new installations may need their own copies. Model location overrides take priority.
+The private Japanese bundle, inference runtimes and Nemotron forced aligner stay separate.
 
 ## Model and runtime locations
 

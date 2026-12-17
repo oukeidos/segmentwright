@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ..config import COHERE_MODEL
+from ..models import shared_cohere
 from .base import AlignmentResult, LineSpan, TokenSpan
 from .lines import UnalignedLinesError
 
@@ -38,6 +39,9 @@ class TimestampBackend:
             )
             if (runtime / "model").is_dir():
                 env.setdefault(f"SEGMENTWRIGHT_{self.name.upper()}_MODEL", str(runtime / "model"))
+        if self.name == "cohere" and "SEGMENTWRIGHT_COHERE_MODEL" not in env:
+            if shared := shared_cohere():
+                env["SEGMENTWRIGHT_COHERE_MODEL"] = str(shared)
         self.proc = subprocess.Popen(
             [
                 python,

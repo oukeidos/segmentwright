@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ..shared_weights import cache_path, publish
 from .pins import FILES, MODEL, SOURCES, VERSION
 
 GITHUB_REPO = "oukeidos/segmentwright-models"
@@ -35,20 +36,40 @@ def _snapshot(name: str) -> Path:
     return hub / ("models--" + repo.replace("/", "--")) / "snapshots" / revision
 
 
+def _hashes(group: str) -> dict[str, str]:
+    return {name: sha for name, (_, sha) in FILES[group].items()}
+
+
+def shared_cohere() -> Path | None:
+    """A verified alternative to downloading the default standalone aligner."""
+    path = cache_path("cohere", _hashes("cohere"))
+    if path.is_dir():
+        _verify(path, "cohere")
+        return path
+    return None
+
+
 def external_paths(vad_dir: Path | None = None) -> dict[str, Path]:
-    """Resolve local dependencies. Diarization and Nemotron alignment are distinct."""
-    cohere = Path(sys.prefix) / "alignment-runtimes/cohere/model"
-    if not cohere.is_dir():
-        cohere = _snapshot("cohere")
-    return {
-        "cohere": Path(os.getenv("SEGMENTWRIGHT_COHERE_MODEL") or cohere).expanduser().absolute(),
-        "nemotron": Path(os.getenv("SEGMENTWRIGHT_DIARIZATION_MODEL") or _snapshot("nemotron"))
-        .expanduser()
-        .absolute(),
-        "vad": (vad_dir or Path.home() / ".cache/segmentwright/FireRedVAD/VAD")
-        .expanduser()
-        .absolute(),
-    }
+    """Explicit overrides win. Nemotron here is diarization, never the aligner."""
+    paths = {}
+    for name, variable in (
+        ("cohere", "SEGMENTWRIGHT_COHERE_MODEL"),
+        ("nemotron", "SEGMENTWRIGHT_DIARIZATION_MODEL"),
+    ):
+        shared = cache_path(name, _hashes(name))
+        legacy = Path(sys.prefix) / "alignment-runtimes/cohere/model"
+        if override := os.environ.get(variable):
+            paths[name] = Path(override).expanduser().absolute()
+        elif shared.exists():
+            paths[name] = shared
+        elif name == "cohere" and legacy.is_dir():
+            paths[name] = legacy
+        else:
+            paths[name] = _snapshot(name)
+    paths["vad"] = (
+        (vad_dir or Path.home() / ".cache/segmentwright/FireRedVAD/VAD").expanduser().absolute()
+    )
+    return paths
 
 
 def _verify(directory: Path, group: str) -> None:
@@ -165,8 +186,10 @@ def _install_external(vad_dir: Path | None) -> None:
                 except Exception as e:
                     raise RuntimeError(f"Could not download {repo}@{revision}: {e}") from e
                 _install(Path(src) / prefix, target, name)
-                continue
-        _verify(target, name)
+        if name != "vad" and target != cache_path(name, _hashes(name)):
+            publish(name, _hashes(name), target.joinpath)
+        else:
+            _verify(target, name)
 
 
 def _status(name: str, path: Path) -> None:
