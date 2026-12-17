@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib.util
 from dataclasses import dataclass
 
-from .config import AppConfig
+from .config import AppConfig, alignment_backend, resolve_alignment_model
 from .env import load_gemini_api_key
 from .media import require_ffmpeg
 from .model_download import ensure_firered_vad_model
@@ -34,32 +34,49 @@ REQUIRED_RUNTIME_MODULES = (
 def run_preflight_checks(config: AppConfig) -> PreflightReport:
     require_ffmpeg()
     gemini_key_ok = False
-    if config.transcript_path is None:
+    if config.source == "gemini":
         # Load only to validate presence. The key value must never be logged or persisted.
         load_gemini_api_key(config.env_file)
         gemini_key_ok = True
-    required = (
-        (*VAD_MODULES, "google.genai") if config.transcribe_only else REQUIRED_RUNTIME_MODULES
-    )
+    required = VAD_MODULES if config.transcribe_only else REQUIRED_RUNTIME_MODULES
+    if config.source == "gemini":
+        required = (*required, "google.genai")
+    elif config.scribe:
+        if not config.scribe.local:
+            required = (*required, "httpx")
+        elif config.source != "kanaria" and (config.device == "cpu" or not cuda_available()):
+            raise RuntimeError(f"--asr {config.source} requires CUDA")
     missing_modules = [name for name in required if not module_available(name)]
     if missing_modules:
         missing = ", ".join(missing_modules)
         context = (
-            "paid Gemini transcription"
-            if config.transcript_path is None
-            else "Segmentwright processing"
+            "paid Gemini transcription" if config.source == "gemini" else "Segmentwright processing"
         )
         raise RuntimeError(
             f"Missing ML runtime dependencies before {context}: "
             f"{missing}. Install product dependencies with `uv sync`."
         )
-    ensure_firered_vad_model(config)
+    if not (config.scribe and config.transcribe_only):
+        ensure_firered_vad_model(config)
     if config.segmentation == "integrated" and not config.transcribe_only and not cuda_available():
         raise RuntimeError(
             "Japanese integrated segmentation requires CUDA. Use --segmentation gemma for Ollama."
         )
     if config.device == "cuda" and not cuda_available():
         raise RuntimeError("--device cuda was requested but CUDA is not available")
+    if (
+        config.scribe
+        and not config.scribe.local
+        and not config.transcribe_only
+        and config.segmentation != "integrated"
+        and alignment_backend(config) != "parakeet"
+    ):
+        # Catch a missing optional alignment runtime before incurring OpenRouter charges.
+        from .aligners.timestamp import TimestampBackend
+
+        TimestampBackend(
+            config.device, resolve_alignment_model(config), config.language
+        ).check_runtime()
     return PreflightReport(
         ffmpeg_ok=True,
         gemini_key_ok=gemini_key_ok,

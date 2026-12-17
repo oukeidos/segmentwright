@@ -97,6 +97,11 @@ def load_transcript_chunks(path: Path) -> TranscriptChunksDocument:
     except OSError as exc:
         raise TranscriptChunksError(f"Could not read transcript file {path}: {exc}") from exc
 
+    return document_from_payload(raw, path=path)
+
+
+def document_from_payload(raw: dict[str, Any], *, path: Path) -> TranscriptChunksDocument:
+    """Parse file and in-process transcription results through the same v1 contract."""
     if not isinstance(raw, dict):
         raise TranscriptChunksError("Transcript file must contain a JSON object")
 

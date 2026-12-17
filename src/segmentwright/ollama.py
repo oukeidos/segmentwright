@@ -46,9 +46,11 @@ class ManagedOllamaServer:
         *,
         config: OllamaRuntimeConfig,
         log_dir: Path,
+        check_only: bool = False,
     ) -> None:
         self.config = config
         self.log_dir = log_dir
+        self.check_only = check_only
         self.process: subprocess.Popen[bytes] | None = None
         self.log_handle: Any | None = None
         self.status = OllamaRuntimeStatus(
@@ -110,7 +112,8 @@ class ManagedOllamaServer:
 
     def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
         del exc_type, exc, traceback
-        self.request_model_unload()
+        if not self.check_only:
+            self.request_model_unload()
         if self.process is not None:
             self.process.terminate()
             try:

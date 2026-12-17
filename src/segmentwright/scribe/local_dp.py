@@ -1,0 +1,71 @@
+"""Shared sample-exact FireRed planning and punctuation for independent local chunks."""
+
+import re
+from dataclasses import asdict
+
+from ..chunking import ChunkPlannerConfig, plan_chunks
+from .defaults import DEFAULT_SAMPLE_RATE as SAMPLE_RATE
+from .local.runtime import atomic_json
+
+
+def clean(text):
+    return "\n".join(s.strip() for s in re.split(r"(?<=[.!?。！？])\s*|\n+", text) if s.strip())
+
+
+def plan_recording(config, samples, source_id, speech, validate_bounds):
+    output = config.artifacts_dir
+    atomic_json(output / "vad.json", asdict(speech))
+    planner = ChunkPlannerConfig(
+        target_chunk_sec=config.target_chunk_sec,
+        max_chunk_sec=config.max_chunk_sec,
+        min_chunk_sec=config.min_retry_split_sec,
+    )
+    plan = plan_chunks(
+        duration_sec=samples / SAMPLE_RATE,
+        speech_segments=speech.speech_segments,
+        source_id=source_id,
+        config=planner,
+    )
+    bounds = [[c.start_sample, c.end_sample] for c in plan.chunks]
+    limit = round(planner.max_chunk_sec * SAMPLE_RATE)
+    forced_count = plan.forced_count
+    if config.preset == "kanaria":
+        # The planner rounds to milliseconds and drops cuts near EOF. Keep the
+        # exact remaining samples even when the tail is shorter than one frame.
+        if limit <= 0:
+            raise ValueError("Kanaria chunk length is too short")
+        forced_count = sum(c.cut_source == "unknown" for c in plan.chunks[1:])
+        bounded = []
+        for start, end in bounds:
+            while end - start > limit:
+                bounded.append([start, start + limit])
+                start += limit
+                forced_count += 1
+            bounded.append([start, end])
+        bounds = bounded
+    validate_bounds(bounds, samples)
+    if any(b - a > limit for a, b in bounds):
+        raise ValueError("Local plan exceeds configured maximum")
+    atomic_json(
+        output / "chunk_plan.json",
+        dict(
+            bounds=bounds,
+            planner=asdict(planner),
+            forced_count=forced_count,
+            sample_rate=SAMPLE_RATE,
+        ),
+    )
+    return planner, forced_count, bounds
+
+
+def transcript_chunks(bounds, texts, source):
+    return [
+        dict(
+            id=f"chunk_{i}",
+            start=a / SAMPLE_RATE,
+            end=b / SAMPLE_RATE,
+            text=clean(text),
+            source=source,
+        )
+        for i, ((a, b), text) in enumerate(zip(bounds, texts, strict=True), 1)
+    ]

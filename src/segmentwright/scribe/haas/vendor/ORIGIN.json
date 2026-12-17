@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/third-intelligence/Haas-ASR",
+  "commit": "acc614f68769dcbfae9dba96b48439c4a66295af",
+  "files": {
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "README.md": "ff6311d1467573a56fa21db6b4705ec10ad0560385735dcfdae1a849664348af",
+    "pyproject.toml": "5aa33b01724bb21aa534067657cea44f86946ec924db6c282f845f8965a0f706",
+    "uv.lock": "1d87d94529a6168ea99f1abc22c5acfc1656a5372bed4eb23cbb9c533e23ff65",
+    "src/haas_asr/audio.py": "952d62d917250ce2495ebf09d8d4d50ee2c8c146b4c2f6ec217ea5c0fe57f36a",
+    "src/haas_asr/_fla.py": "fa84949e549dd7b75462c7200479a7c13d9baec1fb1276c3ad2efacd0cd2f77d",
+    "src/haas_asr/longform.py": "822cb8e77d0f44b6ec1a97a542b1bd3e8a7767f08c6f1806a6c228cfb465ab9f",
+    "src/haas_asr/boosting.py": "676f7b5e27be0d5307e789501e102e5f286f1296979469ad602ffb33a7d393f6",
+    "src/haas_asr/prednet.py": "f87b3cf55ad068f4fc740f431c57ccdbc52311a23dd36b3fa42f1ebefb0f4816",
+    "src/haas_asr/model.py": "d2f053c3edb355d98ae3946dd5b23dda8913df4e6934843eb4edf22aa3c601ce",
+    "src/haas_asr/vocabulary.py": "cf73ccec25bf9a9edc79dbb0673cce4ac006f42f251655e6fa8979286d9b43b6",
+    "src/haas_asr/transcription.py": "ce97a7da1d2461a9fe6e2a70185eeeb4c5d6d6f735190bec75baf9a868ca9f8f",
+    "src/haas_asr/_nemo.py": "c617a556339569f983ffed990a71a480058da0f2dda548e38a7f87b20ae43a14",
+    "src/haas_asr/__init__.py": "0728384e5474e6a45e8d13441302ea8425e79c185ac3ea7d3b60828ced61d676"
+  }
+}

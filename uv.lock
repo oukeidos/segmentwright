@@ -2450,11 +2450,12 @@ wheels = [
 
 [[package]]
 name = "segmentwright"
-version = "0.3.1"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "fireredvad" },
     { name = "google-genai" },
+    { name = "httpx" },
     { name = "huggingface-hub" },
     { name = "nemo-toolkit", extra = ["asr"] },
     { name = "pydantic" },
@@ -2480,10 +2481,22 @@ ja = [
     { name = "transformers" },
 ]
 
+[package.dev-dependencies]
+transcription = [
+    { name = "fireredvad" },
+    { name = "google-genai" },
+    { name = "httpx" },
+    { name = "huggingface-hub" },
+    { name = "pydantic" },
+    { name = "python-dotenv" },
+    { name = "torch" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "fireredvad" },
     { name = "google-genai", specifier = ">=1.0.0" },
+    { name = "httpx", specifier = ">=0.27.0" },
     { name = "huggingface-hub", specifier = ">=0.23.0" },
     { name = "joblib", marker = "extra == 'ja'", specifier = "==1.5.3" },
     { name = "nemo-toolkit", extras = ["asr"] },
@@ -2503,6 +2516,17 @@ requires-dist = [
     { name = "transformers", marker = "extra == 'ja'", specifier = "==4.57.6" },
 ]
 provides-extras = ["ja", "dev"]
+
+[package.metadata.requires-dev]
+transcription = [
+    { name = "fireredvad" },
+    { name = "google-genai", specifier = ">=1.0.0" },
+    { name = "httpx", specifier = ">=0.27.0" },
+    { name = "huggingface-hub", specifier = ">=0.23.0" },
+    { name = "pydantic", specifier = ">=2.0.0" },
+    { name = "python-dotenv", specifier = ">=1.0.0" },
+    { name = "torch", specifier = ">=2.10,<3" },
+]
 
 [[package]]
 name = "sentencepiece"

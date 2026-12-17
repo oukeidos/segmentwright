@@ -28,19 +28,24 @@ def cleanup_stale_temp_workdirs(
     temp_root: Path | None = None,
     max_age_sec: float = DEFAULT_STALE_WORKDIR_AGE_SEC,
     now: float | None = None,
+    protected_paths: tuple[Path, ...] = (),
 ) -> list[Path]:
     root = temp_root or Path(tempfile.gettempdir())
     current_time = time.time() if now is None else now
     removed: list[Path] = []
     if not root.exists():
         return removed
+    protected = tuple(path.resolve() for path in protected_paths)
     for candidate in root.glob(f"{TEMP_WORKDIR_PREFIX}*"):
         if candidate.is_symlink() or not candidate.is_dir():
             continue
         marker = candidate / TEMP_WORKDIR_MARKER
-        if not marker.is_file():
+        if marker.is_symlink() or not marker.is_file():
             continue
         try:
+            resolved = candidate.resolve()
+            if any(p.is_relative_to(resolved) or resolved.is_relative_to(p) for p in protected):
+                continue
             marker_mtime = marker.stat().st_mtime
         except OSError:
             continue

@@ -1,0 +1,4 @@
+include CHANGELOG.md DISCLAIMER.md JAPANESE.md .env.example
+include requirements-cohere.txt requirements-ja-audio.txt requirements-ja-ginza.txt
+include uv.lock uv.toml
+recursive-include tests *.py

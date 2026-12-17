@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .env import load_segmentation_default
 from .prompts import (
@@ -13,6 +14,9 @@ from .resegmentation.local_llm import (
     DEFAULT_RESEGMENTATION_PROMPT_PRESET,
     RESEGMENTATION_PROMPT_PRESETS,
 )
+
+if TYPE_CHECKING:
+    from .scribe.config import AppConfig as ScribeConfig
 
 SUPPORTED_INPUT_EXTENSIONS = {
     ".mp4",
@@ -100,6 +104,15 @@ class AppConfig:
     overwrite: bool = False
     verbose: bool = False
     transcribe_only: bool = False
+    scribe: ScribeConfig | None = None
+
+    @property
+    def source(self) -> str:
+        if self.transcript_path is not None:
+            return "external_transcript"
+        if self.scribe is not None:
+            return self.scribe.preset or "openrouter"
+        return "gemini"
 
     @property
     def resolved_cache_dir(self) -> Path:
@@ -119,9 +132,7 @@ def resolve_segmentation(config: AppConfig) -> AppConfig:
     requested = config.requested_segmentation or config.segmentation
     if requested is None:
         default = (
-            DEFAULT_IMPORTED_SEGMENTATION
-            if config.transcript_path is not None
-            else DEFAULT_SEGMENTATION
+            DEFAULT_IMPORTED_SEGMENTATION if config.source != "gemini" else DEFAULT_SEGMENTATION
         )
         requested = load_segmentation_default(config.env_file, config.language) or default
     if requested not in SEGMENTATION_MODES:
@@ -227,6 +238,8 @@ def validate_config(config: AppConfig) -> None:
         }:
             raise ValueError("Transcript output conflicts with a run artifact")
 
+    if config.output_path.is_dir():
+        raise ValueError(f"Output path is a directory: {config.output_path}")
     if config.output_path.exists() and config.input_path.samefile(config.output_path):
         raise ValueError(f"Output path must not point to the input file: {config.output_path}")
 
@@ -292,6 +305,8 @@ def validate_config(config: AppConfig) -> None:
     if not isinstance(config.firered_vad_auto_download, bool):
         raise ValueError("firered_vad_auto_download must be a boolean")
 
+    if config.scribe and config.transcript_chunk_warning_sec <= 0:
+        raise ValueError("--transcript-chunk-warning-sec must be greater than 0")
     if config.target_chunk_sec <= 0:
         raise ValueError("--target-chunk-sec must be greater than 0")
     if config.max_chunk_sec <= 0:
@@ -312,6 +327,10 @@ def validate_config(config: AppConfig) -> None:
     if config.max_retry_work_items is not None and config.max_retry_work_items <= 0:
         raise ValueError("--max-retry-work-items must be greater than 0")
 
+    if config.scribe:
+        from .asr import job_for
+
+        job_for(config)
     if config.output_path.exists() and not config.overwrite:
         raise ValueError(
             f"Output already exists; pass --overwrite to replace it: {config.output_path}"

@@ -52,3 +52,14 @@ def test_cleanup_stale_temp_workdirs_removes_only_marked_old_dirs(tmp_path: Path
     assert recent_dir.exists()
     assert unmarked_dir.exists()
     assert unrelated_dir.exists()
+
+
+def test_cleanup_preserves_explicit_transcript_under_old_workdir(tmp_path: Path) -> None:
+    old = tmp_path / f"{TEMP_WORKDIR_PREFIX}resume"
+    old.mkdir()
+    write_temp_workdir_marker(old)
+    os.utime(old / TEMP_WORKDIR_MARKER, (1, 1))
+    transcript = old / "transcript.json"
+    transcript.write_text("{}")
+    assert not cleanup_stale_temp_workdirs(temp_root=tmp_path, protected_paths=(transcript,))
+    assert transcript.exists()

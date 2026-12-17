@@ -1,28 +1,110 @@
 # Segmentwright
 
-Segmentwright is a subtitle pipeline that starts from speech transcripts. It can split transcript
-text into subtitle segments with a local model, then uses forced alignment to assign timestamps and
-write an SRT file.
+Segmentwright creates Japanese and English SRT subtitles from audio or video. Choose Gemini,
+one of nine Scribe presets, any supported OpenRouter audio model, or a saved v1 transcript.
+Segmentation and forced alignment run locally with the default settings.
 
-Segmentwright addresses a practical gap in Gemini 3-class speech transcription: the text can be
-accurate, while direct timestamp output is often unreliable for subtitles. It treats the ASR model
-as a transcript generator, then uses local segmentation and forced alignment to build SRT
-timestamps.
+## Choose a transcript source
 
-Segmentwright supports Japanese and English. Use Gemini for transcription or supply a
-chunk-level JSON file with `--transcript` to skip Gemini.
+After [installation](#installation), use one command per job. The original Gemini and
+alignment-only commands still work in 0.4.0.
+
+```bash
+# Default Gemini or a specific Gemini model
+uv run segmentwright input.mp4 output.srt
+uv run segmentwright input.mp4 output.srt --gemini-model gemini-3.5-flash-lite
+
+# Align existing lines without cloud ASR, API keys or Ollama
+uv run segmentwright input.mp4 output.srt --transcript transcript.json --segmentation direct
+
+# List sources without loading models or contacting a provider
+uv run segmentwright --list-asr
+
+# OpenRouter ASR, chat and local examples
+uv run segmentwright input.mp4 output.srt --asr mai-transcribe-2.5 --segmentation gemma
+uv run segmentwright input.mp4 output.srt --asr astra --segmentation direct
+uv run segmentwright input.mp4 output.srt --asr cohere --language en --segmentation direct
+uv run --extra ja segmentwright input.mp4 output.srt --asr haas-ja --segmentation integrated
+uv run segmentwright input.mp4 transcript.json --asr kanaria --transcribe-only
+```
+
+| Source | Behavior |
+| --- | --- |
+| Omitted or `--asr gemini` | Gemini uses `gemini-4-hydrogen` by default. `--gemini-model` alone overrides it. |
+| `--transcript FILE` | Skip transcription entirely. Use the language in the JSON unless explicitly set. |
+| `--asr openrouter` | Standard `microsoft/mai-transcribe-2.5` request. Set `--openrouter-model ID` for a different audio model. |
+| `--asr mai-transcribe-2.5` | MAI with verbatim transcription, speaker detection and one line per returned segment. |
+| `--asr scribe-v2` | Scribe v2 with line breaks at speaker changes. |
+| `--asr qwen-audio-3.1-asr-flash` | Plain ASR text, retaining empty chunks for no-speech responses. |
+| `--asr astra`, `--asr qwen-3.8-omni-flash` | Subtitle lines from an OpenRouter chat model. |
+| `--asr granite` | Local English or Japanese with selective gap repair. Requires CUDA. |
+| `--asr cohere` | Local English or Japanese with one retry for repeated speech. Requires CUDA. |
+| `--asr haas-ja` | Local Japanese with speaker detection. Requires CUDA. |
+| `--asr kanaria` | Local Japanese on CPU. |
+
+`--asr` and `--transcript` are mutually exclusive. Select the transcription and alignment
+models independently. For example, `--asr granite --alignment-model cohere` uses Granite to
+recognize speech and Cohere to time the subtitles. Only Gemini can re-transcribe chunks after
+alignment. A failed provider never switches to another provider automatically.
+
+### OpenRouter credentials and requests
+
+OpenRouter sends audio to the selected provider and may incur charges. The CLI queries
+model metadata to select transcription or chat. Set `OPENROUTER_API_KEY` in your shell or
+`~/.segmentwright/.env`. The shell wins, followed by that file and then the previous
+`~/.segmentwright-scribe/.env`. An explicit `--env-file` replaces both default files.
+Use `--openrouter-api-key-env NAME` for a different variable name. Keep keys out of command
+arguments. `--openrouter-base-url` changes the destination of both credentials and audio.
+
+### Local transcription setup
+
+Local workers use separate environments on Linux x86_64. Install each selected worker once.
+Initial installation needs network access. The workers run offline after setup. Segmentation
+and alignment have their own [installation requirements](#installation).
+
+```bash
+uv run segmentwright models asr install kanaria
+uv run segmentwright models asr doctor kanaria
+# For existing Cohere or Haas installations, share verified weights with other stages
+uv run segmentwright models asr share cohere
+uv run segmentwright models asr share haas-ja
+```
+
+Substitute `granite`, `cohere` or `haas-ja` for `kanaria` in the first two commands.
+The runtime root remains `~/.local/share/segmentwright-scribe/local` (or
+`SEGMENTWRIGHT_SCRIBE_LOCAL_HOME`). Use `--device auto` to combine CPU Kanaria with
+GPU alignment. A CPU transcription preset makes no guarantee about the alignment device.
+
+### Upgrading from Scribe 0.7.1
+
+Run `uv sync` in the Segmentwright checkout. Keep any standalone Scribe environment separate
+to avoid overlapping console scripts. Both commands ship with Segmentwright 0.4.x.
+The compatibility command still reads the original Scribe env file and writes JSON by default.
+
+| Scribe command | Unified command |
+| --- | --- |
+| `segmentwright-scribe in.wav out.json` | `segmentwright in.wav out.json --asr openrouter --transcribe-only` |
+| `segmentwright-scribe in.wav out.json --model ID` | `segmentwright in.wav out.json --asr openrouter --openrouter-model ID --transcribe-only` |
+| `segmentwright-scribe in.wav out.json --preset NAME` | `segmentwright in.wav out.json --asr NAME --transcribe-only` |
+| `segmentwright-scribe local doctor --preset NAME` | `segmentwright models asr doctor NAME` |
+
+Use the same `--cache-dir` to reuse matching transcripts. With `--artifacts run`, a Scribe
+subtitle job retains `run/asr/transcript_chunks.json` before segmentation. If alignment fails,
+resume with `--transcript run/asr/transcript_chunks.json` and the same media in a new work
+directory. For example, use `--segmentation direct` to skip resegmentation. Without
+`--artifacts`, temporary files are removed even on failure.
 
 ## Choose a segmentation engine
 
-Built-in transcription defaults to **`direct`**. Segmentwright aligns the subtitle lines
+Gemini transcription defaults to **`direct`**. Segmentwright aligns the subtitle lines
 returned by `gemini-4-hydrogen`. Use `--gemini-model` to change the transcription model.
 
-Imported transcripts (`--transcript`) default to **`gemma`**. Install Ollama for local
+Scribe sources and imported transcripts (`--transcript`) default to **`gemma`**. Install Ollama for local
 resegmentation or use `--segmentation direct` to keep existing lines.
 
-| `--segmentation` | Built-in transcript | How subtitles are made |
+| `--segmentation` | Gemini response | How subtitles are made |
 | --- | --- | --- |
-| `direct` | JSON lines | Align the lines supplied by Gemini or the imported transcript. No Ollama required. |
+| `direct` | JSON lines | Align the lines supplied by the selected source. No Ollama required. |
 | `gemma` | Plain text | Ollama runs `gemma4:12b` with the `medium` prompt before alignment. |
 | `integrated` (Japanese only) | JSON lines | A [separately installed local engine](JAPANESE.md) uses speech and text to choose screen breaks, line breaks, timing and two-line speaker labels. Requires CUDA and access to the private model bundle. |
 
@@ -44,12 +126,12 @@ SEGMENTWRIGHT_JA_SEGMENTATION=integrated
 To change the English default separately, set `SEGMENTWRIGHT_EN_SEGMENTATION`.
 A command-line `--segmentation` choice takes priority, followed by the matching process
 environment variable, the selected env file and finally the input-specific default.
-Each language setting applies to both input types. Use `--env-file` to replace
+Each language setting applies to all sources. Use `--env-file` to replace
 the default file for that run. Imported transcripts supply the language when `--language` is
-omitted. Built-in transcription defaults to Japanese. A missing bundle or an unsupported
+omitted. Gemini transcription defaults to Japanese. A missing bundle or an unsupported
 language stops the run without switching engines. `--transcribe-only` ignores engine defaults.
 
-### Upgrading to 0.3.x
+### Upgrading Gemini commands from 0.2.x
 
 Remove `--preset` from existing commands. Use `--segmentation direct` to keep the former
 `quality-baseline` behavior. To reproduce `lite-experimental`, specify
@@ -71,7 +153,7 @@ media
   -> write SRT
 ```
 
-The transcript source can be Gemini or an external JSON file. Gemini is never asked to produce final
+The transcript source can be Gemini, Scribe or an external JSON file. Gemini is never asked to produce final
 timestamps. The selected backend aligns the supplied text to the audio locally. Legacy Parakeet
 derives line boundaries from CTC token spans. Cohere Transcribe 2.0 uses CTC alignment followed by
 a learned boundary head. Nemotron Ultra V2 combines CTC alignment with learned boundary estimates.
@@ -107,11 +189,20 @@ cd segmentwright
 uv sync
 ```
 
+For a separate source-only transcription environment without NeMo or the alignment packages,
+use the locked `transcription` dependency group. It installs dependencies only. Run the
+module from the checkout with Python 3.12 and FFmpeg installed.
+
+```bash
+UV_PROJECT_ENVIRONMENT=.venv-transcription uv sync --locked --only-group transcription
+PYTHONPATH=src .venv-transcription/bin/python -m segmentwright.cli input.wav out.json --asr openrouter --transcribe-only
+```
+
 ### 3. Install FFmpeg
 
 Install FFmpeg separately and make sure `ffmpeg` and `ffprobe` are available on `PATH`.
 
-### 4. Configure a Gemini API key
+### 4. Configure a Gemini API key if using Gemini
 
 Built-in Gemini transcription needs a Gemini API key. External transcript mode does not call Gemini
 and does not need this key. If the file already exists, edit it in place to preserve your
@@ -272,8 +363,7 @@ In this mode Segmentwright skips Gemini and uses the chosen engine to process th
 transcript chunks and write SRT. Gemma preserves line breaks by default and can add new
 breaks within long paragraphs. Use `--segmentation direct` to skip resegmentation.
 
-[Segmentwright Scribe](https://github.com/oukeidos/segmentwright-scribe) presets belong
-on the transcription command. Pass the resulting v1 JSON unchanged. The Japanese
+Pass any existing Scribe v1 JSON unchanged. The Japanese
 integrated engine [joins infeasible imported chunks](JAPANESE.md#short-imported-chunks)
 before inference. Scribe 0.7.1 and later can [share verified model weights](JAPANESE.md#shared-external-weights)
 with Segmentwright. The default Cohere aligner can reuse the shared weights when no
@@ -324,17 +414,32 @@ only the fields it needs.
 | --- | --- |
 | `INPUT` | Input audio or video file. Supported extensions: `.mp4`, `.mkv`, `.mov`, `.webm`, `.mp3`, `.m4a`, `.wav`. |
 | `OUTPUT` | Output `.srt` path or `.json` with `--transcribe-only`. |
-| `--transcribe-only` | Export Gemini transcription as version 1 JSON for later use with `--transcript`. |
+| `--transcribe-only` | Export the selected ASR result as version 1 JSON for later use with `--transcript`. |
 | `--version` | Print the installed version and exit. |
-| `--env-file` | Read engine defaults and the Gemini API key from this file. Defaults to `~/.segmentwright/.env`. |
+| `--env-file` | Read engine defaults and the selected API key from this file. Defaults to `~/.segmentwright/.env`. |
 | `--language` | Source speech language: `ja` or `en`. Default: `ja`, unless `--transcript` provides a language. |
 | `--overwrite` | Replace an existing output file, and allow reuse of a non-empty explicit artifacts directory. |
 | `--verbose` | Show detailed Segmentwright and third-party model logs in the terminal. |
 | `--device` | Local alignment device: `auto`, `cuda`, or `cpu`. Default: `auto`. |
 
+### Scribe transcription
+
+See [sources](#choose-a-transcript-source) for `--asr`, `--list-asr` and OpenRouter options.
+
+| Flag | Purpose |
+| --- | --- |
+| `--timeout-sec` | Per-request or worker timeout in seconds. |
+| `--max-request-retries` | OpenRouter request retries, default 3. |
+| `--haas-batch-size` | Haas batch size, default 4. |
+| `--no-haas-speaker-split` | Use FireRedVAD alone for Haas chunks. |
+| `--cohere-batch-size` | Cohere transcription batch size, default 8. |
+
+Haas targets 25 seconds with a 29.5 second limit. Cohere and Kanaria default to a
+32 second limit. Granite uses its own 17 second target and 20 second maximum.
+
 ### Gemini Transcription
 
-These flags apply only when `--transcript` is not used.
+These flags apply only to the Gemini source.
 
 | Flag | Description |
 | --- | --- |
@@ -361,7 +466,7 @@ Use `--no-speaker-markers` to disable this formatting. Speaker JSON keeps the so
 
 | Flag | Description |
 | --- | --- |
-| `--segmentation` | Choose `direct` (built-in default), `gemma` (`--transcript` default) or `integrated` (Japanese only). |
+| `--segmentation` | Choose `direct` (Gemini default), `gemma` (Scribe and JSON default) or `integrated` (Japanese only). |
 | `--integrated-model-dir` | Use a verified local Japanese model bundle at this path. |
 | `--speaker-markers`, `--no-speaker-markers` | Enable or disable two-speaker prefixes in integrated SRT output. Enabled by default. |
 | `--resegmentation-model`, `--ollama-model` | Ollama model for local resegmentation. Default: `gemma4:12b`. |

@@ -209,7 +209,11 @@ def _status(name: str, path: Path) -> None:
 
 
 def cli(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="segmentwright models", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="segmentwright models",
+        description=__doc__,
+        epilog="For local transcription models, run segmentwright models asr --help.",
+    )
     parser.add_argument("action", choices=("list", "status", "install", "verify"))
     parser.add_argument("model", nargs="?", choices=(MODEL,), default=MODEL)
     parser.add_argument("--model-dir", type=Path, help="Bundle destination or installed directory")

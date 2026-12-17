@@ -482,7 +482,7 @@ def test_main_uses_temporary_artifacts_dir_by_default(
         (config.artifacts_dir / "during-run.txt").write_text("temporary", encoding="utf-8")
         config.output_path.write_text("", encoding="utf-8")
 
-    monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda: [])
+    monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda **kw: [])
     monkeypatch.setattr(cli_module, "run_pipeline", fake_run_pipeline)
 
     assert main([str(input_path), str(output_path)]) == 0
@@ -508,7 +508,7 @@ def test_main_preserves_explicit_artifacts_dir(
         (config.artifacts_dir / "preserved.txt").write_text("preserved", encoding="utf-8")
         config.output_path.write_text("", encoding="utf-8")
 
-    monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda: [])
+    monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda **kw: [])
     monkeypatch.setattr(cli_module, "run_pipeline", fake_run_pipeline)
 
     assert main([str(input_path), str(output_path), "--artifacts", str(artifacts_path)]) == 0
@@ -530,7 +530,7 @@ def test_main_removes_temporary_artifacts_dir_after_reported_failure(
         (config.artifacts_dir / "errors.json").write_text("{}", encoding="utf-8")
         raise RuntimeError("reported failure")
 
-    monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda: [])
+    monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda **kw: [])
     monkeypatch.setattr(cli_module, "run_pipeline", fake_run_pipeline)
 
     assert main([str(input_path), str(output_path)]) == 1
@@ -553,7 +553,7 @@ def test_main_preserves_explicit_artifacts_dir_after_reported_failure(
         (config.artifacts_dir / "errors.json").write_text("{}", encoding="utf-8")
         raise RuntimeError("reported failure")
 
-    monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda: [])
+    monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda **kw: [])
     monkeypatch.setattr(cli_module, "run_pipeline", fake_run_pipeline)
 
     assert main([str(input_path), str(output_path), "--artifacts", str(artifacts_path)]) == 1

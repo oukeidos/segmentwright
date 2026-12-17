@@ -22,7 +22,7 @@ from .config import (
     resolve_segmentation,
 )
 from .env import load_gemini_api_key
-from .gemini import GeminiTranscriber, GeminiTranscriptionError, GeminiTranscriptionResult
+from .gemini import GeminiTranscriber, GeminiTranscriptionError
 from .lifecycle import ModelLifecycleRecorder
 from .logging_utils import ConsoleReporter, capture_external_output, format_count
 from .media import (
@@ -58,10 +58,11 @@ from .retry import (
     plan_retry_split,
 )
 from .srt import SrtCue, build_final_assembly_report, format_srt, stabilize_cues
-from .transcript import Transcript, parse_plain_text_transcript
+from .transcript import Transcript, TranscriptionResult, parse_plain_text_transcript
 from .transcript_chunks import (
     TranscriptChunkModel,
     TranscriptChunksDocument,
+    document_from_payload,
     load_transcript_chunks,
     validate_transcript_chunks,
     write_transcript_chunks,
@@ -85,13 +86,13 @@ class ProcessedChunk:
 @dataclass(frozen=True)
 class TranscribedChunk:
     chunk: PlannedChunk
-    transcription: GeminiTranscriptionResult
+    transcription: TranscriptionResult
 
 
 @dataclass(frozen=True)
 class SegmentedChunk:
     chunk: PlannedChunk
-    transcription: GeminiTranscriptionResult
+    transcription: TranscriptionResult
     alignment_lines: list[str]
     segmentation_report: dict[str, Any]
 
@@ -130,7 +131,11 @@ class RetryUnavailable:
 
 
 def engine_selection(config: AppConfig) -> str:
-    source = config.gemini_model if config.transcript_path is None else "imported transcript"
+    source = config.gemini_model if config.source == "gemini" else config.source
+    if config.scribe:
+        source = config.scribe.model
+    elif config.transcript_path:
+        source = "imported transcript"
     if config.transcribe_only:
         return f"{config.language}, {source}"
     engine = config.segmentation
@@ -145,7 +150,7 @@ def run_pipeline(config: AppConfig) -> None:
     config.artifacts_dir.mkdir(parents=True, exist_ok=True)
     config.output_path.parent.mkdir(parents=True, exist_ok=True)
     reporter = ConsoleReporter(verbose=config.verbose, artifacts_dir=config.artifacts_dir)
-    mode = "external transcript" if config.transcript_path is not None else "gemini"
+    mode = "external transcript" if config.transcript_path is not None else config.source
     if config.transcribe_only:
         mode = "transcribe_only"
     reporter.run_start(
@@ -161,6 +166,9 @@ def run_pipeline(config: AppConfig) -> None:
                 config = replace(config, language=document.language)
             config = resolve_segmentation(config)
             cue_count = run_pipeline_from_transcript(config, reporter=reporter, document=document)
+        elif config.scribe:
+            config = resolve_segmentation(replace(config, max_retries=0))
+            cue_count = run_pipeline_from_transcript(config, reporter=reporter)
         else:
             config = resolve_segmentation(config)
             cue_count = run_pipeline_with_gemini(config, reporter=reporter)
@@ -428,21 +436,24 @@ def run_pipeline_from_transcript(
     *,
     reporter: ConsoleReporter,
     document: TranscriptChunksDocument | None = None,
-) -> int:
-    if config.transcript_path is None:
-        raise ValueError("--transcript is required for transcript import mode")
+) -> int | None:
+    """Scribe and imported transcripts share validation, segmentation and alignment."""
+    from .asr import job_for, reusable_vad
 
     config.artifacts_dir.mkdir(parents=True, exist_ok=True)
     config.output_path.parent.mkdir(parents=True, exist_ok=True)
-    document = document or load_transcript_chunks(config.transcript_path)
-    effective_language = (
-        config.language if config.language_explicit else document.language or config.language
-    )
-    config = resolve_segmentation(replace(config, language=effective_language, max_retries=0))
+    if not config.scribe:
+        if config.transcript_path is None:
+            raise ValueError("--transcript is required for transcript import mode")
+        document = document or load_transcript_chunks(config.transcript_path)
+        if not config.language_explicit and document.language:
+            config = replace(config, language=document.language)
+    config = resolve_segmentation(replace(config, max_retries=0))
+    result = None
     lifecycle = ModelLifecycleRecorder(config.artifacts_dir / "model_lifecycle.json")
     prompt_spec = PromptSpec(
         text="",
-        source="external_transcript",
+        source=config.source,
         language=config.language,
         preset=None,
         file=None,
@@ -456,13 +467,52 @@ def run_pipeline_from_transcript(
         ja_paths = None
         if not config.transcribe_only and config.segmentation == "integrated":
             ja_paths = ja_runtime.runtime_paths(config)
+        if (
+            config.scribe
+            and not config.scribe.local
+            and not config.transcribe_only
+            and config.segmentation == "gemma"
+        ):
+            # Check Ollama before submitting audio. Do not keep a server loaded during ASR.
+            with ManagedOllamaServer(
+                config=build_ollama_runtime_config(config),
+                log_dir=config.artifacts_dir / "ollama",
+                check_only=True,
+            ):
+                pass
         reporter.stage_end("Preflight")
+        if config.scribe:
+            from .scribe.pipeline import transcribe
 
-        normalized_wav = config.artifacts_dir / "source.wav"
-        reporter.stage_start("Normalize media")
-        normalize_to_wav(config.input_path, normalized_wav)
-        source_id = hash_file(normalized_wav)
-        duration_sec = probe_duration(normalized_wav)
+            reporter.stage_start("Transcribe", details=config.source)
+            job = job_for(config)
+            job.artifacts_dir.mkdir(parents=True, exist_ok=True)
+            result = transcribe(job)
+            if config.transcribe_only and config.artifacts_explicit and job.local:
+                original = job.artifacts_dir / "transcript_chunks.json"
+                if job.output_path != original:
+                    write_json(original, result.payload)
+            document = document_from_payload(result.payload, path=job.output_path)
+            normalized_wav = result.audio
+            source_id = document.metadata["source_id"]
+            duration_sec = result.duration_sec
+            write_json(config.artifacts_dir / "token_usage.json", result.usage_report())
+            reporter.stage_end("Transcribe", details=format_count(len(document.chunks), "chunk"))
+            if config.transcribe_only:
+                write_json(
+                    config.artifacts_dir / "run_config.json",
+                    build_run_config_report(
+                        config=config, prompt_spec=prompt_spec, transcript_document=document
+                    ),
+                )
+                return None
+        else:
+            normalized_wav = config.artifacts_dir / "source.wav"
+            reporter.stage_start("Normalize media")
+            normalize_to_wav(config.input_path, normalized_wav)
+            source_id = hash_file(normalized_wav)
+            duration_sec = probe_duration(normalized_wav)
+            reporter.stage_end("Normalize media", details=f"{duration_sec:.1f}s source")
         write_json(
             config.artifacts_dir / "media.json",
             {
@@ -473,8 +523,6 @@ def run_pipeline_from_transcript(
                 "duration_sec": duration_sec,
             },
         )
-        reporter.stage_end("Normalize media", details=f"{duration_sec:.1f}s source")
-
         reporter.stage_start("Import transcript")
         validation = validate_transcript_chunks(
             document,
@@ -516,11 +564,19 @@ def run_pipeline_from_transcript(
         )
 
         reporter.stage_start("VAD")
-        vad_result = run_vad_stage(
-            config=config,
-            normalized_wav=normalized_wav,
-            lifecycle=lifecycle,
-        )
+        if result and reusable_vad(result.vad, config):
+            vad_result = result.vad
+            vad_result.raw["reused_from_asr"] = True
+        else:
+            vad_result = run_vad_stage(
+                config=config,
+                normalized_wav=normalized_wav,
+                lifecycle=lifecycle,
+            )
+            if result:
+                vad_result.raw["reuse_skipped"] = (
+                    "different VAD model or device" if result.vad else "no ASR VAD on cache hit"
+                )
         write_json(config.artifacts_dir / "vad.json", serializable(vad_result))
         reporter.stage_end(
             "VAD",
@@ -538,7 +594,7 @@ def run_pipeline_from_transcript(
             config.artifacts_dir / "chunk_manifest.json",
             {
                 "schema": "segmentwright.chunk_manifest.v1",
-                "source": "external_transcript",
+                "source": config.source,
                 "split_times": [chunk.end_sec for chunk in chunks[:-1]],
                 "forced_count": 0,
                 "candidates": [],
@@ -587,17 +643,18 @@ def run_pipeline_from_transcript(
         lifecycle.write()
 
     reporter.stage_start("Finalize")
-    write_json(
-        config.artifacts_dir / "token_usage.json",
-        build_external_transcript_token_usage_report(
-            accepted_chunk_ids={processed.chunk.chunk_id for processed in processed_chunks},
-        ),
-    )
+    if not result:
+        write_json(
+            config.artifacts_dir / "token_usage.json",
+            build_external_transcript_token_usage_report(
+                accepted_chunk_ids={processed.chunk.chunk_id for processed in processed_chunks},
+            ),
+        )
     write_transcripts_artifact(
         config=config,
         prompt_spec=prompt_spec,
         processed_chunks=processed_chunks,
-        transcription_backend="external_transcript",
+        transcription_backend=config.source,
     )
     stable_cues = write_alignment_and_srt_artifacts(
         config=config,
@@ -726,8 +783,13 @@ def build_imported_transcribed_chunks(
             "schema": "segmentwright.external_transcript_chunk.v1",
             "metadata_path": str(metadata_path),
             "status": "success",
-            "cache_hit": False,
-            "transcription_backend": "external_transcript",
+            "cache_hit": bool(
+                config.scribe
+                and (imported.metadata or {}).get(
+                    "cache_hit", document.metadata.get("cache_hit", False)
+                )
+            ),
+            "transcription_backend": config.source,
             "backend": imported.source or document.metadata.get("backend"),
             "model": document.metadata.get("model"),
             "language": config.language,
@@ -748,14 +810,14 @@ def build_imported_transcribed_chunks(
             "post_transcription_action": (
                 "empty_transcript_noop" if empty_transcript else "normal_pipeline"
             ),
-            "finish_reason": "EXTERNAL_TRANSCRIPT",
-            "finish_reason_class": "external_transcript",
+            "finish_reason": "SUCCESS" if config.scribe else "EXTERNAL_TRANSCRIPT",
+            "finish_reason_class": "normal_stop" if config.scribe else "external_transcript",
         }
         write_json(metadata_path, metadata)
         transcribed.append(
             TranscribedChunk(
                 chunk=chunk,
-                transcription=GeminiTranscriptionResult(
+                transcription=TranscriptionResult(
                     transcript=transcript,
                     metadata=metadata,
                 ),
@@ -1870,7 +1932,7 @@ def transcribe_one_chunk(
     cache: TranscriptCache,
     *,
     prompt_spec: PromptSpec,
-) -> GeminiTranscriptionResult:
+) -> TranscriptionResult:
     if chunk.audio_path is None:
         raise ValueError(f"Chunk has no audio path: {chunk.chunk_id}")
     audio_hash = hash_file(chunk.audio_path)
@@ -1933,7 +1995,7 @@ def transcribe_one_chunk(
             transcript=cached.transcript,
         )
         write_json(gemini_call_metadata_path(config.artifacts_dir, chunk), metadata)
-        return GeminiTranscriptionResult(transcript=cached.transcript, metadata=metadata)
+        return TranscriptionResult(transcript=cached.transcript, metadata=metadata)
 
     logger.info("Calling Gemini for chunk %s", chunk.chunk_id)
     try:
@@ -1959,7 +2021,7 @@ def transcribe_one_chunk(
         transcript=transcription.transcript,
     )
     write_json(gemini_call_metadata_path(config.artifacts_dir, chunk), metadata)
-    transcription = GeminiTranscriptionResult(
+    transcription = TranscriptionResult(
         transcript=transcription.transcript,
         metadata=metadata,
     )
@@ -2049,7 +2111,7 @@ def align_chunk(
     *,
     config: AppConfig,
     chunk: PlannedChunk,
-    transcription: GeminiTranscriptionResult,
+    transcription: TranscriptionResult,
     speech_segments: list[VadSegment],
     aligner: ParakeetAlignerBackend | TimestampBackend,
 ) -> ProcessedChunk:
@@ -2190,7 +2252,7 @@ def align_empty_segmented_chunk(
     )
 
 
-def is_empty_transcript(transcription: GeminiTranscriptionResult) -> bool:
+def is_empty_transcript(transcription: TranscriptionResult) -> bool:
     return len(transcription.transcript.lines) == 0
 
 
@@ -2206,7 +2268,7 @@ def direct_segmentation_report(
     *,
     config: AppConfig,
     chunk: PlannedChunk,
-    transcription: GeminiTranscriptionResult,
+    transcription: TranscriptionResult,
 ) -> dict[str, Any]:
     if is_empty_transcript(transcription):
         return empty_transcript_segmentation_report(
@@ -2235,7 +2297,7 @@ def empty_transcript_segmentation_report(
     *,
     config: AppConfig,
     chunk: PlannedChunk,
-    transcription: GeminiTranscriptionResult,
+    transcription: TranscriptionResult,
 ) -> dict[str, Any]:
     return {
         "schema": "segmentwright.segmentation_report.v1",
@@ -2257,7 +2319,7 @@ def prepare_alignment_lines(
     *,
     config: AppConfig,
     chunk: PlannedChunk,
-    transcription: GeminiTranscriptionResult,
+    transcription: TranscriptionResult,
 ) -> tuple[list[str], dict[str, Any]]:
     if is_empty_transcript(transcription):
         return [], empty_transcript_segmentation_report(
@@ -2530,13 +2592,15 @@ def build_run_config_report(
             "metadata": transcript_document.metadata,
             "chunk_count": len(transcript_document.chunks),
         }
-    run_mode = "external_transcript" if transcript_document is not None else "gemini"
+    run_mode = config.source
     return {
         "schema": "segmentwright.run_config.v1",
         "run_mode": "transcribe_only" if config.transcribe_only else run_mode,
         "language": config.language,
         "language_explicit": config.language_explicit,
-        "gemini_model": config.gemini_model,
+        "gemini_model": config.gemini_model if not config.scribe else None,
+        "asr": config.source,
+        "asr_model": config.scribe.model if config.scribe else None,
         "transcript_import": transcript_import,
         "alignment": None
         if config.transcribe_only
@@ -2597,7 +2661,9 @@ def build_run_config_report(
             "enabled": config.cache_enabled,
             "force_gemini": config.force_gemini,
             "cache_dir": str(config.resolved_cache_dir),
-            "key_fields": [
+            "key_fields": None
+            if config.scribe
+            else [
                 "source_id",
                 "chunk_start_sec",
                 "chunk_end_sec",
@@ -2822,7 +2888,7 @@ def build_retry_run_summary(config: AppConfig) -> dict[str, Any]:
         for event in events
         if isinstance(event, dict) and event.get("event") == "retry_skipped_budget"
     )
-    if config.transcript_path is not None:
+    if config.source != "gemini":
         theoretical_max = 0
     elif initial_chunk_count is None:
         theoretical_max = None
@@ -2863,7 +2929,9 @@ def write_run_summary_artifact(
         "artifacts_dir": str(config.artifacts_dir),
         "language": config.language,
         "segmentation": config.segmentation,
-        "gemini_model": config.gemini_model if config.transcript_path is None else None,
+        "gemini_model": config.gemini_model if config.source == "gemini" else None,
+        "asr": config.source,
+        "asr_model": config.scribe.model if config.scribe else None,
         "alignment_model": resolve_alignment_model(config),
         "alignment_backend": alignment_backend(config),
         "repair": config.repair,

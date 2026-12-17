@@ -304,3 +304,51 @@ following license identifiers describe the upstream model cards.
   and model terms for your product context.
 - Refresh this notice whenever `pyproject.toml`, `uv.lock`, bundled runtimes, model defaults, or
   model download sources change in a way that affects third-party obligations.
+
+## Scribe transcription
+
+Segmentwright Scribe 0.7.1 (MIT, copyright 2026 oukeidos) is included in this distribution.
+HTTPX (BSD-3-Clause) handles OpenRouter requests. OpenRouter and the selected upstream
+provider apply their own service terms. Model weights are installed separately.
+
+## Optional local workers
+
+The optional local installer uses separately resolved dependencies and model
+weights outside the base environment. Granite Speech
+5.0 TurboCTC (IBM) and FireRedVAD retain
+their upstream licenses and model documentation. The installer records fixed
+model revisions and file hashes and downloads available model cards/license
+files. Consult those files and the worker lock files for the installed components.
+
+## Optional Haas Japanese runtime
+
+The bundled `src/segmentwright/scribe/haas/vendor/` contains unmodified inference
+source, README, dependency project and lockfile from
+[Third Intelligence Haas-ASR](https://github.com/third-intelligence/Haas-ASR),
+commit `acc614f68769dcbfae9dba96b48439c4a66295af`. Its Apache-2.0 license is retained
+in `vendor/LICENSE`. File hashes and source identity are in `vendor/ORIGIN.json`.
+The upstream source is installed only in the optional isolated Haas environment.
+
+The separately downloaded `third-intelligence/Haas-ja-v1.0` model is pinned to
+revision `660728d39019e5e065046154beca44ac9a66a540` and declares Apache-2.0.
+NeMo, flash-linear-attention, Triton, PyTorch and their dependencies retain their
+own licenses. Versions and distribution hashes are recorded in the bundled
+upstream `uv.lock`. The Segmentwright wheel excludes weights and dependency binaries.
+
+## Optional Cohere worker
+
+The opt-in Cohere preset downloads [CohereLabs/cohere-transcribe-2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0/tree/8a0c7272cdf99168c6e10da85da28d532502f50c)
+separately. Its model card declares Apache-2.0. The Segmentwright wheel contains a
+checksum manifest and no model weights. The isolated environment uses PyTorch,
+TorchAudio, Transformers, Accelerate, SoundFile and their dependencies,
+including NVIDIA CUDA libraries. See `src/segmentwright/scribe/cohere/cohere.lock`
+for pinned versions and the installed distributions for their license terms.
+
+## Optional Kanaria worker
+
+The Japanese CPU preset downloads [Parakeet-Inc/kanaria v1.0](https://huggingface.co/Parakeet-Inc/kanaria/tree/f3a3e7d8d36931e281bebc41764d705b64895339/onnx/v1_0)
+separately. The wheel includes a checksum manifest for the Q8 encoder, decoder,
+joiner and vocabulary. The worker implements the model's filterbank and greedy
+decoding protocol with ONNX Runtime, NumPy and kaldi-native-fbank. See
+`src/segmentwright/scribe/kanaria/kanaria.lock` for the pinned environment and
+the upstream model repository and installed distributions for applicable terms.

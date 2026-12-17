@@ -6,7 +6,7 @@ import traceback
 from dataclasses import replace
 from pathlib import Path
 
-from . import __version__
+from . import __version__, asr
 from .config import (
     DEFAULT_ENV_FILE,
     DEFAULT_FIRE_RED_VAD_MODEL_DIR,
@@ -37,6 +37,10 @@ from .workdir import cleanup_stale_temp_workdirs, temporary_artifacts_dir
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:2] == ["models", "asr"]:
+        from .scribe.local_management import integrated_main
+
+        return integrated_main(argv[2:])
     if argv[:1] == ["models"]:
         from .models import cli
 
@@ -57,7 +61,16 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run_with_artifacts_policy(config: AppConfig) -> int:
-    cleanup_stale_temp_workdirs()
+    protected = (
+        config.input_path,
+        config.output_path,
+        config.transcript_path,
+        config.env_file,
+        config.firered_vad_model_dir,
+        config.cache_dir,
+        config.artifacts_dir,
+    )
+    cleanup_stale_temp_workdirs(protected_paths=tuple(p for p in protected if p is not None))
     if config.artifacts_explicit:
         return run_validated_pipeline(config)
     with temporary_artifacts_dir(input_path=config.input_path) as artifacts_dir:
@@ -66,8 +79,8 @@ def run_with_artifacts_policy(config: AppConfig) -> int:
 
 
 def run_validated_pipeline(config: AppConfig) -> int:
+    validate_config(config)
     try:
-        validate_config(config)
         run_pipeline(config)
     except Exception:
         if (config.artifacts_dir / "errors.json").exists():
@@ -79,23 +92,24 @@ def run_validated_pipeline(config: AppConfig) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="segmentwright",
-        description="Generate aligned SRT subtitles or a reusable Gemini transcript.",
+        description="Generate aligned SRT subtitles or a reusable transcript.",
         epilog="Run segmentwright models --help for local model management.",
     )
+    asr.add_arguments(parser)
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path, help=".srt or .json with --transcribe-only")
     parser.add_argument(
         "--transcribe-only",
         action="store_true",
-        help="Write Gemini transcript JSON for --transcript and skip segmentation and alignment.",
+        help="Write transcript JSON for --transcript and skip segmentation and alignment.",
     )
 
     parser.add_argument("--artifacts", type=Path)
     parser.add_argument(
         "--env-file",
         type=Path,
-        default=DEFAULT_ENV_FILE,
-        help=f"Gemini API key and per-language engine settings (default: {DEFAULT_ENV_FILE}).",
+        default=None,
+        help=f"API keys and per-language engine settings (default: {DEFAULT_ENV_FILE}).",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
@@ -155,8 +169,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="{direct,gemma,integrated}",
         help=(
             "Override SEGMENTWRIGHT_JA_SEGMENTATION or SEGMENTWRIGHT_EN_SEGMENTATION. "
-            "Built-in transcription defaults to direct (keep lines). "
-            "--transcript defaults to gemma (Ollama). "
+            "Gemini defaults to direct (keep lines). "
+            "Scribe and --transcript default to gemma (Ollama). "
             "integrated requires Japanese. resegmentation is an alias for gemma."
         ),
     )
@@ -235,17 +249,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--firered-vad-model-dir",
         type=Path,
-        default=DEFAULT_FIRE_RED_VAD_MODEL_DIR,
+        default=None,
     )
     parser.add_argument("--no-firered-vad-auto-download", action="store_true")
     parser.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
 
-    parser.add_argument("--target-chunk-sec", type=float, default=DEFAULT_TARGET_CHUNK_SEC)
-    parser.add_argument("--max-chunk-sec", type=float, default=DEFAULT_MAX_CHUNK_SEC)
+    parser.add_argument("--target-chunk-sec", type=float)
+    parser.add_argument("--max-chunk-sec", type=float)
     parser.add_argument(
         "--min-retry-split-sec",
         type=float,
-        default=DEFAULT_MIN_RETRY_SPLIT_SEC,
+        default=None,
     )
 
     parser.add_argument("--long-omission-sec", type=float, default=60.0)
@@ -271,6 +285,7 @@ def build_parser() -> argparse.ArgumentParser:
 def build_config(args: argparse.Namespace) -> AppConfig:
     if args.transcribe_only and args.segmentation is not None:
         raise ValueError("--segmentation cannot be used with --transcribe-only")
+    source = asr.parse_source(args)
     input_path = expand_path(args.input)
     artifacts_dir = (
         expand_path(args.artifacts) if args.artifacts else default_artifacts_dir(input_path)
@@ -284,7 +299,8 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         input_path=input_path,
         output_path=expand_path(args.output),
         artifacts_dir=expand_path(artifacts_dir),
-        env_file=expand_path(args.env_file),
+        env_file=expand_path(args.env_file or DEFAULT_ENV_FILE),
+        scribe=source,
         artifacts_explicit=args.artifacts is not None,
         language=language,
         language_explicit=args.language is not None,
@@ -326,12 +342,26 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         ollama_start_timeout_sec=30.0
         if args.ollama_start_timeout_sec is None
         else args.ollama_start_timeout_sec,
-        firered_vad_model_dir=expand_path(args.firered_vad_model_dir),
+        firered_vad_model_dir=source.firered_vad_model_dir
+        if source
+        else expand_path(args.firered_vad_model_dir or DEFAULT_FIRE_RED_VAD_MODEL_DIR),
         firered_vad_auto_download=not args.no_firered_vad_auto_download,
         device=args.device,
-        target_chunk_sec=args.target_chunk_sec,
-        max_chunk_sec=args.max_chunk_sec,
-        min_retry_split_sec=args.min_retry_split_sec,
+        target_chunk_sec=source.target_chunk_sec
+        if source
+        else (
+            args.target_chunk_sec if args.target_chunk_sec is not None else DEFAULT_TARGET_CHUNK_SEC
+        ),
+        max_chunk_sec=source.max_chunk_sec
+        if source
+        else (args.max_chunk_sec if args.max_chunk_sec is not None else DEFAULT_MAX_CHUNK_SEC),
+        min_retry_split_sec=source.min_retry_split_sec
+        if source
+        else (
+            args.min_retry_split_sec
+            if args.min_retry_split_sec is not None
+            else DEFAULT_MIN_RETRY_SPLIT_SEC
+        ),
         long_omission_sec=args.long_omission_sec,
         coverage_gap_merge_sec=args.coverage_gap_merge_sec,
         max_retries=args.max_retries,

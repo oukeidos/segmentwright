@@ -1,7 +1,7 @@
 # Japanese integrated subtitles
 
 Use this engine for Japanese speech with a Japanese transcript. This engine needs
-a CUDA GPU, the pinned Japanese bundle and two isolated Python environments. Segmentwright v0.3.1 uses
+a CUDA GPU, the pinned Japanese bundle and two isolated Python environments. Segmentwright v0.4.0 uses
 `ja-integrated` v1.0.0. Its 13 inference files are [private release assets](https://github.com/oukeidos/segmentwright-models/releases/tag/v1.0.0).
 Only accounts with repository access can download them. The public source and Python
 wheel contain the inference code and SHA-256 manifest. Both `direct` and `gemma` work
@@ -16,6 +16,10 @@ From the project root, after installation, try a pre-existing transcript first.
 ```
 
 For paid Gemini transcription followed by local processing, omit `--transcript`.
+To use an installed local ASR worker, replace `--transcript episode.json` with
+`--asr haas-ja`, `--asr cohere`, `--asr granite` or `--asr kanaria`.
+The engine repairs short chunks on its working copy and keeps original ASR timestamps
+in `--artifacts DIR` under `asr/transcript_chunks.json`.
 Built-in transcription defaults to `direct`, while `--transcript` defaults to `gemma`.
 To make the integrated engine your Japanese default, add `SEGMENTWRIGHT_JA_SEGMENTATION=integrated` to
 `~/.segmentwright/.env`. This also applies to imported Japanese transcripts. Explicit
@@ -102,15 +106,13 @@ files are already installed, the following commands require no network access.
 ### Shared external weights
 
 `models install --external` can seed or reuse the shared cache for Cohere and Nemotron
-diarization. To share existing installations with [Scribe](https://github.com/oukeidos/segmentwright-scribe)
-0.7.1, run the first command below in Segmentwright and the applicable remaining commands
-in Scribe. New Scribe installations use the cache automatically.
+diarization. Existing Scribe installations can share weights through the unified CLI.
+Run the matching share command for each installed preset. New installations use the cache automatically.
 
 ```bash
 .venv/bin/segmentwright models install --external
-# In the Scribe checkout, for each installed preset
-.venv/bin/segmentwright-scribe local share --preset cohere
-.venv/bin/segmentwright-scribe local share --preset haas-ja
+.venv/bin/segmentwright models asr share cohere
+.venv/bin/segmentwright models asr share haas-ja
 ```
 
 The cache normally lives in `~/.cache/segmentwright/shared`. It follows `XDG_CACHE_HOME`

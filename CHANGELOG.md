@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0] - 2026-12-17
+- Added Scribe transcription with five OpenRouter presets, custom audio models and four local workers.
+- Added `--asr`, `--list-asr`, `models asr` and the `segmentwright-scribe` compatibility command.
+- Reuse normalized audio and matching FireRedVAD results across transcription and alignment.
+- Preserve Gemini and JSON input defaults, including `--gemini-model` and `--transcript FILE --segmentation direct`.
+- Added a transcription-only dependency group and support for existing Scribe worker installations and caches.
+
 ## [0.3.1] - 2026-12-17
 - Repair short or overly dense imported chunks for Japanese integrated segmentation and record the original boundaries.
 - Share verified Cohere and Nemotron diarization weights with Segmentwright Scribe 0.7.1.

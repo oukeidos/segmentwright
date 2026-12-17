@@ -1,7 +1,7 @@
 # DISCLAIMER
 
 `segmentwright` generates aligned subtitle files from speech media. It can use
-built-in Gemini transcription or a user-provided chunk-level transcript, then
+Gemini, OpenRouter, a local ASR worker or a user-provided transcript, then
 uses local processing for segmentation, forced alignment, subtitle assembly, and
 diagnostics.
 
@@ -76,7 +76,7 @@ harm.
 runtimes, and remote services. Depending on the selected options, this can
 include:
 
-- Google Gemini API for built-in transcription
+- Google Gemini API or OpenRouter and the selected transcription provider
 - Ollama for local LLM resegmentation
 - Gemma-family local models selected through Ollama
 - NVIDIA NeMo / Parakeet models for forced alignment
@@ -97,7 +97,8 @@ See:
 ## 6) API Use, Billing, and Availability
 
 Built-in Gemini transcription sends media chunks and prompt text to the
-configured Gemini API endpoint. API behavior, pricing, quotas, rate limits,
+configured Gemini API endpoint. OpenRouter sources transmit audio and applicable prompts
+to OpenRouter and the selected upstream provider. API behavior, pricing, quotas, rate limits,
 retention policies, safety filters, response formats, model availability, and
 model names are controlled by the service provider and can change.
 
@@ -118,7 +119,7 @@ Different execution paths use different data locations.
 
 Network access may occur for:
 
-- Gemini transcription API calls
+- Gemini or OpenRouter transcription API calls
 - first-time model downloads through Hugging Face / NeMo stacks
 - private Japanese model downloads via GitHub CLI when you request `models install --github`
 - optional Ollama model pulling when explicitly enabled

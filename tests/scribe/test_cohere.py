@@ -1,0 +1,246 @@
+"""Cohere preset, isolated installation, selective recovery and cache contracts."""
+
+import json
+import shutil
+import wave
+from dataclasses import replace
+
+import pytest
+
+from segmentwright.scribe.cli import main
+from segmentwright.scribe.cohere import pipeline, runtime
+from segmentwright.scribe.cohere.contract import validate_bounds, validate_result
+from segmentwright.scribe.cohere.recovery import Transcript, peak, repair, retry_warnings
+from segmentwright.scribe.config import ConfigError, build_config, build_parser
+from segmentwright.scribe.pipeline import run_pipeline
+from segmentwright.vad import VadResult, VadSegment
+
+
+def config(folder, *extra):
+    audio = folder / "test.wav"
+    with wave.open(str(audio), "wb") as f:
+        f.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        f.writeframes(bytes(2 * 16000 * 61))
+    return build_config(
+        build_parser().parse_args(
+            [
+                str(audio),
+                str(folder / "out.json"),
+                "--preset",
+                "cohere",
+                "--overwrite",
+                "--artifacts",
+                str(folder / "artifacts"),
+                *extra,
+            ]
+        )
+    )
+
+
+def test_defaults(tmp_path):
+    c = config(tmp_path)
+    assert (c.target_chunk_sec, c.max_chunk_sec, c.min_retry_split_sec) == (27.2, 32, 32 / 3)
+    assert c.cohere_batch_size == 8 and c.model == runtime.MODEL_REPO
+    c = config(tmp_path, "--max-chunk-sec", "30", "--cohere-batch-size", "1", "--language", "en")
+    assert c.target_chunk_sec == 25.5 and c.cohere_batch_size == 1
+    with pytest.raises(ConfigError, match="requires --preset cohere"):
+        build_config(build_parser().parse_args(["in.wav", "out.json", "--cohere-batch-size", "2"]))
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--device", "cpu"),
+        ("--max-chunk-sec", "36"),
+        ("--cohere-batch-size", "0"),
+        ("--target-chunk-sec", "33"),
+        ("--haas-batch-size", "1"),
+    ],
+)
+def test_invalid(tmp_path, args):
+    with pytest.raises(ConfigError):
+        config(tmp_path, *args)
+
+
+def test_management(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "runtime"
+    monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(home))
+    assert main(["local", "doctor", "--preset", "cohere"]) == 1
+    assert runtime.INSTALL in capsys.readouterr().err and not home.exists()
+    with pytest.raises(ConfigError, match="overlap"):
+        config(tmp_path, "--cache-dir", str(home / "cache"))
+    monkeypatch.setattr(runtime, "install", lambda: {"status": "ready"})
+    assert main(["local", "install", "--preset", "cohere"]) == 0
+
+
+def test_recovery():
+    normal = Transcript("お父さん、お父さん", True)
+    assert peak("はい。" * 9, "ja") == 9
+    assert peak("ハイ、はい。" * 5, "ja") == 10
+    assert peak("go " * 10, "en") == 10
+    assert peak("go " * 9, "en") == 9
+    assert repair([normal], "ja", None)["texts"] == [normal.text]
+    bad = Transcript("はい" * 195, False)
+
+    def retry(ids):
+        assert ids == [1]
+        return [normal]
+
+    r = repair([Transcript("よし", True), bad], "ja", retry)
+    assert not r["unresolved"] and r["texts"][1] == normal.text
+    assert r["recovery"][0]["warnings"] == ["internal_repeat"]
+    assert r["recovery"][0]["old"] == 195
+    assert repair([Transcript("text", False)], "en", None)["unresolved"] == [1]
+
+
+@pytest.mark.parametrize(
+    "candidate,reason",
+    [
+        (Transcript("続き", False), "length"),
+        (Transcript("", True), "empty"),
+        (Transcript("続き", True, True), "timing"),
+        (Transcript("はい" * 10, True), "loop"),
+        (Transcript("お父さん" * 3, True), "internal_repeat"),
+        (Transcript("朝ごはんできたよ", True), "left_overlap_4"),
+    ],
+)
+def test_uses_returned_retry_with_warning(candidate, reason):
+    orig = Transcript("そう" * 12, True)
+    result = repair([Transcript("朝ごはん", True), orig], "ja", lambda ids: [candidate])
+    assert result["texts"][1] == candidate.text and result["raw"][1] == orig.text
+    assert result["unresolved"] == ([2] if reason in ("length", "loop") else [])
+    assert result["recovery"][0]["reject"] == []
+    assert reason in result["recovery"][0]["warnings"]
+
+
+def test_boundary():
+    rows = [Transcript("えっ", True), Transcript("あ" * 20, False)]
+    assert retry_warnings(rows, 1, Transcript("えっ本当", True), "ja") == ["left_overlap_2"]
+    en = [Transcript("go home", True), Transcript("no " * 20, False)]
+    assert retry_warnings(en, 1, Transcript("go home now", True), "en") == ["left_overlap_2"]
+
+
+def test_contract():
+    validate_bounds([[0, 560000]], 560000)
+    for bounds in ([[1, 10]], [[0, 10], [11, 12]], [[0, 560001]], [[0, True]]):
+        with pytest.raises(ValueError):
+            validate_bounds(bounds, bounds[-1][1])
+    with pytest.raises(ValueError):
+        validate_result({"texts": ["a"], "raw": [None]}, 1)
+
+
+def test_pipeline_cache(tmp_path, monkeypatch):
+    c = config(tmp_path)
+    monkeypatch.setattr(runtime, "load_installation", lambda: tmp_path)
+    monkeypatch.setattr(pipeline, "require_ffmpeg", lambda: None)
+    monkeypatch.setattr(pipeline, "normalize_to_wav", shutil.copyfile)
+
+    class VAD:
+        def __init__(self, **kwargs):
+            pass
+
+        def detect(self, audio):
+            return VadResult(61, [VadSegment(1, 28), VadSegment(30, 59)], {})
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(pipeline, "FireRedVadBackend", VAD)
+    calls = []
+
+    def invoke(directory, job, output, timeout):
+        calls.append(job)
+        validate_bounds(job["bounds"], 61 * 16000)
+        texts = ["はい。次！"] * len(job["bounds"])
+        return dict(raw=texts, texts=texts, unresolved=[], recovery=[], stats={})
+
+    monkeypatch.setattr(runtime, "invoke", invoke)
+    run_pipeline(c)
+    run_pipeline(c)
+    data = json.loads(c.output_path.read_text())
+    assert data["metadata"]["cache_hit"] and len(calls) == 1
+    assert data["chunks"][0]["text"] == "はい。\n次！"
+    assert data["chunks"][-1]["end"] == 61
+    run_pipeline(replace(c, language="en"))
+    run_pipeline(replace(c, cohere_batch_size=1))
+    run_pipeline(replace(c, target_chunk_sec=25))
+    run_pipeline(replace(c, cache_enabled=False))
+    assert len(calls) == 5
+
+
+def test_failed_install_preserves_activation(tmp_path, monkeypatch):
+    import huggingface_hub
+
+    monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(tmp_path))
+    root = runtime.root()
+    root.mkdir()
+    active = root / "active.json"
+    active.write_text('{"id":"old"}')
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: "uv")
+    monkeypatch.setattr(runtime, "execute", lambda *a, **kw: None)
+    monkeypatch.delenv("SEGMENTWRIGHT_SCRIBE_COHERE_MODEL_DIR", raising=False)
+    monkeypatch.setenv("SEGMENTWRIGHT_SHARED_MODEL_DIR", str(tmp_path / "shared"))
+    bad = tmp_path / "bad"
+    bad.write_text("corrupt")
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", lambda *a, **kw: bad)
+    with pytest.raises(RuntimeError, match="integrity"):
+        runtime.install()
+    assert json.loads(active.read_text()) == {"id": "old"}
+
+
+def test_profile_and_path_checks(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(tmp_path))
+    runtime.root().mkdir()
+    for name, signature in [("../outside", runtime.profile()), ("ok", "stale")]:
+        (runtime.root() / "active.json").write_text(json.dumps(dict(id=name, profile=signature)))
+        with pytest.raises(RuntimeError, match="outdated"):
+            runtime.load_installation()
+
+
+def test_previous_installation_uses_current_worker(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(tmp_path))
+    directory = runtime.root() / "installs" / "existing"
+    python = directory / "env/bin/python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.setattr(runtime, "verify", lambda path: None)
+    (runtime.root() / "active.json").write_text(
+        json.dumps(dict(id="existing", profile=runtime.profile(legacy_recovery=True)))
+    )
+    assert runtime.load_installation() == directory
+
+
+def test_warning_does_not_populate_cache(tmp_path, monkeypatch, capsys):
+    c = config(tmp_path)
+    monkeypatch.setattr(runtime, "load_installation", lambda: tmp_path)
+    monkeypatch.setattr(pipeline, "require_ffmpeg", lambda: None)
+    monkeypatch.setattr(pipeline, "normalize_to_wav", shutil.copyfile)
+    monkeypatch.setattr(pipeline.FireRedVadBackend, "detect", lambda self, a: VadResult(61, [], {}))
+
+    def invoke(directory, job, output, timeout):
+        rows = [Transcript("あ" * 12, False) for _ in job["bounds"]]
+        return dict(**repair(rows, "ja", lambda ids: rows), stats={})
+
+    monkeypatch.setattr(runtime, "invoke", invoke)
+    run_pipeline(c)
+    assert "accepted retry" in capsys.readouterr().err
+    assert not list(c.cache_dir.rglob("*.json"))
+    assert json.loads(c.output_path.read_text())["metadata"]["unresolved"]
+    assert json.loads((c.artifacts_dir / "run_summary.json").read_text())["status"] == "warning"
+
+
+@pytest.mark.parametrize("exception", [KeyboardInterrupt(), RuntimeError("GPU out of memory")])
+def test_worker_failure_never_writes_output(tmp_path, monkeypatch, exception):
+    c = config(tmp_path)
+    monkeypatch.setattr(runtime, "load_installation", lambda: tmp_path)
+    monkeypatch.setattr(pipeline, "require_ffmpeg", lambda: None)
+    monkeypatch.setattr(pipeline, "normalize_to_wav", shutil.copyfile)
+    monkeypatch.setattr(pipeline.FireRedVadBackend, "detect", lambda self, a: VadResult(61, [], {}))
+
+    def fail(*args):
+        raise exception
+
+    monkeypatch.setattr(runtime, "invoke", fail)
+    with pytest.raises(type(exception)):
+        run_pipeline(c)
+    assert not c.output_path.exists() and not list(c.cache_dir.rglob("*.json"))

@@ -2,24 +2,20 @@ from __future__ import annotations
 
 import mimetypes
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .transcript import (
     TRANSCRIPT_RESPONSE_SCHEMA,
     Transcript,
+    TranscriptionResult,
     TranscriptParseError,
     is_no_speech_sentinel_text,
     parse_plain_text_transcript,
     parse_transcript,
 )
 
-
-@dataclass(frozen=True)
-class GeminiTranscriptionResult:
-    transcript: Transcript
-    metadata: dict[str, Any]
+GeminiTranscriptionResult = TranscriptionResult
 
 
 class GeminiTranscriptionError(RuntimeError):

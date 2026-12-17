@@ -25,7 +25,7 @@ class TimestampBackend:
         self.repair = repair
         self.speech = speech
 
-    def load(self):
+    def _runtime(self):
         runtime = Path(sys.prefix) / "alignment-runtimes" / self.name
         worker_python = runtime / "bin" / "python"
         python = os.environ.get(
@@ -42,6 +42,34 @@ class TimestampBackend:
         if self.name == "cohere" and "SEGMENTWRIGHT_COHERE_MODEL" not in env:
             if shared := shared_cohere():
                 env["SEGMENTWRIGHT_COHERE_MODEL"] = str(shared)
+        return python, env
+
+    def check_runtime(self):
+        python, env = self._runtime()
+        modules = ["torch", "soundfile"]
+        if self.name == "cohere":
+            modules.append("transformers.models.cohere_asr_v2")
+        else:
+            modules.extend(["fugashi", "nemotron_fa_ultra"])
+        check = (
+            "import importlib.util as u, sys; "
+            "sys.exit(any(u.find_spec(m) is None for m in sys.argv[1:]))"
+        )
+        try:
+            subprocess.run(
+                [python, "-c", check, *modules],
+                env=env,
+                check=True,
+                timeout=60,
+                capture_output=True,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError(
+                f"Missing {self.name} alignment runtime. See the worker setup in README."
+            ) from exc
+
+    def load(self):
+        python, env = self._runtime()
         self.proc = subprocess.Popen(
             [
                 python,

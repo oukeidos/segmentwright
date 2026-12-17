@@ -11,6 +11,10 @@ from pathlib import Path
 
 from .config import AppConfig
 
+FIRERED_VAD_HASHES = {
+    "cmvn.ark": "c87f6f13edf0f0ec7535ddfc9cc3387d9268cb234b70182d566c5e2edf3ca473",
+    "model.pth.tar": "63f4fb1b00a6b8607c118dd48efc18d5e40d67d99b7bf9aa7a8d61540cf23d71",
+}
 FIRERED_VAD_REPO_ID = "FireRedTeam/FireRedVAD"
 FIRERED_VAD_REPO_PREFIX = "VAD"
 FIRERED_VAD_REQUIRED_FILES = ("model.pth.tar", "cmvn.ark")
@@ -33,13 +37,19 @@ class FireRedVadModelStatus:
 
 
 def ensure_firered_vad_model(config: AppConfig) -> Path:
-    model_dir = config.firered_vad_model_dir.expanduser()
+    return ensure_vad_directory(
+        config.firered_vad_model_dir, auto_download=config.firered_vad_auto_download
+    )
+
+
+def ensure_vad_directory(model_dir: Path, *, auto_download: bool) -> Path:
+    model_dir = model_dir.expanduser()
     status = inspect_firered_vad_model_dir(model_dir)
     if status.complete:
         return model_dir
     if model_dir.exists():
         raise_incomplete_model_dir(status)
-    if not config.firered_vad_auto_download:
+    if not auto_download:
         raise FileNotFoundError(
             "FireRedVAD model directory not found. Download model weights separately "
             f"or enable auto-download: {model_dir}"

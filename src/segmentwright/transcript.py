@@ -31,6 +31,12 @@ class Transcript:
         return "\n".join(self.lines)
 
 
+@dataclass(frozen=True)
+class TranscriptionResult:
+    transcript: Transcript
+    metadata: dict[str, Any]
+
+
 class TranscriptLineModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
