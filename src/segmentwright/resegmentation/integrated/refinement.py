@@ -59,6 +59,16 @@ def proposals(data):
     return plans
 
 
+def timing_prior(k, x, form, clock, memo):
+    """Get the same F4 priors for decoding and for scoring the resulting timeline."""
+    if form == x["original"]["form"]:
+        return x["original"]
+    key = k, tuple(map(tuple, form))
+    if key not in memo:
+        memo[key] = clock(k, form)
+    return memo[key]
+
+
 def solve(d, plans, clock, windows, memo):
     groups = {k: (0, x["off"], x["limit"]) for k, x in d.items()}
     edits = {a: b for k, x in d.items() for a, b in blocks(k, x, plans[k])}
@@ -68,8 +78,7 @@ def solve(d, plans, clock, windows, memo):
         signals = {}
         forms = {}
         for k, x in d.items():
-            obj = x["original"]
-            form = obj["form"]
+            form = x["original"]["form"]
             for h, i, j in active:
                 if k == h:
                     form = (
@@ -78,11 +87,7 @@ def solve(d, plans, clock, windows, memo):
                         + [r for r in form if r[0] >= j]
                     )
             forms[k] = form
-            if form != obj["form"]:
-                ck = k, tuple(map(tuple, form))
-                if ck not in memo:
-                    memo[ck] = clock(k, form)
-                obj = memo[ck]
+            obj = timing_prior(k, x, form, clock, memo)
             draft[k] = obj["draft"]
             signals[k] = dict(tokens=x["tokens"], vad=x["vad"], mix=obj["mix"])
         c = timing.connect(draft, groups)

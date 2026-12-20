@@ -13,15 +13,28 @@ from segmentwright.srt import SrtCue, format_srt
 
 def stages(chunk):
     edits = chunk["edits"]
-    return {
+    paths = {
         "O": edits["original"],
         "F": edits["proposed"],
         "K": edits["verified"],
-        "H": [
-            [*clock, int(cue["display_marker"])]
-            for clock, cue in zip(chunk["clock"], chunk["cues"], strict=True)
-        ],
     }
+    final = [
+        [*clock, int(cue["display_marker"])]
+        for clock, cue in zip(chunk["clock"], chunk["cues"], strict=True)
+    ]
+    if "reviewed" not in edits:
+        return dict(paths, H=final)
+    splits = {(i, p, j) for i, p, j, result in edits["replies"] if result == "split"}
+    expected = []
+    for i, j, p, _, _, marked in edits["reviewed"]:
+        if (i, p, j) in splits and marked and i < p < j:
+            expected.extend([[i, p, 0, 0], [p, j, 0, 0]])
+            splits.remove((i, p, j))
+        else:
+            expected.append([i, j, p, marked])
+    if splits or expected != [[i, j, p, m] for i, j, p, _, _, m in final]:
+        raise ValueError("Reply decisions do not match final layout")
+    return dict(paths, H=edits["reviewed"], J2=final)
 
 
 def warnings(chunk, paths):
@@ -77,6 +90,11 @@ def inspect(chunks, speakers, srt, transcripts, markers=True):
             counters[name + "_new_lead"] += len(leads[name] - leads["O"])
         counters["H_vs_K_new_lead"] += len(leads["H"] - leads["K"])
         counters["H_vs_K_new_loss"] += len(loss["H"] - loss["K"])
+        if "J2" in paths:
+            counters["reply_checks"] += len(chunk["edits"]["replies"])
+            counters["reply_splits"] += len(paths["J2"]) - len(paths["H"])
+            counters["J2_vs_H_new_lead"] += len(leads["J2"] - leads["H"])
+            counters["J2_vs_H_new_loss"] += len(loss["J2"] - loss["H"])
         for (line, a, b), item in zip(rows, chunk["cues"], strict=True):
             start = offset + a
             if start < end:

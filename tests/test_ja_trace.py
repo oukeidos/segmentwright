@@ -64,3 +64,23 @@ def test_loss_and_lead_counters_distinguish_k_and_final():
     loss, lead = audit["warnings"](chunk, paths)
     assert loss == {"O": set(), "K": {(0, 1)}, "H": set()}
     assert lead == {"O": set(), "K": {0}, "H": set()}
+
+
+def test_reply_trace_checks_the_exact_reviewed_turn():
+    import pytest
+
+    audit = runpy.run_path(str(Path(__file__).parents[1] / "scripts/audit_ja_output.py"))
+    old = [[0, 4, 2, 0, 3000, 1]]
+    edits = dict(
+        original=old, proposed=old, verified=old, reviewed=old, replies=[[0, 2, 4, "split"]]
+    )
+    chunk = dict(
+        edits=edits,
+        clock=[[0, 2, 0, 0, 1000], [2, 4, 0, 1800, 3000]],
+        cues=[dict(display_marker=False), dict(display_marker=False)],
+    )
+    paths = audit["stages"](chunk)
+    assert paths["H"] == old and paths["J2"] == [[*r, 0] for r in chunk["clock"]]
+    edits["replies"][0][-1] = "reading"
+    with pytest.raises(ValueError, match="Reply decisions"):
+        audit["stages"](chunk)

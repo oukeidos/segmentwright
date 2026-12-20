@@ -140,7 +140,7 @@ def engine_selection(config: AppConfig) -> str:
         return f"{config.language}, {source}"
     engine = config.segmentation
     if engine == "integrated":
-        engine = f"integrated {ja_runtime.VERSION}, K+3H"
+        engine = f"integrated {ja_runtime.VERSION}, {ja_runtime.EDITOR}"
     elif engine in ("gemma", "resegmentation"):
         engine = f"Ollama {config.resegmentation_model}"
     return f"{config.language}, {source}, {engine}"

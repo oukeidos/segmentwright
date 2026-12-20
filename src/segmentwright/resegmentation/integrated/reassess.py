@@ -3,7 +3,8 @@
 import unicodedata
 from collections import defaultdict
 
-from .refinement import proposals, review, solve
+from . import replies
+from .refinement import proposals, review, solve, timing_prior
 
 
 def clean(text):
@@ -217,7 +218,7 @@ def apply_reviews(data, verified, clock, windows, memo):
         )
 
     while pending:
-        plans = {k: [r[:3] + [r[-1]] for r in seq] for k, seq in base.items()}
+        plans = _forms(base)
         for k, i, j, _, replacement in pending:
             plans[k] = (
                 [r for r in plans[k] if r[1] <= i]
@@ -245,6 +246,51 @@ def apply_reviews(data, verified, clock, windows, memo):
     return verified, [], rejected
 
 
+def _forms(path):
+    return {k: [r[:3] + [r[-1]] for r in rows] for k, rows in path.items()}
+
+
+def _split_reply(data, current, site, clock, windows, memo):
+    k, i, turn, j, onset, gap = site
+    base = current["path"]
+    plans = _forms(base)
+    original = plans[k]
+    n = original.index([i, j, turn, 1])
+    split = [[i, turn, 0, 0], [turn, j, 0, 0]]
+    plans[k] = original[:n] + split + original[n + 1 :]
+    trial = solve(data, plans, clock, windows, memo)
+    if trial["rollback"]:
+        return current, "rollback"
+    trial, _, _ = apply_reviews(data, trial, clock, windows, memo)
+    path = trial["path"]
+    if _forms(path) != plans:
+        return current, "review"
+    if next(review(data, base, path), None) is not None:
+        return current, "coverage"
+
+    # Layout equality above guarantees a one-to-one match outside the exchange.
+    motion = 0
+    for key, rows in base.items():
+        other = path[key]
+        if rows == other:
+            continue
+        if key == k:
+            rows = rows[:n] + rows[n + 1 :]
+            other = other[:n] + other[n + 2 :]
+        for left, right in zip(rows, other, strict=True):
+            motion += abs(left[3] - right[3]) + abs(left[4] - right[4])
+
+    x = data[k]
+    before = timing_prior(k, x, original, clock, memo)
+    after = timing_prior(k, x, plans[k], clock, memo)
+    reason = replies.decision(
+        replies.exposure(x, base[k], before, n, 1, onset, gap),
+        replies.exposure(x, path[k], after, n, 2, onset, gap),
+        motion,
+    )
+    return (trial if reason == "split" else current), reason
+
+
 def process(data, clock, windows, recognize):
     """Single production path. Memoize only within one source and fixed signal set."""
     memo = {}
@@ -252,10 +298,17 @@ def process(data, clock, windows, recognize):
     first = solve(data, plans, clock, windows, memo)
     count, actions = confirm(data, first, plans, recognize)
     verified = solve(data, plans, clock, windows, memo) if actions else first
-    final, changes, rejected = apply_reviews(data, verified, clock, windows, memo)
+    reviewed, changes, rejected = apply_reviews(data, verified, clock, windows, memo)
+    final = reviewed
+    exchanges = []
+    for site in replies.candidates(data, reviewed["path"]):
+        final, reason = _split_reply(data, final, site, clock, windows, memo)
+        exchanges.append([*site[:4], reason])
     return dict(
         first=first,
         verified=verified,
+        reviewed=reviewed,
+        exchanges=exchanges,
         final=final,
         checks=count,
         actions=actions,

@@ -2,7 +2,7 @@
 
 Use this engine for Japanese speech with a Japanese transcript. This engine needs
 a CUDA GPU with bfloat16 support, the pinned Japanese bundle and the local runtimes below.
-The K+3H editor still uses
+The K+3H+J2 editor still uses
 `ja-integrated` v1.0.0. Its 13 inference files are [private release assets](https://github.com/oukeidos/segmentwright-models/releases/tag/v1.0.0).
 Only accounts with repository access can download them. The public source and Python
 wheel contain the inference code and SHA-256 manifest. Both `direct` and `gemma` work
@@ -65,10 +65,17 @@ per second. Large transcript gaps and chunks spanning long musical sections warr
 4. Kanaria runs on CPU only for selected short turns, including when it also
    supplied the initial transcript. It can support a held edit or disprove
    a split within a word. Lack of evidence alone does not cancel an edit.
-5. A final review of the verified layout checks for isolated replies, repeated
+5. A review of the verified layout checks for isolated replies, repeated
    endings and lost turns. It rechecks changes against the verified timeline.
-   The two auxiliary transcriptions supply evidence only. The engine neither
-   substitutes their text nor overwrites the original forced alignment.
+6. For a marked two-line cue with an aligned pause of at least 800 ms,
+   the editor compares the shared cue with two separately timed cues at
+   the same speaker boundary. It recomputes F4 and joint timing and repeats
+   the review. A split must reduce early disclosure of the reply, preserve
+   speech coverage and limit changes to neighboring cues. Each new cue
+   must last at least 850 ms and stay within 13 characters per second.
+
+The two auxiliary transcriptions supply evidence only. The editor preserves
+the original text and forced alignment.
 
 There is one integrated path. An unavailable required worker stops the job.
 A source can finish with no accepted local edits. Neither missing dialogue
@@ -229,11 +236,15 @@ character positions, draft and connected times, and speaker details. Add the chu
 `offset_ms` to get media time. Diagnostics may include audio and transcript text.
 
 The bundle version tracks the weights. The `engine.editor` field tracks the
-editing path. In each nonempty chunk, `edits.original`, `proposed` and
-`verified` describe the initial, edited and locally checked timelines.
+editing path. In each nonempty chunk, `edits.original`, `proposed`, `verified`
+and `reviewed` describe the initial, edited, Kanaria-checked and reviewed
+timelines. The reviewed timeline precedes the final reply check.
 Each row stores the start and exclusive end character offsets, the line
 break (zero for none), relative start and end in milliseconds and the
 speaker marker bit. The final timeline is in `clock` and `cues`.
+Each entry in `edits.replies` records the start, turn and exclusive end
+character offsets followed by the decision. Only `split` changes the layout.
+Other decisions explain why the exchange stayed on one screen.
 Inspect `checked`, `kanaria`, `review`, `rollback` and, when present,
 `review_rejected` to distinguish checks from accepted changes.
 

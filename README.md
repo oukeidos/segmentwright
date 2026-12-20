@@ -121,7 +121,7 @@ resegmentation or use `--segmentation direct` to keep existing lines.
 | `integrated` (Japanese only) | JSON lines | A [separately installed local engine](JAPANESE.md) uses speech and text to choose screen breaks, line breaks, timing and two-line speaker labels. Requires CUDA and access to the private model bundle. |
 
 For `integrated`, follow the [Japanese runtime setup](JAPANESE.md#install-on-linux)
-first. The K+3H path requires the MOSS overlay and a local Kanaria installation
+first. The K+3H+J2 path requires the MOSS overlay and a local Kanaria installation
 even with an external transcript. It uses both to check the supplied text and
 keeps that text intact. With GitHub CLI access to the private release, run
 `.venv/bin/segmentwright models install ja-integrated --github --external`.

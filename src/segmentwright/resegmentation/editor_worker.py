@@ -162,6 +162,8 @@ def edit(predictions, chunks, read, windows, folder, recognize):
             original=x["y"],
             proposed=result["first"]["path"][key],
             verified=result["verified"]["path"][key],
+            reviewed=result["reviewed"]["path"][key],
+            replies=[v[1:] for v in result["exchanges"] if v[0] == key],
             speech=x["vad"],
             tokens=[r[:4] for r in x["tokens"]],
             checked=[u for k, _, u, *_ in inspected if k == key],
@@ -172,7 +174,7 @@ def edit(predictions, chunks, read, windows, folder, recognize):
             review=[v[1:] for v in result["changes"] if v[0] == key],
             rollback={
                 stage: [a[0][1:] for a in result[stage]["rollback"] if a[0][0] == key]
-                for stage in ("first", "verified", "final")
+                for stage in ("first", "verified", "reviewed", "final")
             },
         )
         rejected = [v[1:] for v in result["rejected"] if v[0] == key]

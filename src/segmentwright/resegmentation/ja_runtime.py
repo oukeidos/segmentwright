@@ -16,6 +16,8 @@ from ..config import AppConfig
 from ..models import VERSION, require_model, verify_external
 from ..vad.base import VadSegment
 
+EDITOR = "K+3H+J2"
+
 
 def flag_timing(rows: list[dict], speech: list[VadSegment]) -> int:
     """Mark displays with no overlapping speech. The reference clock is never an input."""
@@ -37,7 +39,7 @@ def engine_info() -> dict:
         "version": VERSION,
         "layout": "wrap16-ctc",
         "timing": "F4+connect+joint",
-        "editor": "K+3H",
+        "editor": EDITOR,
         "diarization": "nvidia/Nemotron-3-Diarization",
         "speaker": "nemo+modern-plain",
     }

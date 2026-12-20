@@ -146,6 +146,12 @@ def _loss(r, s, e):
     return loss + (660 if delta else 0) + 0.28 * min(2500, delta)
 
 
+def display_loss(signal, prior, index, start, end):
+    """Score a rendered cue in chunk-local milliseconds against its own F4 draft."""
+    cue = _prepare(prior["draft"][index], 0, signal["limit"], signal, prior["mix"][index], None)
+    return round(_loss(cue, start, end))
+
+
 def _allowance(r):
     # A normal cue can give up at most 10% of its duration on one
     # side, only for a restart, never across a token or a chunk seam.
