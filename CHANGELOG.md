@@ -1,11 +1,8 @@
 # Changelog
 
-## Unreleased
-- Move the Japanese boundary vocabulary and calibrated decoder settings into private bundle `ja-integrated` v1.0.2. [Install the new bundle](JAPANESE.md#install-the-private-model-bundle) to keep using the same 647-dimensional classifier.
-- Delay early replies in Japanese integrated subtitles by splitting marked exchanges after a long pause when both captions remain readable and nearby speech stays covered.
-- Reuse the Japanese audio runtime's UniDic dictionary for speaker edits. The MOSS overlay no longer needs a separate reading converter.
-- Updated Japanese integrated segmentation to K+3H+J2 with full-source MOSS analysis, local Kanaria checks and joint timing. Existing installations need the [additional runtimes](JAPANESE.md#install-on-linux) and `models install --external`.
-- Preserve supplied text and distinguish the final speaker marker from the two-line classifier vote. Check paired SRT and speaker JSON exports before replacing existing files.
+## [0.5.0] - 2026-12-21
+- Japanese integrated segmentation now rechecks the audio to improve speaker attribution, line breaks, and cue boundaries without changing the transcript. It also adjusts the timing of neighboring cues together so replies are less likely to appear too early and subtitles are less likely to disappear mid-speech.
+- Japanese integrated exports now roll back changes to the speaker JSON file if replacing the SRT file fails.
 
 ## [0.4.0] - 2026-12-17
 - Added Scribe transcription with five OpenRouter presets, custom audio models and four local workers.

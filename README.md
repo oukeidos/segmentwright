@@ -19,7 +19,7 @@ media rights, local processing and remote service considerations.
 ## Choose a transcript source
 
 After [installation](#installation), use one command per job. The original Gemini and
-alignment-only commands still work in 0.4.0.
+alignment-only commands still work in 0.5.0.
 
 ```bash
 # Default Gemini or a specific Gemini model
