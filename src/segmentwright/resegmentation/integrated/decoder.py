@@ -305,7 +305,7 @@ class Decoder:
             self.mean, self.scale = f["mean"], f["scale"]
 
     @torch.inference_mode()
-    def predict(self, s, speaker):
+    def predict(self, s, speaker, *, capture=None):
         r = features(s)
         y = s["p"].astype("f")
         mask = vad_mask(s["speech"], len(y))
@@ -330,7 +330,10 @@ class Decoder:
         axis = np.array([0, *cuts, len(x) - 1])
         idx = np.zeros_like(span, dtype=int)
         idx[j, d] = np.arange(len(j))
-        rows, _ = clock(r, cuts, lines, sx[idx[axis[1:], np.diff(axis)]], au, self.clock)
+        rows, mix = clock(r, cuts, lines, sx[idx[axis[1:], np.diff(axis)]], au, self.clock)
+        if capture is not None:
+            # Only the initial layout can reuse these F4 predictions.
+            capture(dict(s, initial_mix=mix))
         txt = r["text"]
         pairs = [dict(u=txt[i:p], v=txt[p:j]) for i, j, p, *_ in rows if p]
         cues = post(r, rows, y, speaker(pairs) if pairs else [], self.lock)

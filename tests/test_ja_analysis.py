@@ -193,3 +193,38 @@ def test_worker_failure_cleans_staged_data(tmp_path, monkeypatch, abort):
         assert "CUDA out of memory" in str(caught.value)
     assert len(procs) == 1 and procs[0].poll() is not None
     assert list(tmp_path.iterdir()) == [log]
+
+
+def test_compact_handoff_reuses_only_the_initial_timing(tmp_path):
+    import numpy as np
+
+    from segmentwright.resegmentation.editor_worker import prepare, signal_reader
+    from segmentwright.resegmentation.ja_worker import save_signal
+
+    path = tmp_path / "signal.npz"
+    data = dict(
+        text="あ",
+        speech=[],
+        samples=16000,
+        acoustic={"tokens": [[0, 1, 0.1, 0.7, "あ"]]},
+        p=np.ones((100, 8), "f2"),
+        direct=np.zeros((2, 3)),
+        lang=np.zeros((2, 3)),
+        wave=np.zeros((100, 9)),
+        co=np.ones(1),
+        c5=np.ones(1),
+        C5=np.ones(1),
+        initial_mix=np.array([[0.6, 0.1, 0.7, 0, 0]], dtype="f"),
+    )
+    save_signal(path, data)
+    read = signal_reader({"c": path})
+    assert set(read("c")) == set(data) - {"co", "c5", "C5"}
+    assert read("c")["p"].dtype == np.float16
+    chunk = {"id": "c", "signal": path, "text": "あ", "offset_ms": 0}
+    rows = [[0, 1, 0, 100, 700]]
+    pred = dict(clock=rows, F4=rows, cues=[dict(speaker_count=1)], limit=1000)
+    got = prepare({"c": pred}, [chunk], read, [], None, None)
+    assert got["c"]["original"]["mix"] == data["initial_mix"].tolist()
+    read("c")["initial_mix"][0, 1] = np.nan
+    with pytest.raises(ValueError, match="Invalid initial F4"):
+        prepare({"c": pred}, [chunk], read, [], None, None)

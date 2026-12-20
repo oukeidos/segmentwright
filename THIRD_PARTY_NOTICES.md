@@ -253,7 +253,7 @@ source license does not establish permission to redistribute these artifacts.
 ### Model provenance
 
 [Product pins](src/segmentwright/models/pins.py) record the expected sizes and
-SHA-256 digests for the 13 local inference files and 15 external model files.
+SHA-256 digests for the 13 local inference files and 32 external model files. Kanaria has a separate manifest.
 The training input and intermediate research checkpoints are excluded. The
 following license identifiers describe the upstream model cards.
 
@@ -263,8 +263,16 @@ following license identifiers describe the upstream model cards.
 | Cohere Transcribe 2.0 | [Cohere Labs](https://huggingface.co/CohereLabs/cohere-transcribe-2.0/tree/e7a14c47621a0b2f905fe22e42f601ac0e218201) | Apache-2.0 | Forced alignment and acoustic features. |
 | Nemotron 3 Diarization | [NVIDIA](https://huggingface.co/nvidia/Nemotron-3-Diarization/tree/52a432672732425e4c19765b9fec9b5810e6f4ba) | OpenMDW-1.1 | Speaker activity. This is separate from the experimental Nemotron forced aligner. |
 | FireRedVAD | [FireRedTeam](https://huggingface.co/FireRedTeam/FireRedVAD/tree/7990aaccc6b7aec1e527743bd30201f2c4a03b8c/VAD) | Apache-2.0 | Speech activity. |
+| MOSS-Transcribe-Diarize | [OpenMOSS-Team](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/tree/10304d926740cf5a5cee05a268086e3265197910) | Apache-2.0 | Full-source speech and speaker evidence. The pinned local snapshot includes processor and model code. |
 
 ### Optional language and audio runtimes
+
+- The integrated editor requires the [MOSS overlay](requirements-ja-moss.txt)
+  with Transformers 5.6.0 and Hugging Face Hub 1.10.2. The CPU editor uses
+  [pykakasi](https://pypi.org/project/pykakasi/2.3.0/) (GPL-3.0-or-later per the installed distribution metadata) for Japanese readings.
+  Review its license and those of the included dictionaries before bundling.
+  These packages are installed separately. The [Kanaria worker](#optional-kanaria-worker)
+  is also required for integrated generation.
 
 - The Japanese text worker uses Transformers, Tokenizers and Safetensors
   (Apache-2.0). The separate [audio overlay](requirements-ja-audio.txt) uses a

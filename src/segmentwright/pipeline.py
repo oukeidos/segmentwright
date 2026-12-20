@@ -140,7 +140,7 @@ def engine_selection(config: AppConfig) -> str:
         return f"{config.language}, {source}"
     engine = config.segmentation
     if engine == "integrated":
-        engine = f"integrated {ja_runtime.VERSION}, Cohere + Nemotron"
+        engine = f"integrated {ja_runtime.VERSION}, K+3H"
     elif engine in ("gemma", "resegmentation"):
         engine = f"Ollama {config.resegmentation_model}"
     return f"{config.language}, {source}, {engine}"
@@ -1340,7 +1340,7 @@ def segment_and_align(
     # The engine aligns speech while selecting screens. Running the legacy
     # aligner again would discard the joint timing solution and speaker mapping.
     name = "Japanese integrated segmentation"
-    reporter.stage_start(name, details="Cohere + Nemotron + ModernBERT")
+    reporter.stage_start(name, details="Cohere + Nemotron + ModernBERT, MOSS and selective Kanaria")
     requests = []
     for item in transcribed:
         c = item.chunk

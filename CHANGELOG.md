@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Updated Japanese integrated segmentation to K+3H with full-source MOSS analysis, local Kanaria checks and joint timing. Existing installations need the [additional runtimes](JAPANESE.md#install-on-linux) and `models install --external`.
+- Preserve supplied text and distinguish the final speaker marker from the two-line classifier vote. Check paired SRT and speaker JSON exports before replacing existing files.
+
 ## [0.4.0] - 2026-12-17
 - Added Scribe transcription with five OpenRouter presets, custom audio models and four local workers.
 - Added `--asr`, `--list-asr`, `models asr` and the `segmentwright-scribe` compatibility command.

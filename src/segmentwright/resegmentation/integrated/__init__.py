@@ -60,9 +60,9 @@ class IntegratedEngine:
             return punctuation_only(text, limit)
 
         data = self.front.encode(pcm, text)
-        if capture is not None:
-            capture(data)
         if len(text) == 1:
+            if capture is not None:
+                capture(data)
             # No internal character boundary. Use all timed pieces of this
             # character in case the tokenizer expanded a compatibility form.
             tokens = data["acoustic"]["tokens"]
@@ -71,7 +71,7 @@ class IntegratedEngine:
             return dict(
                 cuts=[], lines=[], F4=rows, cues=[cue(text, *rows[0])], fallback=False, limit=limit
             )
-        return self.decoder.predict(data, self.front.speaker)
+        return self.decoder.predict(data, self.front.speaker, capture=capture)
 
 
 def punctuation_only(text, limit):

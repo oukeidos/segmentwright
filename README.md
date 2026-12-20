@@ -109,7 +109,9 @@ resegmentation or use `--segmentation direct` to keep existing lines.
 | `integrated` (Japanese only) | JSON lines | A [separately installed local engine](JAPANESE.md) uses speech and text to choose screen breaks, line breaks, timing and two-line speaker labels. Requires CUDA and access to the private model bundle. |
 
 For `integrated`, follow the [Japanese runtime setup](JAPANESE.md#install-on-linux)
-first. With GitHub CLI access to the private release, run
+first. The K+3H path requires the MOSS overlay and a local Kanaria installation
+even with an external transcript. It uses both to check the supplied text and
+keeps that text intact. With GitHub CLI access to the private release, run
 `.venv/bin/segmentwright models install ja-integrated --github --external`.
 The [installation guide](JAPANESE.md#install-the-private-model-bundle) covers
 verification and offline installation. The other engines need no GitHub login.
@@ -462,7 +464,8 @@ These flags apply only to the Gemini source.
 ### Segmentation and Ollama
 
 Japanese integrated SRTs mark each line of a confirmed two-speaker cue with `- `.
-Use `--no-speaker-markers` to disable this formatting. Speaker JSON keeps the source text.
+Use `--no-speaker-markers` to disable this formatting. Speaker JSON keeps the source
+text and the final `display_marker` decision separately from the speaker model vote.
 
 | Flag | Description |
 | --- | --- |

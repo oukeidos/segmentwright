@@ -87,7 +87,13 @@ def prepare(predictions, chunks, read, windows, clock, speaker):
                 ],
                 vad=[[round(a * 1000), round(b * 1000)] for a, b in s["speech"]],
             )
-            frame = clock(k, form)
+            if "initial_mix" in s:
+                mix = s["initial_mix"]
+                if mix.shape != (len(form), 5) or not np.isfinite(mix).all():
+                    raise ValueError(f"Invalid initial F4 priors in {k}")
+                frame = dict(draft=out["F4"], mix=mix.tolist())
+            else:
+                frame = clock(k, form)
         else:
             # Punctuation has no lexical target. Keep its original timing prior.
             frame = dict(
@@ -169,6 +175,9 @@ def edit(predictions, chunks, read, windows, folder, recognize):
                 for stage in ("first", "verified", "final")
             },
         )
+        rejected = [v[1:] for v in result["rejected"] if v[0] == key]
+        if rejected:
+            out["edits"]["review_rejected"] = rejected
         outputs[key] = out
     return outputs, result
 

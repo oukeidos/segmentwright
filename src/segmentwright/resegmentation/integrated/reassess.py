@@ -205,6 +205,46 @@ def reassess(x, final):
         i = j
 
 
+def apply_reviews(data, verified, clock, windows, memo):
+    """Retry from the same K snapshot, withdrawing one conflicting review at a time."""
+    base = verified["path"]
+    pending = [(k, *item) for k, x in data.items() for item in reassess(x, base[k])]
+    rejected = []
+
+    def position(k, i):
+        return data[k]["origin"] + next(
+            n for n, row in enumerate(data[k]["y"]) if row[0] <= i < row[1]
+        )
+
+    while pending:
+        plans = {k: [r[:3] + [r[-1]] for r in seq] for k, seq in base.items()}
+        for k, i, j, _, replacement in pending:
+            plans[k] = (
+                [r for r in plans[k] if r[1] <= i]
+                + replacement
+                + [r for r in plans[k] if r[0] >= j]
+            )
+        trial = solve(data, plans, clock, windows, memo)
+        # The lower solver can withdraw a K edit to make room for a new split.
+        # Do not silently sacrifice that previously accepted edit.
+        if trial["rollback"]:
+            (key, start, _), reason = trial["rollback"][0]
+            cause = "duration" if reason == "duration" else "layout"
+        else:
+            damage = next(review(data, base, trial["path"]), None)
+            if damage is None:
+                return trial, [list(v[:4]) for v in pending], rejected
+            key, start = damage[:2]
+            cause = "coverage"
+        anchor = position(key, start)
+        nearest = min(
+            range(len(pending)),
+            key=lambda n: abs(position(*pending[n][:2]) - anchor),
+        )
+        rejected.append([*pending.pop(nearest)[:4], cause])
+    return verified, [], rejected
+
+
 def process(data, clock, windows, recognize):
     """Single production path. Memoize only within one source and fixed signal set."""
     memo = {}
@@ -212,23 +252,15 @@ def process(data, clock, windows, recognize):
     first = solve(data, plans, clock, windows, memo)
     count, actions = confirm(data, first, plans, recognize)
     verified = solve(data, plans, clock, windows, memo) if actions else first
-    plans = {k: [r[:3] + [r[-1]] for r in seq] for k, seq in verified["path"].items()}
-    changes = []
-    for k, x in data.items():
-        for i, j, reason, replacement in reassess(x, verified["path"][k]):
-            plans[k] = (
-                [r for r in plans[k] if r[1] <= i]
-                + replacement
-                + [r for r in plans[k] if r[0] >= j]
-            )
-            changes.append([k, i, j, reason])
-    final = verified
-    if changes:
-        final = solve(data, plans, clock, windows, memo)
-        if list(review(data, verified["path"], final["path"])):
-            final = verified
+    final, changes, rejected = apply_reviews(data, verified, clock, windows, memo)
     return dict(
-        first=first, verified=verified, final=final, checks=count, actions=actions, changes=changes
+        first=first,
+        verified=verified,
+        final=final,
+        checks=count,
+        actions=actions,
+        changes=changes,
+        rejected=rejected,
     )
 
 

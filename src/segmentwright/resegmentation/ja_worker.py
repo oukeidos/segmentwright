@@ -9,6 +9,20 @@ import wave
 from pathlib import Path
 
 
+def save_signal(path, data):
+    """Keep the F4 and speaker inputs. Softline's dense context ends here."""
+    import numpy as np
+
+    keep = {k: v for k, v in data.items() if k not in ("co", "c5", "C5")}
+    arrays = {k: v for k, v in keep.items() if isinstance(v, np.ndarray)}
+    meta = {k: v for k, v in keep.items() if k not in arrays}
+    np.savez(
+        path,
+        meta=json.dumps(meta, allow_nan=False, default=lambda x: x.tolist()),
+        **arrays,
+    )
+
+
 def predict(request: dict, folder: Path) -> dict:
     import numpy as np
 
@@ -34,13 +48,7 @@ def predict(request: dict, folder: Path) -> dict:
                     pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
 
                 def capture(data, index=index):
-                    arrays = {k: v for k, v in data.items() if isinstance(v, np.ndarray)}
-                    meta = {k: v for k, v in data.items() if k not in arrays}
-                    np.savez(
-                        folder / f"signal-{index - 1}.npz",
-                        meta=json.dumps(meta, allow_nan=False, default=lambda x: x.tolist()),
-                        **arrays,
-                    )
+                    save_signal(folder / f"signal-{index - 1}.npz", data)
 
                 results[key] = engine.predict(pcm, chunk["text"], capture=capture)
                 groups[key] = (chunk["source"], chunk["offset_ms"])

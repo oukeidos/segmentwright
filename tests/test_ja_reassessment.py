@@ -80,3 +80,31 @@ def test_infeasible_reedit_falls_back_without_masking_other_errors():
     result = solve(data, {"x": [[0, 1, 0, 0], [1, 2, 0, 0]]}, clock, lambda k: [], {})
     assert result["path"]["x"] == data["x"]["y"]
     assert result["rollback"] == [[("x", 0, 2), "duration"]]
+
+
+def test_review_retry_keeps_unrelated_edits_and_original_k(monkeypatch):
+    original = [[0, 2, 1, 0, 800, 1], [2, 4, 3, 800, 1600, 1]]
+    data = {"x": dict(y=original, origin=0)}
+    verified = {"path": {"x": original}}
+
+    def propose(x, rows):
+        assert rows == original
+        for i in (0, 2):
+            yield i, i + 2, ["echo"], [[i, i + 2, 0, 0]]
+
+    def solve(data, plans, *args):
+        path = [[i, j, p, 400 * i, 400 * j, mark] for i, j, p, mark in plans["x"]]
+        return dict(path={"x": path}, rollback=[])
+
+    def damage(data, before, after):
+        if not after["x"][0][2]:
+            yield ["x", 0, 1, 0, 500, 0, 500]
+
+    monkeypatch.setattr(editor, "reassess", propose)
+    monkeypatch.setattr(editor, "solve", solve)
+    monkeypatch.setattr(editor, "review", damage)
+    result, changes, rejected = editor.apply_reviews(data, verified, None, None, {})
+    assert result["path"]["x"] == [original[0], [2, 4, 0, 800, 1600, 0]]
+    assert changes == [["x", 2, 4, ["echo"]]]
+    assert rejected == [["x", 0, 2, ["echo"], "coverage"]]
+    assert verified["path"]["x"][1][-1] == 1

@@ -113,6 +113,8 @@ def evidence(model, s, layout, mapped, windows, off, supplementary=None):
     result = []
     for n, (i, j, q, _start, _end, _mark) in enumerate(layout):
         for u in range(i + 1, j):
+            if supplementary is not None and (n, u) not in supplementary:
+                continue
             left, right = text[i:u], text[u:j]
             t, v = round(b[u - 1] * 1000), round(a[u] * 1000)
             before = activity(p, max(a[i], b[u - 1] - 0.65), b[u - 1])
@@ -128,10 +130,9 @@ def evidence(model, s, layout, mapped, windows, off, supplementary=None):
                 if lhs and h:
                     adjacent.append(dict(pair, match=[lhs, h]))
             lex = left in REPLY or right in REPLY
-            if supplementary is not None:
-                if (n, u) not in supplementary:
-                    continue
-            elif not (edges or adjacent or lex or diff or q == u or right in ("は?", "は？")):
+            if supplementary is None and not (
+                edges or adjacent or lex or diff or q == u or right in ("は?", "は？")
+            ):
                 continue
             across = [z["win"] for z in phrases if not z["bad"] and z["i"] < u < z["j"]]
             result.append(
