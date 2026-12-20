@@ -4,7 +4,7 @@ These values ship in the product wheel. Never load pins from a user-supplied
 bundle, particularly for sklearn estimators serialized using joblib.
 """
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 MODEL = "ja-integrated"
 # https://huggingface.co/CohereLabs/cohere-transcribe-2.0/commit/e7a14c47621a0b2f905fe22e42f601ac0e218201
 SOURCES = {
@@ -36,6 +36,10 @@ FILES = {
             "d7600e0d04b29819776f39829c72ee2c3324aabeff2360aa686a06f8117ed06d",
         ),
         "norm.npz": (1240, "bbc8dc3cf2f21fefc7308f5a05c5ea4fca914b5052336dcdfb970d80f31bd4d4"),
+        "point-vocabulary.json": (
+            13047,
+            "7432b14ca6ab200a51302f74d702dacd5f4d02be6ccc83efd3c7237809246e1a",
+        ),
         "point.joblib": (
             693202,
             "2b00226ba21de199621c8b1f8abfbfba59530be57a2341c46e946ce3b01700e6",

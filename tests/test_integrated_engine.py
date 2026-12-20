@@ -1,21 +1,45 @@
 """Offline layout and timing checks without model downloads, audio files or a GPU."""
 
+import json
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from segmentwright import models
 from segmentwright.resegmentation.integrated import IntegratedEngine, finish
-from segmentwright.resegmentation.integrated.decoder import post, wrap16
+from segmentwright.resegmentation.integrated.decoder import point_vectorizer, post, wrap16
 from segmentwright.resegmentation.integrated.fusion import slots_order
 from segmentwright.resegmentation.integrated.timing import connect, protect
-from segmentwright.resegmentation.integrated.vocabulary import COL
 from segmentwright.resegmentation.ja_runtime import display_rows
 
 
-def test_feature_order_and_width_constraints() -> None:
-    assert len(COL) == len(set(COL)) == 585
-    assert COL == sorted(COL)
+def test_point_vectorizer_uses_verified_bundle_order(tmp_path, monkeypatch):
+    keys = [f"a{i:03}" for i in range(292)] + [f"z{i:03}" for i in range(292)]
+    columns = sorted([*keys, "llm.medium"])
+
+    def read(directory, name):
+        assert directory == tmp_path
+        assert name == "point-vocabulary.json"
+        assert name in models.FILES[models.MODEL]
+        return json.dumps(columns).encode()
+
+    monkeypatch.setattr(models, "verified_bytes", read)
+    vec = point_vectorizer(tmp_path)
+    assert vec.feature_names_ == keys
+    row = vec.transform([{"z000": 4, "llm.medium": 1, "a291": 2, "unknown": 7}]).toarray()
+    assert row.shape == (1, 584)
+    assert row.dtype == np.float32
+    assert np.flatnonzero(row).tolist() == [291, 292]
+    assert row[0, 291:293].tolist() == [2, 4]
+
+    for bad in (columns[:-1], columns[::-1], [keys[1], *columns[1:]], [*keys, "zzz"]):
+        columns[:] = bad
+        with pytest.raises(ValueError, match="Invalid point classifier vocabulary"):
+            point_vectorizer(tmp_path)
+
+
+def test_width_constraints() -> None:
     d, q = np.indices((65, 65))
     hard = np.where((q > 16) | (d - q > 16), -np.inf, 0.0)
     scores = np.zeros((34, 3))

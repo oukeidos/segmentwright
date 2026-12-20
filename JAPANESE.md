@@ -2,9 +2,13 @@
 
 Use this engine for Japanese speech with a Japanese transcript. This engine needs
 a CUDA GPU with bfloat16 support, the pinned Japanese bundle and the local runtimes below.
-The K+3H+J2 editor still uses
-`ja-integrated` v1.0.0. Its 13 inference files are [private release assets](https://github.com/oukeidos/segmentwright-models/releases/tag/v1.0.0).
-Only accounts with repository access can download them. The public source and Python
+This checkout requires `ja-integrated` v1.0.1. Its 14 files include the boundary
+classifier's feature vocabulary. The trained weights and 647 input dimensions
+are unchanged. Keep v1.0.0 for older checkouts. If you set a model directory
+override, point it at the new bundle.
+
+Only accounts with [private repository access](https://github.com/oukeidos/segmentwright-models)
+can download release assets. The public source and Python
 wheel contain the inference code and SHA-256 manifest. Both `direct` and `gemma` work
 without this bundle.
 
@@ -122,7 +126,7 @@ The public package supplies the editor, model manifests and
 [third-party notices](THIRD_PARTY_NOTICES.md). Keep these distinctions in mind
 when setting up another machine.
 
-- The 13 private inference files require separate access. Keep these files,
+- The 14 private inference files require separate access. Keep these files,
   training data and derived checkpoints out of public packages and images.
 - The MOSS snapshot includes executable Python alongside the weights. The
   model card identifies Apache-2.0. The [Apache license](licenses/Apache-2.0.txt)
@@ -138,7 +142,9 @@ when setting up another machine.
 
 ## Install the private model bundle
 
-Run these commands from the product checkout after setting up the runtimes. Install the
+Use the offline instructions below if the pinned release is not yet available.
+For a published private release, run these commands from the product checkout after
+setting up the runtimes. Install the
 [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login` if necessary.
 The account must have read access to `oukeidos/segmentwright-models`.
 
@@ -164,11 +170,12 @@ gh auth status
 
 If GitHub returns 404, check which account is active and whether it can read the private
 repository. A source archive contains no weights. For a manual or offline installation,
-copy all 13 release assets to one directory and point `--source` at it. If the external
+copy all 14 files, including `point-vocabulary.json`, to one directory and point
+`--source` at it. If the external
 files are already installed, the following commands require no network access.
 
 ```bash
-.venv/bin/segmentwright models install ja-integrated --source /path/to/ja-integrated-1.0.0
+.venv/bin/segmentwright models install ja-integrated --source /path/to/ja-integrated-1.0.1
 .venv/bin/segmentwright models verify ja-integrated --external
 ```
 
@@ -195,7 +202,7 @@ The private Japanese bundle, inference runtimes and Nemotron forced aligner stay
 
 | Location | Override |
 | --- | --- |
-| `~/.cache/segmentwright/models/ja-integrated/1.0.0` | `--integrated-model-dir` or `SEGMENTWRIGHT_JA_MODEL_DIR` |
+| `~/.cache/segmentwright/models/ja-integrated/1.0.1` | `--integrated-model-dir` or `SEGMENTWRIGHT_JA_MODEL_DIR` |
 | Audio overlay | `SEGMENTWRIGHT_JA_COHERE_LIB` |
 | GiNZA interpreter | `SEGMENTWRIGHT_GINZA_PYTHON` |
 | Cohere checkpoint | `SEGMENTWRIGHT_COHERE_MODEL` |
@@ -262,5 +269,5 @@ listen, not a verified error.
 Keep the previous installation, runtime paths and original transcript until
 you have reviewed a representative job. To reproduce the previous engine,
 run the prior checkout and its matching environment on that input with a
-different output path. The private bundle stays at v1.0.0. Restoring weights
-alone does not change the editor. No new mode or configuration flag is needed.
+different output path. Use the private bundle pinned by that checkout.
+The versioned cache keeps v1.0.0 and v1.0.1 separate.

@@ -328,9 +328,9 @@ the wheel in any package or image.
 `models install --github` uses a separately installed [GitHub CLI](https://github.com/cli/cli)
 to download private release assets. The CLI is not bundled with Segmentwright.
 
-The local `ja-integrated` v1.0.0 bundle is separate from the source and wheel. It
+The local `ja-integrated` v1.0.1 bundle is separate from the source and wheel. It
 contains four fine-tuned Japanese encoders, their shared tokenizer and configuration,
-and supporting estimators, weights and inference parameters. No public distribution
+the boundary feature vocabulary, supporting estimators, weights and inference parameters. No public distribution
 of this bundle has been approved. Before any publication, review the rights to
 the subtitle and audio training materials, the derived checkpoints, and the
 applicable upstream attribution, license and notice requirements. The project's
@@ -339,7 +339,7 @@ source license does not establish permission to redistribute these artifacts.
 ### Model provenance
 
 [Product pins](src/segmentwright/models/pins.py) record the expected sizes and
-SHA-256 digests for the 13 local inference files and 32 external model files. Kanaria has a separate manifest.
+SHA-256 digests for the 14 local inference files and 32 external model files. Kanaria has a separate manifest.
 The training input and intermediate research checkpoints are excluded. The
 following license identifiers describe the upstream model cards.
 

@@ -29,7 +29,6 @@ from .features import (
 )
 from .fusion import ClipBank, Softline
 from .layout import FULL, cost_matrix, span_rows, values, wrap_cost
-from .vocabulary import COL
 
 
 def features(source):
@@ -83,10 +82,26 @@ def audio(r, y, vad, wave):
     return a.astype("f"), np.column_stack(b1).astype("f"), np.column_stack(b4).astype("f")
 
 
+def point_vectorizer(model_dir):
+    from segmentwright.models import verified_bytes
+
+    columns = json.loads(verified_bytes(model_dir, "point-vocabulary.json"))
+    if (
+        not isinstance(columns, list)
+        or len(columns) != 585
+        or not all(isinstance(c, str) and c for c in columns)
+        or columns != sorted(set(columns))
+        or "llm.medium" not in columns
+    ):
+        raise ValueError("Invalid point classifier vocabulary")
+    # The trained 647-column classifier omits this legacy feature.
+    columns.remove("llm.medium")
+    return DictVectorizer(dtype=np.float32, sort=False).fit([dict.fromkeys(columns, 1)])
+
+
 def point_input(vec, r, s, au):
     raw = vec.transform(r["x"]).toarray()
     raw[[0, -1]] = 0
-    raw = np.delete(raw, COL.index("llm.medium"), axis=1)
     a, b1, b4 = au
     c = s["C5"][:, 1:]
     summary = np.column_stack([a, b4])
@@ -289,7 +304,7 @@ class Decoder:
             return joblib.load(io.BytesIO(verified_bytes(model_dir, filename)))
 
         self.device = device
-        self.vec = DictVectorizer(dtype=np.float32).fit([{c: 1 for c in COL}])
+        self.vec = point_vectorizer(model_dir)
         self.lock = json.loads((model_dir / "compact-lock.json").read_text())
         self.width = np.load(model_dir / "widths.npy", allow_pickle=False)
         d, q = np.indices(self.width.shape)

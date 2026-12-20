@@ -50,6 +50,23 @@ def test_install_verify_and_rediscover(bundle, capsys):
     assert (target / "clock.joblib").read_bytes() == b"no"
 
 
+def test_private_vocabulary_required_and_checked_at_load(bundle, monkeypatch):
+    source, target = bundle
+    name = "point-vocabulary.json"
+    monkeypatch.setitem(models.FILES[models.MODEL], name, pin(b'["a"]'))
+    args = ["install", "--source", str(source)]
+    assert models.cli(args) == 1
+    assert not target.exists()
+    (source / name).write_bytes(b'["a"]')
+    assert models.cli(args) == 0
+    assert models.require_model() == target
+    (target / name).write_bytes(b'["b"]')
+    with pytest.raises(ValueError, match="Invalid model file"):
+        models.verified_bytes(target, name)
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        models.require_model()
+
+
 @pytest.mark.parametrize("data", [b"no", b"bad", None])
 def test_reject_tampered_bundle_without_publishing(data, bundle):
     source, target = bundle

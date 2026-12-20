@@ -16,3 +16,4 @@ runs/
 /build/
 /dist/
 .env
+point-vocabulary.json

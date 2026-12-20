@@ -123,7 +123,9 @@ resegmentation or use `--segmentation direct` to keep existing lines.
 For `integrated`, follow the [Japanese runtime setup](JAPANESE.md#install-on-linux)
 first. The K+3H+J2 path requires the MOSS overlay and a local Kanaria installation
 even with an external transcript. It uses both to check the supplied text and
-keeps that text intact. With GitHub CLI access to the private release, run
+keeps that text intact. This checkout requires the private `ja-integrated` v1.0.1
+bundle, including the boundary feature vocabulary. With GitHub CLI access to
+the matching private release, run
 `.venv/bin/segmentwright models install ja-integrated --github --external`.
 The [installation guide](JAPANESE.md#install-the-private-model-bundle) covers
 verification and offline installation. The other engines need no GitHub login.
