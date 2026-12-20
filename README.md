@@ -6,11 +6,9 @@ An accurate transcript doesn't always make good subtitles. Speech recognizers ca
 
 Segmentwright separates transcription from subtitle layout and timing. Choose a recognizer for its text accuracy, then let Segmentwright split and align the subtitles locally against the recording.
 
+https://github.com/user-attachments/assets/ae0a4dcb-f4a2-4dc1-9d29-1edf70b8a2ec
+
 <p align="center">
-  <video src="assets/japanese-subtitles.mp4" width="420" controls playsinline preload="metadata">
-    <a href="assets/japanese-subtitles.mp4"><img src="assets/japanese-subtitles.svg" width="420" alt="Play the 16-second Japanese subtitle comparison with Whisper and Segmentwright"></a>
-  </video>
-  <br>
   <sub>Audio excerpt from <a href="https://mmsrv.ninjal.ac.jp/hogenrokuon_siryo/">京都市方言 (1969), 鳴門のみやげ話</a>, 国立国語研究所 (NINJAL), 上村幸雄 and 徳川宗賢. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Downmixed, amplified and subtitled for this comparison.</sub>
 </p>
 
