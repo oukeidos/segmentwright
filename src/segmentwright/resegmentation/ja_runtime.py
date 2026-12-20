@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -162,6 +163,8 @@ def display_rows(pred: dict, text: str) -> list[tuple[str, int, int]]:
         lines = cue["lines"]
         if (
             [cue[k] for k in ("i", "j", "p", "start_ms", "end_ms")] != clock
+            or ("display_marker" in cue and type(cue["display_marker"]) is not bool)
+            or (cue.get("display_marker") and not p)
             or i != pos
             or not (i < j <= len(text))
             or (p and not i < p < j)
@@ -181,3 +184,28 @@ def display_rows(pred: dict, text: str) -> list[tuple[str, int, int]]:
     if pos != len(text) or cuts[:-1] != pred["cuts"] or breaks != pred["lines"]:
         raise ValueError("Integrated output does not cover the source transcript exactly")
     return rows
+
+
+def export_pair(output: Path, text: str, speaker: Path, payload: dict) -> None:
+    """Stage both siblings before publishing. Restore the sidecar on an SRT rename error."""
+    if speaker.parent != output.parent or speaker == output:
+        raise ValueError("Expected two distinct files in the same directory")
+    with TemporaryDirectory(prefix=".ja-", dir=output.parent) as folder:
+        stage = Path(folder)
+        srt, meta, saved = stage / "srt", stage / "meta", stage / "previous"
+        srt.write_text(text, encoding="utf-8")
+        meta.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
+        )
+        previous = speaker.exists() or speaker.is_symlink()
+        if previous:
+            shutil.copy2(speaker, saved, follow_symlinks=False)
+        meta.replace(speaker)
+        try:
+            srt.replace(output)
+        except BaseException:
+            if previous:
+                saved.replace(speaker)
+            else:
+                speaker.unlink(missing_ok=True)
+            raise

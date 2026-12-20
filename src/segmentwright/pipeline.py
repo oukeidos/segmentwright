@@ -1030,11 +1030,14 @@ def write_alignment_and_srt_artifacts(
             config.artifacts_dir / "integrated.json",
             dict(schema="segmentwright.integrated.v1", engine=info, chunks=chunks),
         )
-        write_json(
+        ja_runtime.export_pair(
+            config.output_path,
+            format_srt(stable_cues, preserve_spaces=True),
             config.speaker_path,
             dict(schema="segmentwright.speakers.v1", engine=info, cues=speakers),
         )
-    config.output_path.write_text(format_srt(stable_cues), encoding="utf-8")
+    else:
+        config.output_path.write_text(format_srt(stable_cues), encoding="utf-8")
     return stable_cues
 
 

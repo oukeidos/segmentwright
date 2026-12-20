@@ -170,17 +170,20 @@ def test_reject_corrupt_worker_response(defect):
 
 
 @pytest.mark.parametrize(
-    ("count", "flags", "rendered"),
+    ("count", "flags", "rendered", "vote"),
     [
-        (None, [], "はい\nそう"),
-        (1, [], "はい\nそう"),
-        (2, [], "- はい\n- そう"),
-        (2, ["--no-speaker-markers"], "はい\nそう"),
+        (None, [], "はい\nそう", None),
+        (1, [], "はい\nそう", None),
+        (2, [], "- はい\n- そう", None),
+        (1, [], "- はい\n- そう", True),
+        (2, [], "はい\nそう", False),
+        (None, ["--no-speaker-markers"], "はい\nそう", True),
+        (2, ["--no-speaker-markers"], "はい\nそう", None),
     ],
 )
 @pytest.mark.parametrize("short_turn", [False, True])
 def test_import_to_srt_and_speaker_sidecar(
-    tmp_path: Path, monkeypatch, count, flags, rendered, short_turn
+    tmp_path: Path, monkeypatch, count, flags, rendered, vote, short_turn
 ):
     (tmp_path / "source.wav").touch()
     document = tmp_path / "input.json"
@@ -214,6 +217,8 @@ def test_import_to_srt_and_speaker_sidecar(
         assert len(chunks) == 1 and chunks[0]["text"] == "はいそう"
         assert chunks[0]["offset_ms"] == 1000
         result = prediction()
+        if vote is not None:
+            result["cues"][0]["display_marker"] = vote
         if count is not None:
             result["cues"][0].update(speaker_count=count, best_guess=count, needs_review=False)
         return {"speech": result}
@@ -247,6 +252,7 @@ def test_import_to_srt_and_speaker_sidecar(
     assert f"00:00:01,100 --> 00:00:01,700\n{rendered}" in (tmp_path / "out.srt").read_text()
     cues = json.loads((tmp_path / "out.speakers.json").read_text())["cues"]
     assert len(cues) == 1 and cues[0]["start_ms"] == 1100 and cues[0]["speaker_count"] == count
+    assert cues[0]["display_marker"] is (count == 2 if vote is None else vote)
     assert cues[0]["lines"] == ["はい", "そう"]
     assert cues[0]["best_guess"] == (count or 2) and cues[0]["needs_review"] == (count is None)
     if short_turn:

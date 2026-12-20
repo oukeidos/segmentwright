@@ -52,3 +52,31 @@ def test_model_vote_does_not_replace_mark():
     assert display_rows(out, t) == [("あ\n い", 0, 1000)]
     assert out["cues"][0]["display_marker"]
     assert out["cues"][0]["speaker_count"] == 1
+
+
+def test_infeasible_reedit_falls_back_without_masking_other_errors():
+    from segmentwright.resegmentation.integrated.refinement import solve
+
+    def clock(key, form):
+        p = [[i, j, wrap, 400 * i, 400 * j] for i, j, wrap, _ in form]
+        return dict(draft=p, mix=[[0.4, 0, 0.4, 0, 0]] * len(p))
+
+    form = [[0, 2, 0, 0]]
+    orig = dict(form=form, **clock("x", form))
+    data = {
+        "x": dict(
+            text="ええ",
+            off=0,
+            origin=0,
+            limit=800,
+            tokens=[],
+            vad=[],
+            original=orig,
+            y=[[0, 2, 0, 0, 800, 0]],
+            zz=[],
+            mapped=[],
+        )
+    }
+    result = solve(data, {"x": [[0, 1, 0, 0], [1, 2, 0, 0]]}, clock, lambda k: [], {})
+    assert result["path"]["x"] == data["x"]["y"]
+    assert result["rollback"] == [[("x", 0, 2), "duration"]]

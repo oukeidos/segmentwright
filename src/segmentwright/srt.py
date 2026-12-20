@@ -50,7 +50,7 @@ class FinalAssemblyReport:
         }
 
 
-def format_srt(cues: list[SrtCue]) -> str:
+def format_srt(cues: list[SrtCue], *, preserve_spaces: bool = False) -> str:
     lines: list[str] = []
     sorted_cues = sorted(cues, key=lambda item: (item.start_sec, item.end_sec))
     for index, cue in enumerate(sorted_cues, start=1):
@@ -60,7 +60,7 @@ def format_srt(cues: list[SrtCue]) -> str:
         lines.append(f"{format_timestamp(cue.start_sec)} --> {format_timestamp(cue.end_sec)}")
         lines.append(cue.text)
         lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
+    return "\n".join(lines).rstrip("\n" if preserve_spaces else None) + "\n"
 
 
 def stabilize_cues[T: (SrtCue, LineSpan)](cues: list[T], min_duration_sec: float = 0.05) -> list[T]:

@@ -103,7 +103,17 @@ def solve(d, plans, clock, windows, memo):
     active = list(edits)
     rollback = []
     while True:
-        path, events, draft = layout(active)
+        try:
+            path, events, draft = layout(active)
+        except timing.InfeasibleTiming as exc:
+            # A split can add a 500 ms floor at a tight seam. Only withdraw
+            # edits touching the affected clips, then solve the chain again.
+            gone = next((a for k in exc.keys for a in reversed(active) if a[0] == k), None)
+            if gone is None:
+                raise
+            active.remove(gone)
+            rollback.append([gone, "duration"])
+            continue
         if not active:
             break
         defects = {tuple(r[:3]) for r in review(d, original, path)}

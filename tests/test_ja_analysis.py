@@ -63,3 +63,133 @@ def test_kana_normalization_preserves_source_indices():
     assert project("ええ", ["え"], False) == [None]
     word = project("？ｶﾞ ん", ["がん"], False)[0]
     assert (word["lhs"], word["h"], word["edge"]) == (1, 5, True)
+
+
+@pytest.mark.parametrize("failure", ["disk", "rename"])
+@pytest.mark.parametrize("exists", [True, False])
+def test_failed_pair_export_restores_previous_files(tmp_path, monkeypatch, exists, failure):
+    from pathlib import Path
+
+    from segmentwright.resegmentation.ja_runtime import export_pair
+
+    srt, meta = tmp_path / "clip.srt", tmp_path / "clip.speakers.json"
+    if exists:
+        srt.write_text("old")
+        meta.write_text("old meta")
+    write, replace = Path.write_text, Path.replace
+
+    def stage(path, *args, **kwargs):
+        if failure == "disk" and path.name == "meta":
+            raise OSError("full")
+        return write(path, *args, **kwargs)
+
+    def publish(path, dest):
+        if failure == "rename" and dest == srt:
+            raise PermissionError("locked")
+        return replace(path, dest)
+
+    monkeypatch.setattr(Path, "write_text", stage)
+    monkeypatch.setattr(Path, "replace", publish)
+    with pytest.raises(OSError):
+        export_pair(srt, "new", meta, {"cues": []})
+    if exists:
+        assert (srt.read_text(), meta.read_text()) == ("old", "old meta")
+    assert set(tmp_path.iterdir()) == ({srt, meta} if exists else set())
+
+
+def test_display_flag_independent_of_model_and_layout(tmp_path):
+    from segmentwright.resegmentation.ja_runtime import display_rows
+
+    pred = dict(
+        cuts=[],
+        lines=[2],
+        clock=[[0, 4, 2, 0, 500]],
+        limit=500,
+        cues=[
+            dict(
+                i=0,
+                j=4,
+                p=2,
+                start_ms=0,
+                end_ms=500,
+                lines=["- ", " は"],
+                speaker_count=1,
+                display_marker=True,
+            )
+        ],
+    )
+    assert display_rows(pred, "-  は") == [("- \n は", 0, 500)]
+    pred["cues"][0]["display_marker"] = "false"
+    with pytest.raises(ValueError):
+        display_rows(pred, "-  は")
+
+
+def test_truncated_or_unfinished_audio_review(tmp_path):
+    import json
+    import wave
+
+    from segmentwright.resegmentation.editor_worker import load_windows
+
+    src = tmp_path / "clip.wav"
+    with wave.open(str(src), "wb") as stream:
+        stream.setparams((1, 2, 16000, 0, "NONE", ""))
+        stream.writeframes(bytes(32000))
+    cache = tmp_path / "windows.jsonl"
+    cache.write_text("")
+    with pytest.raises(ValueError):
+        load_windows(src, cache)
+    row = dict(start_sample=0, end_sample=16000, eos=False, segments=[{"channel": "S01"}])
+    cache.write_text(json.dumps(row))
+    assert load_windows(src, cache)[0]["segments"] == []
+    cache.write_text(json.dumps(dict(row, end_sample=10)))
+    with pytest.raises(ValueError, match="cover"):
+        load_windows(src, cache)
+
+
+def test_layout_does_not_strip_original_dashes_and_spaces():
+    from segmentwright.srt import SrtCue, format_srt
+
+    cue = SrtCue(0, 1, "- はい\n あ　 ").with_speaker_markers(2, False)
+    assert format_srt([cue], preserve_spaces=True).endswith("\n- はい\n-  あ　 \n")
+    assert format_srt([cue]).endswith("\n- はい\n-  あ\n")
+
+
+@pytest.mark.parametrize("abort", ["cancel", "oom"])
+def test_worker_failure_cleans_staged_data(tmp_path, monkeypatch, abort):
+    import os
+    import sys
+
+    from segmentwright.resegmentation import ja_runtime
+
+    if os.name != "posix":
+        pytest.skip("POSIX process group")
+    real = ja_runtime.subprocess.Popen
+    procs = []
+
+    def start(args, **kwargs):
+        snippet = (
+            "import time; print(1, flush=True); time.sleep(60)"
+            if abort == "cancel"
+            else "raise RuntimeError('CUDA out of memory')"
+        )
+        proc = real([sys.executable, "-c", snippet], **kwargs)
+        procs.append(proc)
+        return proc
+
+    def cancel(_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ja_runtime.subprocess, "Popen", start)
+    expected = KeyboardInterrupt if abort == "cancel" else RuntimeError
+    log = tmp_path / "worker.log"
+    with pytest.raises(expected) as caught:
+        ja_runtime.run_worker(
+            {"audio": "src", "moss_dir": "model", "moss_lib": "lib"},
+            [{"source": "only", "id": "a"}],
+            log,
+            cancel,
+        )
+    if abort == "oom":
+        assert "CUDA out of memory" in str(caught.value)
+    assert len(procs) == 1 and procs[0].poll() is not None
+    assert list(tmp_path.iterdir()) == [log]

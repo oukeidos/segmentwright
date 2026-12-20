@@ -5,6 +5,8 @@ import io
 import json
 import subprocess
 import sys
+import unicodedata
+import wave
 from functools import lru_cache
 from itertools import pairwise
 from pathlib import Path
@@ -171,13 +173,28 @@ def edit(predictions, chunks, read, windows, folder, recognize):
     return outputs, result
 
 
+def load_windows(audio, path):
+    from .moss_worker import starts
+
+    with wave.open(str(audio), "rb") as src:
+        total = src.getnframes()
+    windows = list(map(json.loads, path.read_text(encoding="utf-8").splitlines()))
+    for start, window in zip(starts(total), windows, strict=True):
+        end = min(total, start + 24 * 16000)
+        if (start, end) != (window["start_sample"], window["end_sample"]):
+            raise ValueError("MOSS windows do not cover the requested audio")
+        if not window["eos"]:
+            window["segments"] = []
+    return windows
+
+
 def run(request, folder):
     paths = request["paths"]
     chunks = request["chunks"]
     sys.path.append(paths["cohere_lib"])
     sys.path.append(paths["moss_lib"])
     predictions = json.loads((folder / "base.json").read_bytes())
-    windows = list(map(json.loads, (folder / "windows.jsonl").read_text().splitlines()))
+    windows = load_windows(request["audio"], folder / "windows.jsonl")
     # Keep provenance for diagnostics without copying the auxiliary transcripts.
     for window in windows:
         print(
@@ -194,6 +211,8 @@ def run(request, folder):
         path = folder / f"signal-{i}.npz"
         if path.exists():
             signals[ch["id"]] = ch["signal"] = path
+        elif any(c.isalnum() for c in unicodedata.normalize("NFKC", ch["text"])):
+            raise ValueError(f"Missing acoustic features in chunk {i}")
     torch.set_num_threads(2)
 
     def recognize(jobs):

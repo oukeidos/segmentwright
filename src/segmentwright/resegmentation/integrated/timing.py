@@ -161,6 +161,14 @@ def offsets(out):
     return out[:-1, 1].tolist(), out[out[:, 2] != 0, 2].tolist()
 
 
+class InfeasibleTiming(ValueError):
+    """A valid layout can still need more display time than the clip provides."""
+
+    def __init__(self, message, *keys):
+        super().__init__(message)
+        self.keys = keys
+
+
 def protect(rows, limit, lower=0):
     out = np.array(rows, dtype=np.int64, copy=True)
     i, j, _, s, e = out.T
@@ -169,7 +177,7 @@ def protect(rows, limit, lower=0):
     if minimum.sum() > limit - lower:
         minimum = floor
     if minimum.sum() > limit - lower:
-        raise ValueError("Not enough PCM time for 500ms and 14 CPS")
+        raise InfeasibleTiming("Not enough PCM time for 500ms and 14 CPS")
     shifts = np.column_stack([np.zeros_like(minimum), minimum]).ravel().cumsum()
     raw = isotonic_regression(out[:, 3:].ravel() - lower - shifts).x.clip(
         0, limit - lower - shifts[-1]
@@ -189,7 +197,7 @@ def join(left, right, mode="balanced"):
         return e, a
     low, high = max(a, s + 1), min(e, b - 1)
     if high < low:
-        raise ValueError("requires a wider time window")
+        raise InfeasibleTiming("requires a wider time window")
     if mode == "balanced":
         lower_cut = max(low, s + 500, s + ((j - i) * 1000 + 13) // 14)
         h = min(high, b - 500, b - ((v - u) * 1000 + 13) // 14)
@@ -208,11 +216,15 @@ def connect(clock, chunks):
 
     groups = defaultdict(list)
     bounds = {}
+    neighbors = defaultdict(set)
     x = {}
     for k, rows in clock.items():
         video, lo, limit = chunks[k]
         groups[video].append((lo, k))
-        x[k] = protect(rows, limit)
+        try:
+            x[k] = protect(rows, limit)
+        except InfeasibleTiming as exc:
+            raise InfeasibleTiming(str(exc), k) from exc
         bounds[k] = [0, limit]
     for group in groups.values():
         for (lo, k), (lo2, q) in pairwise(sorted(group)):
@@ -220,7 +232,12 @@ def connect(clock, chunks):
             left[3:] = [t + lo for t in left[3:]]
             right[3:] = [t + lo2 for t in right[3:]]
             if left[4] > right[3]:
-                end, start = join(left, right)
+                try:
+                    end, start = join(left, right)
+                except InfeasibleTiming as exc:
+                    raise InfeasibleTiming(str(exc), k, q) from exc
+                neighbors[k].add(q)
+                neighbors[q].add(k)
                 bounds[k][1] = end - lo
                 bounds[q][0] = start - lo2
     for k, (lo, hi) in bounds.items():
@@ -228,7 +245,10 @@ def connect(clock, chunks):
             # Clip boundary cues then restore the duration floor within the available interval.
             x[k][0][3] = max(lo, x[k][0][3])
             x[k][-1][4] = min(hi, x[k][-1][4])
-            x[k] = protect(x[k], hi, lo)
+            try:
+                x[k] = protect(x[k], hi, lo)
+            except InfeasibleTiming as exc:
+                raise InfeasibleTiming(str(exc), k, *neighbors[k]) from exc
     for group in groups.values():
         for (lo, k), (lo2, q) in pairwise(sorted(group)):
             if x[k][-1][4] + lo > x[q][0][3] + lo2:
