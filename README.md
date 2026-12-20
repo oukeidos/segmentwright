@@ -2,7 +2,9 @@
 
 Create Japanese or English SRT subtitles from audio, video or an existing transcript.
 
-Speech recognizers can get the words right but return rough timestamps or none at all. Segmentwright separates transcription from layout and forced alignment. Choose a recognizer for its text, then split and time the subtitles locally against the recording.
+An accurate transcript doesn't always make good subtitles. Speech recognizers can split phrases in awkward places, combine different speakers’ lines, and provide rough timestamps or none at all.
+
+Segmentwright separates transcription from subtitle layout and timing. Choose a recognizer for its text accuracy, then let Segmentwright split and align the subtitles locally against the recording.
 
 The [Japanese editor](#japanese-subtitle-editor) models film and TV subtitling conventions. It fits dialogue into one or two lines, decides when to change screens and checks who said what. It requires **private weights**. The public code and [training guide](docs/ja-training.md) explain how to build equivalent models with your own data. Both languages also support line-by-line alignment and local LLM segmentation.
 
