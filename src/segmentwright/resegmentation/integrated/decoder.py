@@ -356,3 +356,27 @@ def finish(results, groups, protect=True):
             assert (cue["i"], cue["j"], cue["p"]) == (i, j, p)
             cue.update(start_ms=a, end_ms=b)
     return results
+
+
+def recalculate(signal, form, models):
+    """Run F4 on exactly the spans retained by the layout editor."""
+    if len(signal["text"]) == 1:
+        tokens = signal["acoustic"]["tokens"]
+        a, b = round(tokens[0][2] * 1000), round(tokens[-1][3] * 1000)
+        return dict(draft=[[0, 1, 0, a, b]], mix=[[(b - a) / 1000, a / 1000, b / 1000, 0, 0]])
+    features_in = features(signal)
+    y = signal["p"].astype("f")
+    mask = vad_mask(signal["speech"], len(y))
+    au = audio(features_in, y, mask, signal["wave"])
+    j, d, sx = span_input(features_in, signal, mask)
+    lookup = {(int(v - w), int(v)): i for i, (v, w) in enumerate(zip(j, d, strict=True))}
+    selected = [lookup[i, end] for i, end, *_ in form]
+    draft, mix = clock(
+        features_in,
+        [row[1] for row in form[:-1]],
+        [row[2] for row in form if row[2]],
+        sx[selected],
+        au,
+        models,
+    )
+    return dict(draft=draft, mix=mix.tolist())
