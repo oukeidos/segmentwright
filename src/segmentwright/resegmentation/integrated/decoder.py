@@ -2,6 +2,8 @@
 
 import io
 import json
+import math
+from dataclasses import dataclass
 from itertools import pairwise
 
 import joblib
@@ -29,6 +31,30 @@ from .features import (
 )
 from .fusion import ClipBank, Softline
 from .layout import FULL, cost_matrix, span_rows, values, wrap_cost
+
+
+@dataclass(frozen=True)
+class DecoderSettings:
+    screen_log_odds: float
+    span_cost_scale: float
+    time_weight: float
+    time_credit: float
+
+    @classmethod
+    def load(cls, model_dir):
+        from segmentwright.models import verified_bytes
+
+        data = json.loads(verified_bytes(model_dir, "decoder-settings.json"))
+        if (
+            not isinstance(data, dict)
+            or data.keys() != cls.__annotations__.keys()
+            or not all(type(v) is float and math.isfinite(v) for v in data.values())
+            or data["span_cost_scale"] <= 0
+            or data["time_weight"] <= 0
+            or data["time_credit"] < 0
+        ):
+            raise ValueError("Invalid decoder settings")
+        return cls(**data)
 
 
 def features(source):
@@ -142,7 +168,7 @@ def span_input(r, s, mask):
 
 
 @njit
-def path(z, base, width):
+def path(z, base, width, screen_log_odds):
     # Break ties by ascending screen length and wrap offset.
     n = len(z) - 1
     best = np.full(n + 1, -np.inf)
@@ -164,7 +190,7 @@ def path(z, base, width):
                 back[j, 0] = i
                 back[j, 1] = split
         if j < n:
-            best[j] += z[j, 2] - np.log(0.55 / 0.45)
+            best[j] += z[j, 2] - screen_log_odds
     cuts = []
     lines = []
     j = n
@@ -179,20 +205,20 @@ def path(z, base, width):
 
 
 @njit
-def costs(base, layout, span):
+def costs(base, layout, span, span_cost_scale):
     for j in range(1, len(layout)):
         for d in range(21, min(j, 64) + 1):
             old = 1.0
             for p in range(max(j - d + 1, j - 20), min(j, j - d + 21)):
                 old = min(old, layout[p] + 0.02 * abs(2 * p - 2 * j + d))
             base[j, d] -= old
-    return 0.5 * (span - base)
+    return span_cost_scale * (span - base)
 
 
-def wrap16(cuts, z, base, hard):
+def wrap16(cuts, z, base, hard, screen_log_odds):
     axis = [0, *cuts, len(z) - 1]
     if max(np.diff(axis)) > 32:
-        return (*path(z, base, hard), True)
+        return (*path(z, base, hard, screen_log_odds), True)
     lines = []
     for i, j in pairwise(axis):
         d = j - i
@@ -204,7 +230,7 @@ def wrap16(cuts, z, base, hard):
     return cuts, lines, False
 
 
-def clock(r, cuts, lines, span_rows_selected, au, models):
+def clock(r, cuts, lines, span_rows_selected, au, models, settings):
     # Use only the first 91 span columns for clock estimation.
     a, b = np.array(r["start"]), np.array(r["end"])
     n, limit = len(a), r["limit"]
@@ -235,7 +261,16 @@ def clock(r, cuts, lines, span_rows_selected, au, models):
     line[j, d] = [next((p for p in lines if u < p < v), 0) for u, v in zip(i, j, strict=False)]
     only = timing.restrictions(n, cuts)
     cost, end = timing.options(g, a, b, mix, 0, only)
-    rows, _ = timing.decode(np.zeros_like(line, dtype="f"), line, g, cost, end, 0.65, 0.325, only)
+    rows, _ = timing.decode(
+        np.zeros_like(line, dtype="f"),
+        line,
+        g,
+        cost,
+        end,
+        settings.time_weight,
+        settings.time_credit,
+        only,
+    )
     timing.check(rows, n, limit)
     assert timing.offsets(rows) == (cuts, lines)
     return rows.tolist(), mix[j, d]
@@ -304,6 +339,7 @@ class Decoder:
             return joblib.load(io.BytesIO(verified_bytes(model_dir, filename)))
 
         self.device = device
+        self.settings = DecoderSettings.load(model_dir)
         self.vec = point_vectorizer(model_dir)
         self.lock = json.loads((model_dir / "compact-lock.json").read_text())
         self.width = np.load(model_dir / "widths.npy", allow_pickle=False)
@@ -339,13 +375,20 @@ class Decoder:
         j, d, sx = span_input(r, s, mask)
         span = np.zeros((len(x), 65))
         span[j, d] = self.span.decision_function(sx).clip(-4, 4)
-        base = costs(cost_matrix(r, FULL), np.array([wrap_cost(v, FULL) for v in r["x"]]), span)
-        cuts, lines = path(z, base, self.width)
-        cuts, lines, fallback = wrap16(cuts, z, base, self.hard)
+        base = costs(
+            cost_matrix(r, FULL),
+            np.array([wrap_cost(v, FULL) for v in r["x"]]),
+            span,
+            self.settings.span_cost_scale,
+        )
+        cuts, lines = path(z, base, self.width, self.settings.screen_log_odds)
+        cuts, lines, fallback = wrap16(cuts, z, base, self.hard, self.settings.screen_log_odds)
         axis = np.array([0, *cuts, len(x) - 1])
         idx = np.zeros_like(span, dtype=int)
         idx[j, d] = np.arange(len(j))
-        rows, mix = clock(r, cuts, lines, sx[idx[axis[1:], np.diff(axis)]], au, self.clock)
+        rows, mix = clock(
+            r, cuts, lines, sx[idx[axis[1:], np.diff(axis)]], au, self.clock, self.settings
+        )
         if capture is not None:
             # Only the initial layout can reuse these F4 predictions.
             capture(dict(s, initial_mix=mix))
@@ -378,7 +421,7 @@ def finish(results, groups, protect=True):
     return results
 
 
-def recalculate(signal, form, models):
+def recalculate(signal, form, models, settings):
     """Run F4 on exactly the spans retained by the layout editor."""
     if len(signal["text"]) == 1:
         tokens = signal["acoustic"]["tokens"]
@@ -398,5 +441,6 @@ def recalculate(signal, form, models):
         sx[selected],
         au,
         models,
+        settings,
     )
     return dict(draft=draft, mix=mix.tolist())

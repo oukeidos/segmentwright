@@ -7,8 +7,15 @@ import numpy as np
 import pytest
 
 from segmentwright import models
-from segmentwright.resegmentation.integrated import IntegratedEngine, finish
-from segmentwright.resegmentation.integrated.decoder import point_vectorizer, post, wrap16
+from segmentwright.resegmentation.integrated import IntegratedEngine, decoder, finish
+from segmentwright.resegmentation.integrated.decoder import (
+    DecoderSettings,
+    costs,
+    path,
+    point_vectorizer,
+    post,
+    wrap16,
+)
 from segmentwright.resegmentation.integrated.fusion import slots_order
 from segmentwright.resegmentation.integrated.timing import connect, protect
 from segmentwright.resegmentation.ja_runtime import display_rows
@@ -39,6 +46,57 @@ def test_point_vectorizer_uses_verified_bundle_order(tmp_path, monkeypatch):
             point_vectorizer(tmp_path)
 
 
+def test_verified_decoder_settings(tmp_path, monkeypatch):
+    data = dict(screen_log_odds=-1.25, span_cost_scale=3.0, time_weight=2.0, time_credit=0.1)
+
+    def read(directory, name):
+        assert directory == tmp_path
+        assert name == "decoder-settings.json"
+        assert name in models.FILES[models.MODEL]
+        return json.dumps(payload).encode()
+
+    monkeypatch.setattr(models, "verified_bytes", read)
+    payload = data
+    assert DecoderSettings.load(tmp_path) == DecoderSettings(**data)
+    for bad in (
+        [],
+        {},
+        dict(data, extra=1.0),
+        dict(data, screen_log_odds=float("nan")),
+        dict(data, span_cost_scale=0.0),
+        dict(data, time_weight=float("inf")),
+        dict(data, time_weight=True),
+        dict(data, time_credit=-1.0),
+    ):
+        payload = bad
+        with pytest.raises(ValueError, match="Invalid decoder settings"):
+            DecoderSettings.load(tmp_path)
+
+
+def test_decoder_penalties_change_path_and_span_scores():
+    scores = np.zeros((3, 3))
+    base = np.zeros((3, 65))
+    widths = np.zeros((65, 65))
+    assert path(scores, base, widths, 1.0)[0] == []
+    assert path(scores, base, widths, -1.0)[0] == [1]
+    span = np.full_like(base, 4.0)
+    assert np.all(costs(base + 1, np.zeros(3), span, 3.0) == 9)
+
+
+def test_clock_forwards_bundle_parameters(monkeypatch):
+    settings = DecoderSettings(-1.25, 3.0, 2.0, 0.1)
+    record = dict(start=[0.0, 0.4], end=[0.4, 0.9], limit=1000, x=[{}, {}, {}])
+    models = [SimpleNamespace(predict=lambda x: np.ones(len(x)))] * 3
+
+    def decode(utility, line, grid, cost, end, weight, credit, only):
+        assert (weight, credit) == (settings.time_weight, settings.time_credit)
+        return np.array([[0, 2, 0, 0, 1000]]), 0
+
+    monkeypatch.setattr(decoder.timing, "decode", decode)
+    monkeypatch.setattr(decoder.timing, "options", lambda *args: (None, None))
+    decoder.clock(record, [], [], np.zeros((1, 91)), [np.zeros((3, 1))] * 3, models, settings)
+
+
 def test_width_constraints() -> None:
     d, q = np.indices((65, 65))
     hard = np.where((q > 16) | (d - q > 16), -np.inf, 0.0)
@@ -46,11 +104,12 @@ def test_width_constraints() -> None:
     base = np.zeros((34, 65))
     # Prefer few screens even though the first unconstrained screen is overwide.
     scores[:, 2] = -5
-    cuts, lines, fallback = wrap16([], scores, base, hard)
+    cuts, lines, fallback = wrap16([], scores, base, hard, 1.0)
     assert fallback
     assert len(cuts) == 1
     assert all(1 <= v <= 16 for v in np.diff(sorted([0, *cuts, *lines, 33])))
-    assert wrap16([], scores[:33], base[:33], hard) == ([], [16], False)
+    assert wrap16([], scores[:33], base[:33], hard, 1.0) == ([], [16], False)
+    assert len(wrap16([], scores, base, hard, -6.0)[0]) == 32
 
 
 def test_projection_respects_duration_floor_after_rounding() -> None:

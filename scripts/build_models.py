@@ -1,8 +1,8 @@
 """Build the Japanese v1 local bundle from an audited, offline inventory.
 
 The input TSV (UTF-8) has a header and columns group, role, filename, size,
-MiB, SHA-256, path. Include the private point-vocabulary.json alongside the
-point classifier. Relative paths are resolved against --root. Nothing is
+MiB, SHA-256, path. Include the private point-vocabulary.json and
+decoder-settings.json. Relative paths are resolved against --root. Nothing is
 uploaded. The exact file bytes must match the versioned product pins.
 """
 
@@ -29,6 +29,7 @@ NAMES = {
     "softline-1216.pt": "softline.safetensors",
     "cap32-work-point-1216.joblib": "point.joblib",
     "point-vocabulary.json": "point-vocabulary.json",
+    "decoder-settings.json": "decoder-settings.json",
     "cap32-work-span-1216.joblib": "span.joblib",
     "fit.joblib": "clock.joblib",
     "config.json": "config.json",

@@ -123,12 +123,13 @@ def prepare(predictions, chunks, read, windows, clock, speaker):
 
 
 def edit(predictions, chunks, read, windows, folder, recognize):
+    settings = decoder.DecoderSettings.load(folder)
     lock = json.loads((folder / "compact-lock.json").read_bytes())
     speaker = evidence.Speaker(folder, lock)
     models = joblib.load(io.BytesIO(verified_bytes(folder, "clock.joblib")))
 
     def clock(k, form):
-        return decoder.recalculate(read(k), form, models)
+        return decoder.recalculate(read(k), form, models, settings)
 
     data = prepare(predictions, chunks, read, windows, clock, speaker)
     result = reassess.process(data, clock, lambda k: windows, recognize)

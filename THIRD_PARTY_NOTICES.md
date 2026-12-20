@@ -328,9 +328,10 @@ the wheel in any package or image.
 `models install --github` uses a separately installed [GitHub CLI](https://github.com/cli/cli)
 to download private release assets. The CLI is not bundled with Segmentwright.
 
-The local `ja-integrated` v1.0.1 bundle is separate from the source and wheel. It
+The local `ja-integrated` v1.0.2 bundle is separate from the source and wheel. It
 contains four fine-tuned Japanese encoders, their shared tokenizer and configuration,
-the boundary feature vocabulary, supporting estimators, weights and inference parameters. No public distribution
+the boundary feature vocabulary, calibrated decoder settings, supporting estimators
+and weights. No public distribution
 of this bundle has been approved. Before any publication, review the rights to
 the subtitle and audio training materials, the derived checkpoints, and the
 applicable upstream attribution, license and notice requirements. The project's

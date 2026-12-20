@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Move the Japanese boundary feature vocabulary into private bundle `ja-integrated` v1.0.1. [Install the new bundle](JAPANESE.md#install-the-private-model-bundle) to keep using the same 647-dimensional classifier.
+- Move the Japanese boundary vocabulary and calibrated decoder settings into private bundle `ja-integrated` v1.0.2. [Install the new bundle](JAPANESE.md#install-the-private-model-bundle) to keep using the same 647-dimensional classifier.
 - Delay early replies in Japanese integrated subtitles by splitting marked exchanges after a long pause when both captions remain readable and nearby speech stays covered.
 - Reuse the Japanese audio runtime's UniDic dictionary for speaker edits. The MOSS overlay no longer needs a separate reading converter.
 - Updated Japanese integrated segmentation to K+3H+J2 with full-source MOSS analysis, local Kanaria checks and joint timing. Existing installations need the [additional runtimes](JAPANESE.md#install-on-linux) and `models install --external`.

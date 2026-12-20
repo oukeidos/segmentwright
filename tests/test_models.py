@@ -50,9 +50,9 @@ def test_install_verify_and_rediscover(bundle, capsys):
     assert (target / "clock.joblib").read_bytes() == b"no"
 
 
-def test_private_vocabulary_required_and_checked_at_load(bundle, monkeypatch):
+@pytest.mark.parametrize("name", ["point-vocabulary.json", "decoder-settings.json"])
+def test_private_metadata_required_and_checked_at_load(bundle, monkeypatch, name):
     source, target = bundle
-    name = "point-vocabulary.json"
     monkeypatch.setitem(models.FILES[models.MODEL], name, pin(b'["a"]'))
     args = ["install", "--source", str(source)]
     assert models.cli(args) == 1

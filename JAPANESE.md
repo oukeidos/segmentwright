@@ -2,9 +2,10 @@
 
 Use this engine for Japanese speech with a Japanese transcript. This engine needs
 a CUDA GPU with bfloat16 support, the pinned Japanese bundle and the local runtimes below.
-This checkout requires `ja-integrated` v1.0.1. Its 14 files include the boundary
-classifier's feature vocabulary. The trained weights and 647 input dimensions
-are unchanged. Keep v1.0.0 for older checkouts. If you set a model directory
+This checkout requires `ja-integrated` v1.0.2. Its 15 files include the boundary
+classifier's vocabulary and the settings used for initial decoding and editor
+recalculation. The trained weights and 647 input dimensions are unchanged.
+Keep earlier bundles for older checkouts. If you set a model directory
 override, point it at the new bundle.
 
 Only accounts with [private repository access](https://github.com/oukeidos/segmentwright-models)
@@ -170,12 +171,12 @@ gh auth status
 
 If GitHub returns 404, check which account is active and whether it can read the private
 repository. A source archive contains no weights. For a manual or offline installation,
-copy all 14 files, including `point-vocabulary.json`, to one directory and point
-`--source` at it. If the external
-files are already installed, the following commands require no network access.
+copy all 15 files, including `point-vocabulary.json` and `decoder-settings.json`,
+to one directory and point `--source` at it. If the external files are already
+installed, the following commands require no network access.
 
 ```bash
-.venv/bin/segmentwright models install ja-integrated --source /path/to/ja-integrated-1.0.1
+.venv/bin/segmentwright models install ja-integrated --source /path/to/ja-integrated-1.0.2
 .venv/bin/segmentwright models verify ja-integrated --external
 ```
 
@@ -202,7 +203,7 @@ The private Japanese bundle, inference runtimes and Nemotron forced aligner stay
 
 | Location | Override |
 | --- | --- |
-| `~/.cache/segmentwright/models/ja-integrated/1.0.1` | `--integrated-model-dir` or `SEGMENTWRIGHT_JA_MODEL_DIR` |
+| `~/.cache/segmentwright/models/ja-integrated/1.0.2` | `--integrated-model-dir` or `SEGMENTWRIGHT_JA_MODEL_DIR` |
 | Audio overlay | `SEGMENTWRIGHT_JA_COHERE_LIB` |
 | GiNZA interpreter | `SEGMENTWRIGHT_GINZA_PYTHON` |
 | Cohere checkpoint | `SEGMENTWRIGHT_COHERE_MODEL` |
@@ -270,4 +271,4 @@ Keep the previous installation, runtime paths and original transcript until
 you have reviewed a representative job. To reproduce the previous engine,
 run the prior checkout and its matching environment on that input with a
 different output path. Use the private bundle pinned by that checkout.
-The versioned cache keeps v1.0.0 and v1.0.1 separate.
+The versioned cache keeps each bundle in a separate directory.
