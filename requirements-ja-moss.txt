@@ -1,0 +1,13 @@
+# Install with --no-deps --target into the dedicated MOSS overlay on the JA runtime.
+transformers==5.6.0
+huggingface-hub==1.10.2
+typer==0.24.1
+shellingham==1.5.4
+rich==14.3.3
+markdown-it-py==4.0.0
+mdurl==0.1.2
+annotated-doc==0.0.4
+pykakasi==2.3.0
+jaconv==0.4.0
+deprecated==1.2.18
+wrapt==1.17.3

@@ -245,7 +245,7 @@ def cue(text, i, j, w, start, end):
     )
 
 
-def post(r, rows, p, modern, lock):
+def post(r, rows, p, modern, lock, *, subset=False):
     out = []
     q = iter(modern)
     key = lock["chosen"]
@@ -271,7 +271,9 @@ def post(r, rows, p, modern, lock):
                 modern_plain=lang,
             )
         out.append(row)
-    assert next(q, None) is None and "".join("".join(x["lines"]) for x in out) == text
+    assert next(q, None) is None
+    if not subset:
+        assert "".join("".join(x["lines"]) for x in out) == text
     return out
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Callable
@@ -34,7 +35,8 @@ def engine_info() -> dict:
         "model": "ja-integrated",
         "version": VERSION,
         "layout": "wrap16-ctc",
-        "timing": "F4+connect",
+        "timing": "F4+connect+joint",
+        "editor": "K+3H",
         "diarization": "nvidia/Nemotron-3-Diarization",
         "speaker": "nemo+modern-plain",
     }
@@ -53,9 +55,16 @@ def runtime_paths(config: AppConfig) -> dict[str, str]:
         raise ValueError(
             f"Missing integrated audio libraries at {cohere}. See requirements-ja-audio.txt."
         )
+    from ..scribe.kanaria.runtime import load_installation
+
+    moss = base / "moss/lib"
+    if not (moss / "transformers").is_dir() or not (moss / "pykakasi").is_dir():
+        raise ValueError("Missing Japanese audio review runtime. See requirements-ja-moss.txt.")
     paths = verify_external(config.firered_vad_model_dir)
     return {
         "model_dir": str(model),
+        "kanaria": str(load_installation()),
+        "moss_lib": str(moss),
         "cohere_lib": str(cohere.absolute()),
         "ginza_python": str(ginza.absolute()),
         **{f"{k}_dir": str(v) for k, v in paths.items()},
@@ -83,40 +92,60 @@ def run_worker(
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="ja-", dir=log_path.parent) as folder:
         request, result = Path(folder) / "input.json", Path(folder) / "output.json"
-        request.write_text(json.dumps({"paths": paths, "chunks": chunks}), encoding="utf-8")
-        cmd = [
-            sys.executable,
-            "-B",
-            "-m",
-            "segmentwright.resegmentation.ja_worker",
-            request,
-            result,
+        paths = paths.copy()
+        audio = paths.pop("audio")
+        if len({c["source"] for c in chunks}) != 1:
+            raise ValueError("A Japanese generation must have one continuous source")
+        if len({c["id"] for c in chunks}) != len(chunks):
+            raise ValueError("Duplicate Japanese chunk identifier")
+        request.write_text(
+            json.dumps(dict(paths=paths, chunks=chunks, audio=audio)), encoding="utf-8"
+        )
+        root = Path(folder)
+        package = "segmentwright.resegmentation."
+        windows = root / "windows.jsonl"
+        base = root / "base.json"
+        stages = [
+            ("alignment", ["-m", package + "ja_worker", request, base], env),
+            (
+                "moss",
+                [Path(__file__).with_name("moss_worker.py"), audio, paths["moss_dir"], windows],
+                dict(env, PYTHONPATH=paths["moss_lib"], HF_MODULES_CACHE=str(root / "modules")),
+            ),
+            ("editing", ["-m", package + "editor_worker", request, result], env),
         ]
-        with (
-            log_path.open("w", encoding="utf-8") as log,
-            subprocess.Popen(
-                cmd,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=log,
-                text=True,
-                encoding="utf-8",
-            ) as proc,
-        ):
-            assert proc.stdout is not None
-            try:
-                for line in proc.stdout:
-                    if line.strip().isdecimal():
-                        progress(int(line))
-            except BaseException:
-                proc.terminate()
-                raise
-        if proc.returncode:
-            tail = log_path.read_text(encoding="utf-8", errors="replace").strip()[-600:]
-            raise RuntimeError(
-                f"Japanese worker exited with {proc.returncode}. {tail} ({log_path})"
-            )
+        with log_path.open("w", encoding="utf-8") as log:
+            for label, args, child_env in stages:
+                print(label, file=log, flush=True)
+                with subprocess.Popen(
+                    [sys.executable, "-B", *args],
+                    env=child_env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=log,
+                    start_new_session=os.name == "posix",
+                    text=True,
+                    encoding="utf-8",
+                ) as proc:
+                    try:
+                        for line in proc.stdout:
+                            if label == "alignment" and line.strip().isdecimal():
+                                progress(int(line))
+                        proc.wait()
+                    except BaseException:
+                        if os.name == "posix":
+                            try:
+                                os.killpg(proc.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                        else:
+                            proc.kill()
+                        raise
+                if proc.returncode:
+                    tail = log_path.read_text(encoding="utf-8", errors="replace").strip()[-600:]
+                    raise RuntimeError(
+                        f"Japanese {label} worker exited {proc.returncode}. {tail} ({log_path})"
+                    )
         predictions = json.loads(result.read_text(encoding="utf-8"))
         if set(predictions) != {c["id"] for c in chunks}:
             raise ValueError("Japanese worker returned different chunk identifiers")

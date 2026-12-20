@@ -113,3 +113,78 @@ FILES = {
         ),
     },
 }
+
+SOURCES["moss"] = (
+    "OpenMOSS-Team/MOSS-Transcribe-Diarize",
+    "10304d926740cf5a5cee05a268086e3265197910",
+)
+FILES["moss"] = {
+    "README.md": (
+        14124,
+        "aadaeb9d2d8dc22b21a265b4cc7d57898ea065f0e1e098eb101c2fb0f5014067",
+    ),
+    "added_tokens.json": (
+        707,
+        "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680",
+    ),
+    "chat_template.jinja": (
+        4762,
+        "8641466a16b184ebaf7c4903391e607cfd532ab937e81a64120628ab79d827f4",
+    ),
+    "config.json": (
+        2335,
+        "2b2b7a6e61334152bdd7ecf8a4da3073b4940a097e193d1d2b22093e77535234",
+    ),
+    "configuration_moss_transcribe_diarize.py": (
+        2663,
+        "b4d12b0f4609af69b61c2fe3aa5fbaf476af22278369e4540745bc47d1d37892",
+    ),
+    "generation_config.json": (
+        107,
+        "e53a4b3ce4f944230cf1ca8fed0c42f4ff0d8c1443eaf98b5315d987334dd9e4",
+    ),
+    "merges.txt": (
+        1671853,
+        "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+    ),
+    "model-00000-of-00001.safetensors": (
+        1817113576,
+        "9a0ceb4ab7330357db3ff583dba8d83625d5b733b00e1d55d6970e11b07026c4",
+    ),
+    "model.safetensors.index.json": (
+        65401,
+        "0345ac5d8f360abe4e9adadb5fecd38e7730052b75f64bb58182818b1544cc36",
+    ),
+    "modeling_moss_transcribe_diarize.py": (
+        15101,
+        "a01da90fe1f7cb88942b8c56f443e7b4ecd307ed4b4c356ac08d7503dd7422c1",
+    ),
+    "preprocessor_config.json": (
+        315,
+        "ba2e601484abc80f4cded977f9a4fd4a53175b7d35c2f2511f0cfc3a32ad2499",
+    ),
+    "processing_moss_transcribe_diarize.py": (
+        10975,
+        "6f228d22d9379e2f6a6830b18ce7336b22da8267547e96e65545d871d7f48766",
+    ),
+    "processor_config.json": (
+        292,
+        "a978c2dd54a65b576c3dae4b654fe9bcbac1184c6db2df0afb2c90fcdc872ae7",
+    ),
+    "special_tokens_map.json": (
+        613,
+        "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd",
+    ),
+    "tokenizer.json": (
+        11423222,
+        "bcf03774334462d6e34b5005cb11120a62275f146ee2953e68731ecdbce84fbb",
+    ),
+    "tokenizer_config.json": (
+        503,
+        "61d04c96104177240688396655ae3f7cf38ce2ea036db867a1d2b6883e27c3d5",
+    ),
+    "vocab.json": (
+        2776833,
+        "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+    ),
+}

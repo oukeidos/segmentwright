@@ -55,6 +55,7 @@ def external_paths(vad_dir: Path | None = None) -> dict[str, Path]:
     for name, variable in (
         ("cohere", "SEGMENTWRIGHT_COHERE_MODEL"),
         ("nemotron", "SEGMENTWRIGHT_DIARIZATION_MODEL"),
+        ("moss", "SEGMENTWRIGHT_MOSS_MODEL"),
     ):
         shared = cache_path(name, _hashes(name))
         legacy = Path(sys.prefix) / "alignment-runtimes/cohere/model"
@@ -261,7 +262,12 @@ def cli(argv: list[str]) -> int:
                 _install_external(vad)
             else:
                 verify_external(vad)
-            print("Verified Cohere, Nemotron diarization and FireRedVAD SHA-256.")
+            from ..scribe.kanaria import runtime as kanaria
+
+            if args.action == "install" and not (kanaria.root() / "active.json").exists():
+                kanaria.install()
+            kanaria.load_installation()
+            print("Verified Cohere, Nemotron diarization, MOSS, Kanaria and FireRedVAD SHA-256.")
     except (OSError, ValueError, RuntimeError, ImportError) as e:
         print(f"Model error: {e}", file=sys.stderr)
         return 1

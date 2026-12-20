@@ -45,7 +45,7 @@ def read_chunks(path, bounds):
 
 
 class Recognizer:
-    def __init__(self, directory):
+    def __init__(self, directory, *, encoder_threads=4):
         import onnxruntime as ort
 
         def session(name, threads):
@@ -55,7 +55,7 @@ class Recognizer:
                 str(directory / name), sess_options=opts, providers=["CPUExecutionProvider"]
             )
 
-        self.encoder = session("encoder.q8.onnx", 4)
+        self.encoder = session("encoder.q8.onnx", encoder_threads)
         self.decoder = session("decoder.onnx", 1)
         self.joiner = session("joiner.onnx", 1)
         self.tokens = {}

@@ -84,9 +84,11 @@ def assess(left, right, answers, edited):
 def confirm(data, first, plans, recognize):
     edits = defaultdict(list)
     count = 0
-    for k, n, u, edited, left, right, spans in checks(data, first["active"]):
+    jobs = list(checks(data, first["active"]))
+    answers = recognize([job[-1] for job in jobs])
+    for (k, n, u, edited, left, right, _spans), observations in zip(jobs, answers, strict=True):
         count += 1
-        action = assess(left, right, recognize(k, n, u, spans), edited)
+        action = assess(left, right, observations, edited)
         if action == "undo" and not any(u in (r[0], r[2]) for r in first["path"][k]):
             continue
         if action:

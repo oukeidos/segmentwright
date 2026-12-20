@@ -71,12 +71,15 @@ def test_missing_options_are_errors():
 
 
 def test_external_overrides(tmp_path, monkeypatch):
-    cohere, nemotron, vad = [tmp_path / name for name in models.SOURCES]
+    cohere, nemotron, vad, moss = [
+        tmp_path / name for name in ("cohere", "nemotron", "vad", "moss")
+    ]
+    monkeypatch.setenv("SEGMENTWRIGHT_MOSS_MODEL", str(moss))
     monkeypatch.setenv("SEGMENTWRIGHT_COHERE_MODEL", str(cohere))
     monkeypatch.setenv("SEGMENTWRIGHT_DIARIZATION_MODEL", str(nemotron))
     monkeypatch.setenv("SEGMENTWRIGHT_NEMOTRON_MODEL", "/different/aligner")
     dirs = models.external_paths(vad)
-    assert dirs == {"cohere": cohere, "nemotron": nemotron, "vad": vad}
+    assert dirs == {"cohere": cohere, "nemotron": nemotron, "vad": vad, "moss": moss}
     for name, directory in dirs.items():
         monkeypatch.setitem(models.FILES, name, {"weight": pin(b"v1")})
         directory.mkdir()
@@ -90,9 +93,17 @@ def test_external_overrides(tmp_path, monkeypatch):
 def test_external_install_is_explicit_pinned_and_reuses_snapshots(tmp_path, monkeypatch, capsys):
     import huggingface_hub
 
+    from segmentwright.scribe.kanaria import runtime as kanaria
+
+    state = tmp_path / "active.json"
+    monkeypatch.setattr(kanaria, "root", lambda: tmp_path)
+    monkeypatch.setattr(kanaria, "install", lambda: state.touch(exist_ok=False))
+    monkeypatch.setattr(kanaria, "load_installation", lambda: state.stat())
+
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
     monkeypatch.setattr(models.sys, "prefix", str(tmp_path / "venv"))
     monkeypatch.delenv("SEGMENTWRIGHT_COHERE_MODEL", raising=False)
+    monkeypatch.delenv("SEGMENTWRIGHT_MOSS_MODEL", raising=False)
     monkeypatch.delenv("SEGMENTWRIGHT_DIARIZATION_MODEL", raising=False)
     for name in models.SOURCES:
         monkeypatch.setitem(models.FILES, name, {"weight": pin(b"v1")})
@@ -120,7 +131,7 @@ def test_external_install_is_explicit_pinned_and_reuses_snapshots(tmp_path, monk
     args = ["install", "--external", "--firered-vad-model-dir", str(vad)]
     assert models.cli(args) == 0
     assert models.cli(args) == 0
-    assert calls == list(models.SOURCES.values())
+    assert sorted(calls) == sorted(models.SOURCES.values())
     assert (vad / "weight").read_bytes() == b"v1"
     assert models.verify_external(vad) == models.external_paths(vad)
 

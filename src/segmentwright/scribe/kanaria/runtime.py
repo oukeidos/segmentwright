@@ -25,8 +25,11 @@ def root():
     return home() / "kanaria"
 
 
-def profile():
+def profile(*, previous=False):
     pins = [digest(PACKAGE / name) for name in ("model.json", "worker.py", "kanaria.lock")]
+    if previous:
+        # Compatible installations before the optional CPU thread argument.
+        pins[1] = "285931207897ae9792cb37c319dedb099ac83a1947db67e83296fedc72a902eb"
     return hashlib.sha256(
         json.dumps([pins, MODELS["vad"], FIRERED_VAD_HASHES]).encode()
     ).hexdigest()
@@ -47,7 +50,10 @@ def load_installation():
     data = json.loads(active.read_text())
     installs = root() / "installs"
     directory = (installs / data["id"]).resolve()
-    if directory.parent != installs.resolve() or data["profile"] != profile():
+    if directory.parent != installs.resolve() or data["profile"] not in (
+        profile(),
+        profile(previous=True),
+    ):
         raise RuntimeError(f"Invalid or outdated Kanaria installation. Run: {INSTALL}")
     if not (directory / "env/bin/python").is_file():
         raise RuntimeError(f"Missing Kanaria worker. Run: {INSTALL}")

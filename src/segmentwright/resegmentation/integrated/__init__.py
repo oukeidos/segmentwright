@@ -47,7 +47,7 @@ class IntegratedEngine:
         self.stack.close()
         self.decoder = self.front = None
 
-    def predict(self, pcm, text):
+    def predict(self, pcm, text, *, capture=None):
         """Return PCM-relative draft cues. Call finish on the ordered media before export."""
         if pcm.ndim != 1 or pcm.dtype != np.int16 or len(pcm) < 8000:
             raise ValueError("Expected at least 500 ms of 16 kHz mono int16 PCM")
@@ -60,6 +60,8 @@ class IntegratedEngine:
             return punctuation_only(text, limit)
 
         data = self.front.encode(pcm, text)
+        if capture is not None:
+            capture(data)
         if len(text) == 1:
             # No internal character boundary. Use all timed pieces of this
             # character in case the tokenizer expanded a compatibility form.

@@ -620,6 +620,7 @@ def run_pipeline_from_transcript(
             chunks=chunks,
         )
         processed_chunks, ollama_status = segment_and_align(
+            normalized_wav=normalized_wav,
             config=config,
             generation=0,
             transcribed=transcribed,
@@ -1001,6 +1002,10 @@ def write_alignment_and_srt_artifacts(
                         "start_ms": offset + cue["start_ms"],
                         "end_ms": offset + cue["end_ms"],
                         "lines": cue["lines"],
+                        "display_marker": cue.get(
+                            "display_marker",
+                            cue["speaker_count"] == 2 and cue["needs_review"] is False,
+                        ),
                         "speaker_count": cue["speaker_count"],
                         "needs_review": cue["needs_review"] if cue["p"] else None,
                         "best_guess": cue["best_guess"],
@@ -1018,7 +1023,7 @@ def write_alignment_and_srt_artifacts(
         info = ja_runtime.engine_info()
         if config.speaker_markers:
             stable_cues = [
-                cue.with_speaker_markers(row["speaker_count"], row["needs_review"])
+                cue.with_speaker_markers(2, False) if row["display_marker"] else cue
                 for cue, row in zip(stable_cues, speakers, strict=True)
             ]
         write_json(
@@ -1152,6 +1157,7 @@ def process_chunk_generations(
             reporter=reporter,
         )
         aligned, generation_ollama_status = segment_and_align(
+            normalized_wav=normalized_wav,
             config=config,
             generation=generation,
             transcribed=transcribed,
@@ -1302,6 +1308,7 @@ def run_transcription_stage(
 
 def segment_and_align(
     *,
+    normalized_wav: Path,
     config: AppConfig,
     generation: int,
     transcribed: list[TranscribedChunk],
@@ -1359,7 +1366,9 @@ def segment_and_align(
     lifecycle.record(**event, event="start")
     try:
         predictions = ja_runtime.run_worker(
-            ja_paths or ja_runtime.runtime_paths(config),
+            dict(
+                ja_paths or ja_runtime.runtime_paths(config), audio=str(normalized_wav.absolute())
+            ),
             requests,
             config.artifacts_dir / "external_logs" / f"integrated-{generation}.log",
             lambda count: reporter.stage_progress(name, count, len(requests)),
