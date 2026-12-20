@@ -79,7 +79,10 @@ include:
 - Google Gemini API or OpenRouter and the selected transcription provider
 - Ollama for local LLM resegmentation
 - Gemma-family local models selected through Ollama
-- NVIDIA NeMo / Parakeet models for forced alignment
+- Cohere, NVIDIA NeMo / Parakeet and optional Nemotron alignment components
+- Local Granite, Haas, Cohere and Kanaria transcription workers
+- The private Japanese bundle, GiNZA, Nemotron diarization, MOSS and Kanaria
+  for Japanese integrated generation
 - FireRedVAD for local speech-region detection
 - FFmpeg / ffprobe host binaries for media handling
 - PyTorch, torchaudio, NeMo, Hugging Face Hub, and related Python packages
@@ -90,8 +93,8 @@ replace them.
 
 See:
 
-- `LICENSE`
-- `THIRD_PARTY_NOTICES.md`
+- [Segmentwright license](LICENSE)
+- [Third-party notices and upstream license copies](THIRD_PARTY_NOTICES.md)
 - upstream package, model, runtime, and service terms
 
 ## 6) API Use, Billing, and Availability
@@ -122,6 +125,8 @@ Network access may occur for:
 - Gemini or OpenRouter transcription API calls
 - first-time model downloads through Hugging Face / NeMo stacks
 - private Japanese model downloads via GitHub CLI when you request `models install --github`
+- downloads of model code, weights and isolated worker dependencies during
+  `models install --external` or local ASR installation
 - optional Ollama model pulling when explicitly enabled
 - package installation or dependency resolution outside normal runtime
 
@@ -136,6 +141,8 @@ Local execution may create or use:
 - run summaries and diagnostic metadata
 - forced-alignment intermediate files
 - local model caches
+- temporary MOSS transcriptions and Kanaria checks for Japanese integrated
+  generation, including jobs with supplied transcripts
 - Ollama model files and server state
 
 By default, `segmentwright` uses a temporary work directory for diagnostic

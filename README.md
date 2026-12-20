@@ -4,6 +4,18 @@ Segmentwright creates Japanese and English SRT subtitles from audio or video. Ch
 one of nine Scribe presets, any supported OpenRouter audio model, or a saved v1 transcript.
 Segmentation and forced alignment run locally with the default settings.
 
+## License and third-party components
+
+Segmentwright and the integrated Scribe code use the [MIT License](LICENSE).
+The bundled [Haas-ASR source](src/segmentwright/scribe/haas/vendor/ORIGIN.json)
+retains its [Apache-2.0 license](src/segmentwright/scribe/haas/vendor/LICENSE).
+Model weights are installed separately. Public access to this repository does
+not grant access to the private Japanese bundle or permission to redistribute it.
+
+See [third-party notices](THIRD_PARTY_NOTICES.md) for component licenses,
+attribution and distribution guidance. See [usage notes](DISCLAIMER.md) for
+media rights, local processing and remote service considerations.
+
 ## Choose a transcript source
 
 After [installation](#installation), use one command per job. The original Gemini and

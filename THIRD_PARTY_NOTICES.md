@@ -1,24 +1,34 @@
 # Third-Party Notices
 
-This notice accompanies the public `segmentwright` source release. It identifies the
-third-party software, build-time tools, downloaded model artifacts, host runtimes, and
-remote services that may be used with the current `segmentwright` product surface.
+## What the public package contains
 
-The exact third-party set varies by operating system, Python version, architecture, CUDA
-availability, selected segmentation engine, selected language, and whether local resegmentation is used.
+| Component | Included in source and wheel | Where to find its terms |
+| --- | --- | --- |
+| Segmentwright and integrated Segmentwright Scribe 0.7.1 | Project code, CLI, manifests and worker setup files | [MIT](LICENSE), copyright 2026 oukeidos |
+| Third Intelligence Haas-ASR | Pinned inference source and supporting files, even when the worker is unused | [Apache-2.0](src/segmentwright/scribe/haas/vendor/LICENSE) and [source inventory](src/segmentwright/scribe/haas/vendor/ORIGIN.json) |
+| Kanaria and MOSS | Worker integrations, manifests and notices | [Apache-2.0](licenses/Apache-2.0.txt), [Kanaria NOTICE](licenses/kanaria/NOTICE), [SB Intuitions MIT notice](licenses/kanaria/LICENSE-MIT-ModernBERT-Ja-70M.txt) |
 
-## Notice Basis
+The wheel stores this document, the project license and the `licenses/` tree
+under `segmentwright-*.dist-info/licenses/`. The Haas copy also stays beside
+the source at `segmentwright/scribe/haas/vendor/LICENSE`. Relative source
+links in this document refer to the root of the source checkout.
 
-This notice reflects the current repository state based on:
+Model weights, the private Japanese inference bundle, external model code
+downloaded at setup, dependency wheels and host binaries are installed
+separately. Each retains its own terms. A container or offline installer
+that includes those files needs its own review of the actual contents.
 
-- `pyproject.toml`
-- `uv.lock`
-- the `segmentwright` source tree, including the optional Japanese engine
-- `requirements-ja-audio.txt`, `requirements-ja-ginza.txt`, and the versioned model pins
+## Notice basis
 
-## First-Party Software
+- [Project metadata](pyproject.toml) and [main lockfile](uv.lock)
+- [Cohere alignment](requirements-cohere.txt), [Japanese audio](requirements-ja-audio.txt),
+  [GiNZA](requirements-ja-ginza.txt) and [MOSS](requirements-ja-moss.txt) environments
+- [Japanese model pins](src/segmentwright/models/pins.py) and the worker
+  manifests and locks listed below
 
-- `segmentwright` is licensed under the MIT License. See `LICENSE`.
+Versions and applicable terms can vary with the platform, CUDA runtime,
+language and model selection. The inventory identifies upstream projects.
+Use the license files shipped with the exact artifacts for redistribution.
 
 ## Direct Python Dependencies Declared By This Project
 
@@ -27,14 +37,32 @@ This notice reflects the current repository state based on:
 | Package | Locked Version | License | Purpose |
 | --- | --- | --- | --- |
 | `fireredvad` | `0.0.2` | Apache-2.0 | Provides local VAD and audio-event detection used for speech-region discovery. |
-| `google-genai` | `2.7.0` | Apache-2.0 | Calls Gemini for built-in ASR transcription when `--transcript` is not used. |
-| `huggingface-hub` | `0.36.2` | Apache | Downloads FireRedVAD and NeMo/Hugging Face model artifacts. |
+| `google-genai` | `2.7.0` | Apache-2.0 | Calls Gemini when selected for transcription. |
+| `httpx` | `0.28.1` | BSD-3-Clause | Sends OpenRouter requests. |
+| `huggingface-hub` | `0.36.2` | Apache-2.0 | Downloads FireRedVAD and NeMo/Hugging Face model artifacts. |
 | `nemo-toolkit[asr]` | `2.7.3` | Apache-2.0 | Loads NVIDIA NeMo ASR/CTC models for forced alignment. |
 | `pydantic` | `2.13.4` | MIT | Validates external transcript JSON and structured data. |
 | `python-dotenv` | `1.2.2` | BSD-3-Clause | Loads local Gemini API key configuration from env files. |
 | `torch` | `2.12.0` | BSD-3-Clause | Provides the tensor runtime used by VAD and forced alignment stacks. |
-| `torchaudio` | `2.11.0` | BSD-style / PyTorch project terms | Loads and resamples audio for local alignment. |
-| `torchcodec` | `0.14.0` | BSD-style / PyTorch project terms | Provides media decoding support in the PyTorch ecosystem. |
+| `torchaudio` | `2.11.0` | BSD-2-Clause | Loads and resamples audio for local alignment. |
+| `torchcodec` | `0.14.0` | BSD-3-Clause | Provides media decoding support in the PyTorch ecosystem. |
+
+### Japanese engine extra (`ja`)
+
+| Package | Locked version | Project license |
+| --- | --- | --- |
+| `joblib` | `1.5.3` | BSD-3-Clause |
+| `numba` | `0.65.1` | BSD-2-Clause |
+| `numpy` | `2.4.6` | BSD-3-Clause |
+| `safetensors` | `0.7.0` | Apache-2.0 |
+| `scikit-learn` | `1.9.0` | BSD-3-Clause |
+| `scipy` | `1.17.1` | BSD-3-Clause |
+| `tokenizers` | `0.22.2` | Apache-2.0 |
+| `transformers` | `4.57.6` | Apache-2.0 |
+
+Binary packages such as NumPy and SciPy can include additional libraries
+and notices. The versions here describe the main environment. The audio
+and MOSS workers load different Transformers versions.
 
 ### Development Tools
 
@@ -69,7 +97,6 @@ CUDA resolution may vary.
 - `h11 0.16.0`
 - `hf-xet 1.5.0`
 - `httpcore 1.0.9`
-- `httpx 0.28.1`
 - `idna 3.18`
 - `multidict 6.7.1`
 - `packaging 24.2`
@@ -107,7 +134,6 @@ CUDA resolution may vary.
 - `hydra-core 1.3.2`
 - `inflect 7.5.0`
 - `jiwer 3.1.0`
-- `joblib 1.5.3`
 - `kaldi-native-fbank 1.22.3`
 - `kaldi-python-io 1.2.2`
 - `kaldialign 0.9.1`
@@ -127,9 +153,7 @@ CUDA resolution may vary.
 - `multiprocess 0.70.19`
 - `narwhals 2.22.0`
 - `networkx 3.6.1`
-- `numba 0.65.1`
 - `numexpr 2.13.1`
-- `numpy 2.4.6`
 - `omegaconf 2.3.0`
 - `onnx 1.21.0`
 - `optuna 4.9.0`
@@ -153,9 +177,6 @@ CUDA resolution may vary.
 - `ruamel-yaml 0.19.1`
 - `sacrebleu 2.6.0`
 - `sacremoses 0.1.1`
-- `safetensors 0.7.0`
-- `scikit-learn 1.9.0`
-- `scipy 1.17.1`
 - `sentencepiece 0.2.1`
 - `soundfile 0.13.1`
 - `sox 1.5.0`
@@ -166,15 +187,73 @@ CUDA resolution may vary.
 - `text-unidecode 1.3`
 - `textgrid 1.6.1`
 - `threadpoolctl 3.6.0`
-- `tokenizers 0.22.2`
 - `torchmetrics 1.9.0`
-- `transformers 4.57.6`
 - `triton 3.7.0`
 - `wandb 0.27.0`
 - `webdataset 1.0.2`
 - `whisper-normalizer 0.1.12`
 - `wrapt 2.2.1`
 - `xxhash 3.7.0`
+
+### Additional transitive and platform-specific packages
+
+- `alembic 1.18.4`
+- `asttokens 3.0.1`
+- `click 8.4.1`
+- `colorama 0.4.6`
+- `colorlog 6.10.1`
+- `contourpy 1.3.3`
+- `cycler 0.12.1`
+- `cytoolz 1.1.0`
+- `executing 2.2.1`
+- `fonttools 4.63.0`
+- `gitdb 4.0.12`
+- `gitpython 3.1.50`
+- `greenlet 3.5.1`
+- `grpcio 1.81.0`
+- `indic-numtowords 1.1.0`
+- `intervaltree 3.2.1`
+- `ipython 9.14.0`
+- `ipython-pygments-lexers 1.1.1`
+- `jedi 0.20.0`
+- `jinja2 3.1.6`
+- `kiwisolver 1.5.0`
+- `mako 1.3.12`
+- `markdown 3.10.2`
+- `markupsafe 3.0.3`
+- `matplotlib 3.10.9`
+- `matplotlib-inline 0.2.2`
+- `more-itertools 11.1.0`
+- `mpmath 1.3.0`
+- `nv-one-logger-core 2.3.1`
+- `nv-one-logger-pytorch-lightning-integration 2.3.1`
+- `nv-one-logger-training-telemetry 2.3.1`
+- `overrides 7.7.0`
+- `parso 0.8.7`
+- `pexpect 4.9.0`
+- `portalocker 3.2.0`
+- `prompt-toolkit 3.0.52`
+- `ptyprocess 0.7.0`
+- `pure-eval 0.2.3`
+- `pyparsing 3.3.2`
+- `python-dateutil 2.9.0.post0`
+- `pywin32 311`
+- `sentry-sdk 2.61.1`
+- `six 1.17.0`
+- `smmap 5.0.3`
+- `sortedcontainers 2.4.0`
+- `sqlalchemy 2.0.50`
+- `stack-data 0.6.3`
+- `strenum 0.4.15`
+- `tabulate 0.10.0`
+- `toml 0.10.2`
+- `toolz 1.1.0`
+- `traitlets 5.15.1`
+- `typeguard 4.5.2`
+- `tzdata 2026.2`
+- `wcwidth 0.7.0`
+- `werkzeug 3.1.8`
+- `wget 3.2`
 
 ### Optional CUDA and NVIDIA Runtime Packages
 
@@ -201,8 +280,7 @@ These packages may be present when CUDA-enabled PyTorch, NeMo, or CUDA toolkit w
 
 ### Source Release Build, Test, and Lint Tools
 
-These tools are used for source packaging, verification, and local development. They are not part of
-the normal end-user runtime as standalone application dependencies:
+These packages support source builds and development. Some also occur in runtime dependency trees.
 
 | Package | Locked Version | License |
 | --- | --- | --- |
@@ -217,10 +295,10 @@ the normal end-user runtime as standalone application dependencies:
 
 | Component | Source | License / Terms | Notes |
 | --- | --- | --- | --- |
-| `ffmpeg` / `ffprobe` | User-provided host binaries | The license terms for the exact FFmpeg build installed on the host apply. FFmpeg builds are commonly LGPL-2.1-or-later or GPL, depending on build configuration. | Required for media normalization, probing, and chunk extraction. Segmentwright does not vendor FFmpeg binaries. |
-| Ollama server and CLI | User-installed Ollama runtime | Ollama project license and terms apply to the installed runtime. | Used only by the Gemma resegmentation path. Segmentwright can start a local `ollama serve` process, but it does not install Ollama. |
-| Google Generative Language API (`Gemini`) | Remote Google service | Google API, model, and service terms apply. | Used for built-in Gemini transcription. `--transcript` mode skips this service. No Gemini SDK model weights are redistributed by this repository. |
-| Hugging Face Hub | Remote Hugging Face service | Hugging Face service and repository terms apply. | Used to download FireRedVAD model files and NeMo/Hugging Face model artifacts. |
+| `ffmpeg` / `ffprobe` | User-provided host binaries | See [FFmpeg licensing](https://ffmpeg.org/legal.html) and the exact build configuration. FFmpeg builds are commonly LGPL-2.1-or-later or GPL, depending on build configuration. | Required for media normalization, probing, and chunk extraction. Segmentwright does not vendor FFmpeg binaries. |
+| Ollama server and CLI | User-installed Ollama runtime | [Ollama runtime license](https://github.com/ollama/ollama/blob/main/LICENSE) and applicable service terms. | Used only by the Gemma resegmentation path. Segmentwright can start a local `ollama serve` process, but it does not install Ollama. |
+| Google Generative Language API (`Gemini`) | Remote Google service | [Gemini API terms](https://ai.google.dev/gemini-api/terms) and applicable model terms. | Used when Gemini transcription is selected. `--transcript` mode skips this service. No Gemini SDK model weights are redistributed by this repository. |
+| Hugging Face Hub | Remote Hugging Face service | [Hub terms](https://huggingface.co/terms-of-service) and each repository’s terms. | Hosts separately installed weights, model code and other artifacts. |
 
 ## Downloaded Runtime, Model, and Artifact Sources
 
@@ -230,12 +308,20 @@ repository. They are downloaded or materialized locally when the relevant code p
 | Artifact | Source | License / Terms | Notes |
 | --- | --- | --- | --- |
 | FireRedVAD model files (`model.pth.tar`, `cmvn.ark`) | <https://huggingface.co/FireRedTeam/FireRedVAD> | Apache-2.0 according to the upstream model card | Downloaded automatically by default if the configured FireRedVAD model directory is missing. |
+| Default forced-alignment model | [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | Apache-2.0 | The [alignment environment](requirements-cohere.txt), Japanese integrated engine and Scribe preset have separate setups. Check each snapshot independently. |
+| Experimental forced-alignment model | [Nemotron-3.5-ForcedAligner-Ultra-V2](https://huggingface.co/17slever17/Nemotron-3.5-ForcedAligner-Ultra-V2/tree/9c07ef0d53d33916f9ad57ce6765c9c20f4bf8e1) | OpenMDW-1.1 per model card | The companion wheel requires separate review below. |
 | Japanese forced-alignment model `nvidia/parakeet-tdt_ctc-0.6b-ja` | <https://huggingface.co/nvidia/parakeet-tdt_ctc-0.6b-ja> | CC-BY-4.0 according to the upstream model card | Legacy Japanese alignment option. |
 | English forced-alignment model `nvidia/parakeet-ctc-0.6b` | <https://huggingface.co/nvidia/parakeet-ctc-0.6b> | CC-BY-4.0 according to the upstream model card | Legacy English alignment option. |
-| Default Gemma resegmentation model `gemma4:12b` | <https://ollama.com/library/gemma4:12b> | Google Gemma terms apply to the model weights; Ollama terms apply to Ollama distribution and runtime | Used with `--segmentation gemma` (also `resegmentation`). Install it separately in Ollama. |
-| Lower-spec resegmentation model `gemma3:4b-it-qat` | <https://ollama.com/library/gemma3:4b-it-qat> | Google Gemma terms apply to the model weights; Ollama terms apply to Ollama distribution and runtime | Optional lower-memory local resegmentation model. |
-| Conservative comparison model `gemma3:12b-it-qat` | <https://ollama.com/library/gemma3:12b-it-qat> | Google Gemma terms apply to the model weights; Ollama terms apply to Ollama distribution and runtime | Supported for older comparison runs and manual overrides. |
+| Default Gemma resegmentation model `gemma4:12b` | <https://ollama.com/library/gemma4:12b> | [Apache-2.0 for Gemma 4](https://huggingface.co/google/gemma-4-12B-it) | Used with `--segmentation gemma` (also `resegmentation`). Install it separately in Ollama. |
+| Lower-spec resegmentation model `gemma3:4b-it-qat` | <https://ollama.com/library/gemma3:4b-it-qat> | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | Optional lower-memory local resegmentation model. |
+| Conservative comparison model `gemma3:12b-it-qat` | <https://ollama.com/library/gemma3:12b-it-qat> | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | Supported for older comparison runs and manual overrides. |
 | Custom Gemini, Ollama, or alignment model IDs | User-selected model provider or local model source | Terms for the selected upstream model and service apply | Segmentwright exposes model override flags. The user is responsible for reviewing the terms for custom models. |
+
+The experimental [Nemotron companion wheel](https://huggingface.co/17slever17/Nemotron-3.5-ForcedAligner-Ultra-V2/tree/9c07ef0d53d33916f9ad57ce6765c9c20f4bf8e1/companion/dist)
+(`nemotron-fa-ultra` 0.7.0) is installed separately. Six individual modules carry NVIDIA
+Apache-2.0 headers. The wheel metadata gives no license for the package as a
+whole. Confirm redistribution rights for the remaining code before including
+the wheel in any package or image.
 
 ## Optional Japanese Integrated Engine
 
@@ -265,6 +351,22 @@ following license identifiers describe the upstream model cards.
 | FireRedVAD | [FireRedTeam](https://huggingface.co/FireRedTeam/FireRedVAD/tree/7990aaccc6b7aec1e527743bd30201f2c4a03b8c/VAD) | Apache-2.0 | Speech activity. |
 | MOSS-Transcribe-Diarize | [OpenMOSS-Team](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/tree/10304d926740cf5a5cee05a268086e3265197910) | Apache-2.0 | Full-source speech and speaker evidence. The pinned local snapshot includes processor and model code. |
 
+The [ModernBERT-Ja-130M license](https://huggingface.co/sbintuitions/modernbert-ja-130m/blob/28c180b16463ba6f3fa79b48756fbf21586fe23e/LICENSE)
+at the revision above is byte-identical to the [SB Intuitions MIT notice](licenses/kanaria/LICENSE-MIT-ModernBERT-Ja-70M.txt)
+provided with Kanaria. The two model sizes serve different purposes.
+
+### MOSS model code and weights
+
+`models install ja-integrated --external` obtains the pinned
+[OpenMOSS-Team snapshot](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/tree/10304d926740cf5a5cee05a268086e3265197910)
+separately. The [model card](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/blob/10304d926740cf5a5cee05a268086e3265197910/README.md)
+identifies [Apache-2.0](licenses/Apache-2.0.txt). The 17 pinned files include
+three executable Python modules for configuration, processing and modeling.
+The [worker](src/segmentwright/resegmentation/moss_worker.py) loads the
+verified local snapshot with custom code enabled. Include those modules in
+any review of a copied cache. Preserve the relevant upstream notices and
+mark any modifications if redistributing them.
+
 ### Optional language and audio runtimes
 
 - The integrated editor requires the [MOSS overlay](requirements-ja-moss.txt)
@@ -274,10 +376,17 @@ following license identifiers describe the upstream model cards.
   These packages are installed separately. The [Kanaria worker](#optional-kanaria-worker)
   is also required for integrated generation.
 
+- The MOSS overlay uses Transformers and Hugging Face Hub (Apache-2.0),
+  Typer, Rich, markdown-it-py, mdurl, annotated-doc, jaconv and Deprecated
+  (MIT), Shellingham (ISC) and wrapt (BSD). Consult the exact distributions
+  for bundled data, subcomponents and notices.
 - The Japanese text worker uses Transformers, Tokenizers and Safetensors
   (Apache-2.0). The separate [audio overlay](requirements-ja-audio.txt) uses a
   [pinned Transformers revision](https://github.com/huggingface/transformers/commit/7e9e270f4cc745639346a7a334924d672c1866fd),
   Tokenizers, Hugging Face Hub, Safetensors and Kernels (Apache-2.0).
+  The standalone Cohere alignment worker uses the same Transformers revision
+  and SoundFile (BSD-3-Clause). Check the separate libsndfile notices in
+  SoundFile wheels that bundle the native library.
 - [Fugashi](https://github.com/polm/fugashi#license-and-copyright-notice) is MIT.
   Its wheels include MeCab binaries under a BSD license. The
   [unidic-lite](https://pypi.org/project/unidic-lite/1.0.8/) package offers its
@@ -293,51 +402,33 @@ following license identifiers describe the upstream model cards.
   versions (BSD-3-Clause). Only load serialized estimators whose bytes match the
   digest in the installed source. The local bundle includes no Python runtime.
 
-## Redistribution Guidance
-
-- If you distribute `segmentwright` source, preserve `LICENSE` and this notice.
-- If you distribute an environment, container, installer, or frozen application that bundles Python
-  wheels, preserve the license files and notices included in those wheels.
-- If you bundle CUDA-enabled PyTorch, NeMo, CUDA, or NVIDIA runtime packages, include the applicable
-  NVIDIA, PyTorch, CUDA, and package-specific notices for the exact wheels shipped.
-- If you bundle FFmpeg binaries, include the license and configuration notices for the exact FFmpeg
-  build shipped. Segmentwright itself does not vendor FFmpeg.
-- If you bundle Ollama or an Ollama-managed model cache, include the notices and terms for Ollama and
-  each bundled model.
-- If you redistribute FireRedVAD or NVIDIA Parakeet model weights, preserve the applicable upstream
-  model-card license and attribution material.
-- If you redistribute Gemma model weights, review and comply with Google's Gemma terms for the exact
-  model artifact.
-- If you enable paid Gemini transcription for users, review and comply with the applicable Google API
-  and model terms for your product context.
-- Refresh this notice whenever `pyproject.toml`, `uv.lock`, bundled runtimes, model defaults, or
-  model download sources change in a way that affects third-party obligations.
-
 ## Scribe transcription
 
 Segmentwright Scribe 0.7.1 (MIT, copyright 2026 oukeidos) is included in this distribution.
-HTTPX (BSD-3-Clause) handles OpenRouter requests. OpenRouter and the selected upstream
-provider apply their own service terms. Model weights are installed separately.
+HTTPX (BSD-3-Clause) handles OpenRouter requests. [OpenRouter](https://openrouter.ai/terms)
+and the selected upstream provider apply their own service terms. Model weights are installed separately.
 
 ## Optional local workers
 
 The optional local installer uses separately resolved dependencies and model
-weights outside the base environment. Granite Speech
-5.0 TurboCTC (IBM) and FireRedVAD retain
-their upstream licenses and model documentation. The installer records fixed
-model revisions and file hashes and downloads available model cards/license
-files. Consult those files and the worker lock files for the installed components.
+weights outside the base environment. The [Granite worker](src/segmentwright/scribe/local/runtime.py)
+pins [IBM Granite Speech 5.0 470M TurboCTC](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/tree/1dd23f46f6d4e6eae2531982ba2e33220086dd97)
+and [FireRedVAD](https://huggingface.co/FireRedTeam/FireRedVAD/tree/7990aaccc6b7aec1e527743bd30201f2c4a03b8c).
+Both model cards declare Apache-2.0. Consult the downloaded model documentation,
+the [Granite lockfile](src/segmentwright/scribe/local/granite.lock) and the
+licenses in the installed distributions.
 
 ## Optional Haas Japanese runtime
 
 The bundled `src/segmentwright/scribe/haas/vendor/` contains unmodified inference
 source, README, dependency project and lockfile from
-[Third Intelligence Haas-ASR](https://github.com/third-intelligence/Haas-ASR),
+[Third Intelligence Haas-ASR](https://github.com/third-intelligence/Haas-ASR/tree/acc614f68769dcbfae9dba96b48439c4a66295af),
 commit `acc614f68769dcbfae9dba96b48439c4a66295af`. Its Apache-2.0 license is retained
 in `vendor/LICENSE`. File hashes and source identity are in `vendor/ORIGIN.json`.
-The upstream source is installed only in the optional isolated Haas environment.
+The worker installs this bundled source into an isolated environment when
+the Haas preset is set up.
 
-The separately downloaded `third-intelligence/Haas-ja-v1.0` model is pinned to
+The separately downloaded [Haas-ja-v1.0](https://huggingface.co/third-intelligence/Haas-ja-v1.0/tree/660728d39019e5e065046154beca44ac9a66a540) model is pinned to
 revision `660728d39019e5e065046154beca44ac9a66a540` and declares Apache-2.0.
 NeMo, flash-linear-attention, Triton, PyTorch and their dependencies retain their
 own licenses. Versions and distribution hashes are recorded in the bundled
@@ -349,14 +440,57 @@ The opt-in Cohere preset downloads [CohereLabs/cohere-transcribe-2.0](https://hu
 separately. Its model card declares Apache-2.0. The Segmentwright wheel contains a
 checksum manifest and no model weights. The isolated environment uses PyTorch,
 TorchAudio, Transformers, Accelerate, SoundFile and their dependencies,
-including NVIDIA CUDA libraries. See `src/segmentwright/scribe/cohere/cohere.lock`
+including NVIDIA CUDA libraries. See the [Cohere lockfile](src/segmentwright/scribe/cohere/cohere.lock)
 for pinned versions and the installed distributions for their license terms.
 
 ## Optional Kanaria worker
 
-The Japanese CPU preset downloads [Parakeet-Inc/kanaria v1.0](https://huggingface.co/Parakeet-Inc/kanaria/tree/f3a3e7d8d36931e281bebc41764d705b64895339/onnx/v1_0)
-separately. The wheel includes a checksum manifest for the Q8 encoder, decoder,
-joiner and vocabulary. The worker implements the model's filterbank and greedy
-decoding protocol with ONNX Runtime, NumPy and kaldi-native-fbank. See
-`src/segmentwright/scribe/kanaria/kanaria.lock` for the pinned environment and
-the upstream model repository and installed distributions for applicable terms.
+Kanaria is optional for standalone transcription and required for Japanese
+integrated generation, including jobs with a supplied transcript. The CPU
+worker uses the same [Parakeet Inc. Kanaria v1.0 ONNX files](https://huggingface.co/Parakeet-Inc/kanaria/tree/f3a3e7d8d36931e281bebc41764d705b64895339/onnx/v1_0)
+for initial transcription and selective verification. The [manifest](src/segmentwright/scribe/kanaria/model.json)
+pins the Q8 encoder, decoder, joiner and vocabulary. The worker downloads
+these four files separately from the attribution documents.
+
+Parakeet Inc. fine-tuned [ReazonSpeech k2 v2](https://huggingface.co/reazon-research/reazonspeech-k2-v2)
+from Reazon Human Interaction Lab and exported the result to ONNX.
+One encoder branch was initialized from [ModernBERT-Ja-70M](https://huggingface.co/sbintuitions/modernbert-ja-70m),
+copyright 2025 SB Intuitions. The following copies match the pinned revision.
+
+| Upstream document | Copy supplied with Segmentwright |
+| --- | --- |
+| [Kanaria Apache-2.0 license](https://huggingface.co/Parakeet-Inc/kanaria/blob/f3a3e7d8d36931e281bebc41764d705b64895339/LICENSE) | [Apache-2.0.txt](licenses/Apache-2.0.txt) |
+| [Model attribution](https://huggingface.co/Parakeet-Inc/kanaria/blob/f3a3e7d8d36931e281bebc41764d705b64895339/NOTICE) | [NOTICE](licenses/kanaria/NOTICE) |
+| [SB Intuitions MIT terms](https://huggingface.co/Parakeet-Inc/kanaria/blob/f3a3e7d8d36931e281bebc41764d705b64895339/LICENSE-MIT-ModernBERT-Ja-70M.txt) | [LICENSE-MIT-ModernBERT-Ja-70M.txt](licenses/kanaria/LICENSE-MIT-ModernBERT-Ja-70M.txt) |
+
+The [worker lockfile](src/segmentwright/scribe/kanaria/kanaria.lock) pins
+ONNX Runtime 1.24.4 (MIT), kaldi-native-fbank 1.23.0 (Apache-2.0),
+NumPy 2.5.5 (BSD-3-Clause) and supporting packages. Preserve the individual
+wheel notices, including those for embedded libraries, if shipping this runtime.
+
+## Redistribution Guidance
+
+- For the public source or wheel, preserve the project copyright and MIT
+  license, this notice, the `licenses/` tree and the Haas license and provenance.
+- For Apache-2.0 components, follow [section 4](https://www.apache.org/licenses/LICENSE-2.0).
+  Include the license, retain applicable attribution and source notices,
+  identify modified files and reproduce applicable upstream NOTICE content.
+  Keep the three documents above with any redistribution of Kanaria weights.
+- Review separately downloaded models and code before distributing an offline
+  cache. Exclude private Japanese assets unless publication has been cleared.
+- If you distribute an environment, container, installer, or frozen application that bundles Python
+  wheels, preserve the license files and notices included in those wheels.
+- If you bundle CUDA-enabled PyTorch, NeMo, CUDA, or NVIDIA runtime packages, include the applicable
+  NVIDIA, PyTorch, CUDA, and package-specific notices for the exact wheels shipped.
+- If you bundle FFmpeg binaries, include the license and configuration notices for the exact FFmpeg
+  build shipped. Segmentwright itself does not vendor FFmpeg.
+- If you bundle Ollama or an Ollama-managed model cache, include the notices and terms for Ollama and
+  each bundled model.
+- If you redistribute FireRedVAD or NVIDIA Parakeet model weights, preserve the applicable upstream
+  model-card license and attribution material.
+- Check the exact Gemma tag and its license. The Gemma 4 and Gemma 3
+  artifacts listed above have different terms.
+- If you enable paid Gemini transcription for users, review and comply with the applicable Google API
+  and model terms for your product context.
+- Refresh this notice whenever `pyproject.toml`, `uv.lock`, bundled runtimes, model defaults, or
+  model download sources change in a way that affects third-party obligations.

@@ -102,6 +102,26 @@ uv venv --python 3.12 .venv/alignment-runtimes/ginza
 uv pip install --python .venv/alignment-runtimes/ginza/bin/python -r requirements-ja-ginza.txt
 ```
 
+## Licensing and installation scope
+
+The public package supplies the editor, model manifests and
+[third-party notices](THIRD_PARTY_NOTICES.md). Keep these distinctions in mind
+when setting up another machine.
+
+- The 13 private inference files require separate access. Keep these files,
+  training data and derived checkpoints out of public packages and images.
+- The MOSS snapshot includes executable Python alongside the weights. The
+  model card identifies Apache-2.0. The [Apache license](licenses/Apache-2.0.txt)
+  is included in this repository.
+- Both the initial Kanaria preset and selective review use the same Kanaria
+  v1.0 ONNX files. See the [upstream notice](licenses/kanaria/NOTICE) and
+  [SB Intuitions MIT terms](licenses/kanaria/LICENSE-MIT-ModernBERT-Ja-70M.txt).
+  Kanaria is required for integrated generation even when the transcript
+  came from another source.
+- Copying a populated cache or an environment into an offline installer
+  distributes additional components. Review their terms and include the
+  applicable license texts and notices with that distribution.
+
 ## Install the private model bundle
 
 Run these commands from the product checkout after setting up the runtimes. Install the
