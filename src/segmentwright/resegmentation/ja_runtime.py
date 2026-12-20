@@ -52,14 +52,18 @@ def runtime_paths(config: AppConfig) -> dict[str, str]:
         raise ValueError(
             f"Missing Japanese parser environment at {ginza}. See requirements-ja-ginza.txt."
         )
-    if not (cohere / "transformers/models/nemotron3_diarization").is_dir():
+    if not (
+        (cohere / "transformers/models/nemotron3_diarization").is_dir()
+        and (cohere / "fugashi").is_dir()
+        and (cohere / "unidic_lite/dicdir/sys.dic").is_file()
+    ):
         raise ValueError(
             f"Missing integrated audio libraries at {cohere}. See requirements-ja-audio.txt."
         )
     from ..scribe.kanaria.runtime import load_installation
 
     moss = base / "moss/lib"
-    if not (moss / "transformers").is_dir() or not (moss / "pykakasi").is_dir():
+    if not (moss / "transformers").is_dir():
         raise ValueError("Missing Japanese audio review runtime. See requirements-ja-moss.txt.")
     paths = verify_external(config.firered_vad_model_dir)
     return {

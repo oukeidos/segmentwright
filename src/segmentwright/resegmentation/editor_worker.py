@@ -201,7 +201,6 @@ def run(request, folder):
     paths = request["paths"]
     chunks = request["chunks"]
     sys.path.append(paths["cohere_lib"])
-    sys.path.append(paths["moss_lib"])
     predictions = json.loads((folder / "base.json").read_bytes())
     windows = load_windows(request["audio"], folder / "windows.jsonl")
     # Keep provenance for diagnostics without copying the auxiliary transcripts.

@@ -53,7 +53,11 @@ per second. Large transcript gaps and chunks spanning long musical sections warr
 2. After the first GPU worker exits, MOSS processes the continuous source once
    in overlapping 24-second windows with a 12-second stride and end alignment.
    An unfinished window at the 512-token limit contributes no speaker evidence.
-   Channel IDs are local to a window.
+   Channel IDs are local to a window. The CPU editor matches speech to the
+   original text using both spelling and UniDic readings. It preserves kana
+   positions and can retry a short kanji phrase when a single alternative
+   reading matches uniquely. Weak matches entirely outside the chunk are
+   excluded before comparing windows.
 3. The editor checks possible character boundaries, including ones inside a
    line. It can move a boundary, add a break, change a marker or split a cue.
    It recomputes F4 for changed layouts, optimizes neighboring times together
@@ -93,6 +97,9 @@ Use separate empty targets for Cohere and MOSS. A prior installation needs
 the MOSS overlay and the external installation step below even if it already
 has the private bundle. The MOSS worker uses the locked host Torch and
 Tokenizers packages. Keep `--no-deps` on its overlay command.
+The editor reuses Fugashi and UniDic from the Japanese audio overlay.
+When upgrading, use a fresh MOSS target to avoid carrying over obsolete
+dictionary packages. The installer does not remove existing packages.
 
 ```bash
 uv sync --locked --extra ja

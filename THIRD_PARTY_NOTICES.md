@@ -370,15 +370,14 @@ mark any modifications if redistributing them.
 ### Optional language and audio runtimes
 
 - The integrated editor requires the [MOSS overlay](requirements-ja-moss.txt)
-  with Transformers 5.6.0 and Hugging Face Hub 1.10.2. The CPU editor uses
-  [pykakasi](https://pypi.org/project/pykakasi/2.3.0/) (GPL-3.0-or-later per the installed distribution metadata) for Japanese readings.
-  Review its license and those of the included dictionaries before bundling.
-  These packages are installed separately. The [Kanaria worker](#optional-kanaria-worker)
+  with Transformers 5.6.0 and Hugging Face Hub 1.10.2. The CPU editor uses the
+  Fugashi and UniDic installation in the Japanese audio overlay for readings.
+  The [Kanaria worker](#optional-kanaria-worker)
   is also required for integrated generation.
 
 - The MOSS overlay uses Transformers and Hugging Face Hub (Apache-2.0),
-  Typer, Rich, markdown-it-py, mdurl, annotated-doc, jaconv and Deprecated
-  (MIT), Shellingham (ISC) and wrapt (BSD). Consult the exact distributions
+  Typer, Rich, markdown-it-py, mdurl and annotated-doc (MIT), and
+  Shellingham (ISC). Consult the exact distributions
   for bundled data, subcomponents and notices.
 - The Japanese text worker uses Transformers, Tokenizers and Safetensors
   (Apache-2.0). The separate [audio overlay](requirements-ja-audio.txt) uses a

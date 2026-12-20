@@ -1,15 +1,14 @@
-"""Text-only semi-global edit lattice, all tied optimal edges, no time input."""
+"""Project MOSS speech onto source characters with a text-only semi-global lattice."""
 
 import unicodedata as ud
 from collections import defaultdict
 from functools import lru_cache
 
+from .features import tagger
 
-@lru_cache(1)
-def converter():
-    import pykakasi
 
-    return pykakasi.kakasi()
+def _is_cjk(char):
+    return "CJK" in ud.name(char, "")
 
 
 def norm(s):
@@ -35,15 +34,19 @@ def normalize(s, reading):
         return plain
     out = []
     k = 0
-    for obj in converter().convert(base):
-        word = obj["orig"]
+    for token in tagger()(base):
+        word = token.surface
         end = k + len(word)
         if not word or base[k:end] != word:
             return plain
-        if word == obj["hira"]:
+        # Expand only known tokens containing kanji. Keep per-character
+        # source spans for kana-only tokens, numbers and unknown words.
+        kana = token.feature.kana if not token.is_unk and any(map(_is_cjk, word)) else None
+        reading_chars = "".join(u for u, _, _ in norm(kana)) if kana else ""
+        if not reading_chars or reading_chars == word:
             out.extend(plain[k:end])
         else:
-            out.extend((u, chars[k][1], chars[end - 1][2]) for u, _, _ in norm(obj["hira"]))
+            out.extend((u, chars[k][1], chars[end - 1][2]) for u in reading_chars)
         k = end
     return out if k == len(chars) else plain
 
@@ -104,7 +107,7 @@ def diff(a, b):
     return max(abs(x - y) for x, y in zip(a, b, strict=True))
 
 
-def project(x, ss, rd):
+def _project(x, ss, rd):
     z = align(x, ss, rd)
     a = z["ref"]
     b = z["out"]
@@ -126,6 +129,44 @@ def project(x, ss, rd):
         coverage = len(m) / max(len(ids), sum(p < h and q > lhs for _, p, q in a))
         out.append(dict(lhs=lhs, h=h, edge=ok, cov=round(coverage, 6), ctx=total, rd=rd))
     return out
+
+
+@lru_cache(1024)
+def _readings(word):
+    # UniDic N-best contains multiple analyses separated by EOS. Only
+    # consider a reading for the entire short word, never a substring.
+    choices = set()
+    for row in tagger().nbest(word, 4).splitlines():
+        fields = row.split("\t")
+        if len(fields) >= 2 and fields[0] == word:
+            kana = "".join(c for c, _, _ in norm(fields[1]))
+            if len(kana) >= 2:
+                choices.add(kana)
+    return tuple(sorted(choices))
+
+
+def project(x, ss, rd):
+    result = _project(x, ss, rd)
+    if not rd:
+        return result
+    source = "".join(c for c, _, _ in normalize(x, False))
+    for i, segment in enumerate(ss):
+        if result[i] and result[i]["edge"]:
+            continue
+        word = "".join(c for c, _, _ in normalize(segment, False))
+        if not (1 <= len(word) <= 3 and all(map(_is_cjk, word))):
+            continue
+        matches = [kana for kana in _readings(word) if source.count(kana) == 1]
+        if len(matches) != 1:
+            continue
+        # Change one MOSS hypothesis only. Keep all other projections
+        # and require both endpoints and full coverage on the retry.
+        trial = list(ss)
+        trial[i] = matches[0]
+        alt = _project(x, trial, True)[i]
+        if alt and alt["edge"] and alt["cov"] == 1:
+            result[i] = alt
+    return result
 
 
 def one(w, parts):
@@ -235,6 +276,12 @@ def map_windows(data, windows):
         for r in one(win, parts):
             if "uid" not in r:
                 continue
+            # A weak match wholly outside its chunk must not create a
+            # competing endpoint or suppress an in-chunk observation.
+            if "partial" in r["bad"] or "coverage" in r["bad"]:
+                start, end = r["new"]
+                if end <= 0 or start * 16 >= data[r["k"]]["samples"]:
+                    continue
             matches[r["uid"]].append(r)
             for j, c in enumerate("ab"):
                 edges[r["k"], c, r[c]].append(r["new"][j])

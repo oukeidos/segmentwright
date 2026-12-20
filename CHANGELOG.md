@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Reuse the Japanese audio runtime's UniDic dictionary for speaker edits. The MOSS overlay no longer needs a separate reading converter.
 - Updated Japanese integrated segmentation to K+3H with full-source MOSS analysis, local Kanaria checks and joint timing. Existing installations need the [additional runtimes](JAPANESE.md#install-on-linux) and `models install --external`.
 - Preserve supplied text and distinguish the final speaker marker from the two-line classifier vote. Check paired SRT and speaker JSON exports before replacing existing files.
 
