@@ -249,9 +249,12 @@ def test_import_to_srt_and_speaker_sidecar(
         args.extend(["--artifacts", str(run)])
     (tmp_path / ".env").write_text("SEGMENTWRIGHT_JA_SEGMENTATION=integrated")
     assert main(args) == 0
-    assert f"00:00:01,100 --> 00:00:01,700\n{rendered}" in (tmp_path / "out.srt").read_text()
+    assert (tmp_path / "out.srt").read_text() == f"1\n00:00:01,100 --> 00:00:01,700\n{rendered}\n"
     cues = json.loads((tmp_path / "out.speakers.json").read_text())["cues"]
-    assert len(cues) == 1 and cues[0]["start_ms"] == 1100 and cues[0]["speaker_count"] == count
+    assert len(cues) == 1
+    assert (cues[0]["index"], cues[0]["chunk_id"]) == (1, "speech")
+    assert (cues[0]["start_ms"], cues[0]["end_ms"]) == (1100, 1700)
+    assert cues[0]["speaker_count"] == count
     assert cues[0]["display_marker"] is (count == 2 if vote is None else vote)
     assert cues[0]["lines"] == ["はい", "そう"]
     assert cues[0]["best_guess"] == (count or 2) and cues[0]["needs_review"] == (count is None)

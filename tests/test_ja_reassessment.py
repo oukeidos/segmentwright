@@ -1,5 +1,6 @@
 from segmentwright.resegmentation.integrated import reassess as editor
 from segmentwright.resegmentation.integrated.decoder import cue
+from segmentwright.resegmentation.integrated.refinement import review
 from segmentwright.resegmentation.ja_runtime import display_rows
 
 
@@ -80,6 +81,17 @@ def test_infeasible_reedit_falls_back_without_masking_other_errors():
     result = solve(data, {"x": [[0, 1, 0, 0], [1, 2, 0, 0]]}, clock, lambda k: [], {})
     assert result["path"]["x"] == data["x"]["y"]
     assert result["rollback"] == [[("x", 0, 2), "duration"]]
+
+
+def test_review_flags_only_new_loss_of_voiced_tokens():
+    data = {"clip": dict(tokens=[[0, 1, 1000, 1350, "あ"]], vad=[[1000, 1350]])}
+    covered = {"clip": [[0, 1, 0, 900, 1400, 0]]}
+    early = {"clip": [[0, 1, 0, 0, 500, 0]]}
+    assert list(review(data, covered, early)) == [["clip", 0, 1, 1000, 1350, 0, 350]]
+    assert not list(review(data, early, covered))
+    assert not list(review(data, early, {"clip": [[0, 1, 0, 100, 600, 0]]}))
+    data["clip"]["vad"] = []
+    assert not list(review(data, covered, early))
 
 
 def test_review_retry_keeps_unrelated_edits_and_original_k(monkeypatch):

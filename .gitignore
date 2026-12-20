@@ -15,6 +15,7 @@ runs/
 *.egg-info/
 /build/
 /dist/
+/scripts/
 .env
 point-vocabulary.json
 decoder-settings.json

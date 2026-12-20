@@ -1,6 +1,7 @@
 """Exercise the model CLI without relying on a local GPU or production weights."""
 
 import hashlib
+import os
 from pathlib import Path
 
 import pytest
@@ -48,6 +49,63 @@ def test_install_verify_and_rediscover(bundle, capsys):
     assert "SHA-256 mismatch" in capsys.readouterr().err
     assert models.cli(args) == 1  # never overwrite an existing cache, even a corrupt one
     assert (target / "clock.joblib").read_bytes() == b"no"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX cache permissions")
+@pytest.mark.parametrize("github", [False, True])
+def test_cache_shares_only_verified_read_only_files(bundle, monkeypatch, github):
+    source, target = bundle
+    monkeypatch.setattr(models, "_default_dir", lambda: target)
+    previous = target.parent / "0.0.1"
+    previous.mkdir()
+    for name in ("clock.joblib", "different", "writable", "symlink"):
+        (source / name).write_bytes(b"ok")
+        monkeypatch.setitem(models.FILES[models.MODEL], name, pin(b"ok"))
+        old = previous / name
+        if name == "symlink":
+            old.symlink_to(source / name)
+        else:
+            old.write_bytes(b"no" if name == "different" else b"ok")
+            old.chmod(0o600 if name == "writable" else 0o400)
+
+    def download(cmd, *, check):
+        stage = Path(cmd[cmd.index("--dir") + 1])
+        for name in models.FILES[models.MODEL]:
+            (stage / name).write_bytes(b"ok")
+
+    monkeypatch.setattr(models.subprocess, "run", download)
+    args = ["--github"] if github else ["--source", str(source)]
+    assert models.cli(["install", *args]) == 0
+    for file in target.iterdir():
+        assert file.read_bytes() == b"ok"
+        assert not file.is_symlink() and not file.samefile(source / file.name)
+        assert file.stat().st_mode & 0o777 == 0o400
+        assert file.samefile(previous / file.name) == (file.name == "clock.joblib")
+    (previous / "clock.joblib").unlink()
+    assert models.require_model() == target
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX cache permissions")
+def test_cache_rejects_bad_source_even_with_good_previous_version(bundle, monkeypatch):
+    source, target = bundle
+    monkeypatch.setattr(models, "_default_dir", lambda: target)
+    previous = target.parent / "0.0.1"
+    previous.mkdir()
+    old = previous / "clock.joblib"
+    old.write_bytes(b"ok")
+    old.chmod(0o400)
+    (source / old.name).write_bytes(b"no")
+    args = ["install", "--source", str(source)]
+    assert models.cli(args) == 1 and not target.exists()
+    (source / old.name).write_bytes(b"ok")
+
+    def unsupported(*args, **kwargs):
+        raise OSError("Hard links unavailable")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    assert models.cli(args) == 0
+    assert not (target / old.name).samefile(old)
+    assert models.require_model() == target
 
 
 @pytest.mark.parametrize("name", ["point-vocabulary.json", "decoder-settings.json"])

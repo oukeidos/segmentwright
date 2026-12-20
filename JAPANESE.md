@@ -180,6 +180,12 @@ installed, the following commands require no network access.
 .venv/bin/segmentwright models verify ja-integrated --external
 ```
 
+On POSIX systems the default Japanese cache stores new installations as read-only
+files. When a sibling version has a matching read-only file with the expected
+SHA-256, the installer can reuse it through a hard link. It keeps a separate
+verified copy if hard linking is unavailable. Allow space for a full bundle during
+installation. Never edit cached files in place. Custom destinations stay independent.
+
 ### Shared external weights
 
 `models install --external` can seed or reuse the shared cache for Cohere and Nemotron
@@ -255,15 +261,6 @@ character offsets followed by the decision. Only `split` changes the layout.
 Other decisions explain why the exchange stayed on one screen.
 Inspect `checked`, `kanaria`, `review`, `rollback` and, when present,
 `review_rejected` to distinguish checks from accepted changes.
-
-From the checkout, audit a saved job with the following command. Use the
-same marker setting as for generation. The audit compares transcript,
-timeline, sidecar and SRT and reports timing risks. A risk is a prompt to
-listen, not a verified error.
-
-```bash
-.venv/bin/python scripts/audit_ja_output.py DIR/integrated.json episode.srt
-```
 
 ## Reverting a deployment
 

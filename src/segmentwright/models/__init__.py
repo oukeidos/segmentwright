@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -19,10 +21,13 @@ GITHUB_REPO = "oukeidos/segmentwright-models"
 __all__ = ["VERSION", "cli", "external_paths", "require_model", "verified_bytes", "verify_external"]
 
 
+def _default_dir() -> Path:
+    return Path.home() / ".cache/segmentwright/models" / MODEL / VERSION
+
+
 def _model_dir(path: Path | None) -> Path:
-    default = Path.home() / ".cache/segmentwright/models" / MODEL / VERSION
     return (
-        Path(path or os.environ.get("SEGMENTWRIGHT_JA_MODEL_DIR") or default)
+        Path(path or os.environ.get("SEGMENTWRIGHT_JA_MODEL_DIR") or _default_dir())
         .expanduser()
         .absolute()
     )
@@ -122,6 +127,52 @@ def verify_external(vad_dir: Path | None = None) -> dict[str, Path]:
     return paths
 
 
+def _share_cached_files(stage: Path, cache: Path) -> None:
+    """Reuse only read-only files from sibling versions of the default cache."""
+    versions = [
+        p
+        for p in cache.iterdir()
+        if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", p.name) and not p.is_symlink() and p.is_dir()
+    ]
+    for name, (size, expected) in FILES[MODEL].items():
+        new = stage / name
+        if not stat.S_ISREG(new.lstat().st_mode):
+            raise ValueError(f"Expected regular model file: {new}")
+        new.chmod(0o400)
+        for version in versions:
+            old = version / name
+            link = stage.parent / "candidate"
+            try:
+                info = old.lstat()
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or stat.S_IMODE(info.st_mode) != 0o400
+                    or info.st_size != size
+                    or info.st_uid != os.getuid()
+                ):
+                    continue
+                os.link(old, link, follow_symlinks=False)
+            except OSError:
+                # Missing versions or unsupported hard links leave the verified copy intact.
+                continue
+            try:
+                if stat.S_ISREG(link.lstat().st_mode):
+                    with link.open("rb") as stream:
+                        matches = hashlib.file_digest(stream, "sha256").hexdigest() == expected
+                    if matches:
+                        link.replace(new)
+                        break
+            finally:
+                link.unlink(missing_ok=True)
+
+
+def _publish_install(stage: Path, target: Path, group: str) -> None:
+    _verify(stage, group)
+    if group == MODEL and os.name == "posix" and target == _default_dir():
+        _share_cached_files(stage, target.parent)
+    stage.rename(target)
+
+
 def _install(source: Path, target: Path, group: str) -> None:
     """Publish a complete verified copy, leaving any existing version untouched."""
     if target.exists() or target.is_symlink():
@@ -137,8 +188,7 @@ def _install(source: Path, target: Path, group: str) -> None:
             dst = stage / name
             dst.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             shutil.copyfile(src, dst)
-        _verify(stage, group)
-        stage.rename(target)
+        _publish_install(stage, target, group)
 
 
 def _install_github(target: Path) -> None:
@@ -166,8 +216,7 @@ def _install_github(target: Path) -> None:
             ) from e
         if {p.name for p in stage.iterdir()} != set(FILES[MODEL]):
             raise ValueError("Downloaded files do not match the expected model bundle")
-        _verify(stage, MODEL)
-        stage.rename(target)
+        _publish_install(stage, target, MODEL)
 
 
 def _install_external(vad_dir: Path | None) -> None:
