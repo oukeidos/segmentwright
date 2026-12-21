@@ -8,8 +8,10 @@ from time import monotonic
 # Only fixed labels and counts may reach the console, never worker log text.
 _MESSAGES = {
     "alignment": {
+        "audio": "Speech alignment by chunk",
+        "language": "Releasing audio models and loading ModernBERT",
         "text": "ModernBERT models loaded",
-        "draft": "Aligning speech and generating draft subtitles",
+        "draft": "Generating draft subtitles",
     },
     "moss": {"windows": "MOSS windows"},
     "editing": {
@@ -29,7 +31,7 @@ _PHASES = {
     "editing": "3/3 Editing and validation",
 }
 _LOAD = {
-    "alignment": "Loading alignment and draft models (Cohere, Nemotron, ModernBERT)",
+    "alignment": "Loading alignment and draft models (Cohere, Nemotron, Softline)",
     "moss": "Loading MOSS",
     "editing": "Loading editing models and inputs",
 }
@@ -78,7 +80,7 @@ class IntegratedProgress:
             return
         current, total = int(done), int(size)
         if current > total or (
-            total and event not in ("text", "windows", "speaker", "checks", "replies")
+            total and event not in ("audio", "text", "windows", "speaker", "checks", "replies")
         ):
             return
         if event in self.last:

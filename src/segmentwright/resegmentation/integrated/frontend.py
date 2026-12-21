@@ -1,5 +1,6 @@
 """Offline PCM16 and Japanese transcript features. No transcript generation."""
 
+import gc
 import json
 import sys
 from contextlib import ExitStack
@@ -136,17 +137,29 @@ class Frontend:
             .cuda()
         )
         self.cp = AutoProcessor.from_pretrained(str(cohere_dir), local_files_only=True)
-        self.model = (
-            AutoModelForSpeechSeq2Seq.from_pretrained(
-                str(cohere_dir), local_files_only=True, dtype=torch.bfloat16
-            )
-            .eval()
-            .cuda()
-        )
-        self.text_worker = stack.enter_context(
-            child(sys.executable, "text_worker.py", model_dir, progress=True)
-        )
+        # Alignment needs the encoder and both alignment heads. The separate
+        # transcription worker still uses the full model for generation.
+        self.model = AutoModelForSpeechSeq2Seq.from_pretrained(
+            str(cohere_dir), local_files_only=True, dtype=torch.bfloat16
+        ).eval()
+        self.model.model.encoder.cuda()
+        self.model.alignment_head.cuda()
         self.parser = stack.enter_context(child(ginza_python, "syntax_worker.py", cpu=True))
+        self.model_dir = model_dir
+        self.text_worker = None
+
+    def release_audio(self):
+        # All audio results have crossed to NumPy. Drop cyclic module references
+        # before returning cached CUDA blocks to the other process.
+        self.model = self.diar = None
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    def start_text(self, stack):
+        if self.text_worker is None:
+            self.text_worker = stack.enter_context(
+                child(sys.executable, "text_worker.py", self.model_dir, progress=True)
+            )
 
     def speaker(self, pairs):
         return text_features(self.text_worker, pairs)["scores"].tolist()
@@ -233,8 +246,13 @@ class Frontend:
         assert p.shape[1] == 8 and abs(len(p) - len(x) / 160) < 3
         data["p"] = p
         data["acoustic"] = self.align(x, text, vad_mask(data["speech"], len(p)).astype(bool), p)
-        if len(text) == 1:
-            return data
-        data["co"] = self.hidden(x)
-        data.update(text_features(self.text_worker, text))
+        if len(text) > 1:
+            data["co"] = self.hidden(x)
+        # Only CPU arrays escape. Different clip lengths otherwise leave large
+        # unused CUDA blocks between requests.
+        torch.cuda.empty_cache()
+        return data
+
+    def complete(self, data):
+        data.update(text_features(self.text_worker, data["text"]))
         return data

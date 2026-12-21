@@ -13,7 +13,7 @@ __all__ = ["IntegratedEngine", "finish"]
 
 
 class IntegratedEngine:
-    """Keep audio and language models resident until all clips have been processed."""
+    """Prepare acoustic inputs and decode each draft in source order."""
 
     def __init__(
         self,
@@ -49,17 +49,30 @@ class IntegratedEngine:
 
     def predict(self, pcm, text, *, capture=None):
         """Return PCM-relative draft cues. Call finish on the ordered media before export."""
+        return self.draft(self.prepare_audio(pcm, text), capture=capture)
+
+    def prepare_audio(self, pcm, text):
         if pcm.ndim != 1 or pcm.dtype != np.int16 or len(pcm) < 8000:
             raise ValueError("Expected at least 500 ms of 16 kHz mono int16 PCM")
         if not text.strip() or "\n" in text or "\r" in text:
             raise ValueError("Expected one nonempty line")
-        limit = len(pcm) // 16
+        data = dict(text=text, samples=len(pcm))
+        if any(c.isalnum() for c in unicodedata.normalize("NFKC", text)):
+            data.update(self.front.encode(pcm, text))
+        return data
+
+    def start_drafts(self):
+        """Finish the audio pass before opening the independent text runtime."""
+        self.front.release_audio()
+        self.front.start_text(self.stack)
+
+    def draft(self, data, *, capture=None):
+        text, limit = data["text"], data["samples"] // 16
         # Pure punctuation has no lexical CTC target. Preserve it without inferring
         # a speaker turn, and flag the time explicitly for review.
         if not any(c.isalnum() for c in unicodedata.normalize("NFKC", text)):
             return punctuation_only(text, limit)
 
-        data = self.front.encode(pcm, text)
         if len(text) == 1:
             if capture is not None:
                 capture(data)
@@ -71,7 +84,8 @@ class IntegratedEngine:
             return dict(
                 cuts=[], lines=[], F4=rows, cues=[cue(text, *rows[0])], fallback=False, limit=limit
             )
-        return self.decoder.predict(data, self.front.speaker, capture=capture)
+        self.front.start_text(self.stack)
+        return self.decoder.predict(self.front.complete(data), self.front.speaker, capture=capture)
 
 
 def punctuation_only(text, limit):

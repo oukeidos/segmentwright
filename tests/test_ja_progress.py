@@ -23,7 +23,9 @@ def test_phase_details_keep_the_single_stage_and_old_chunk_lines(tmp_path, monke
     popen = ja_runtime.subprocess.Popen
     scripts = iter(
         [
-            "print('ja-progress text 1 1'); print('ja-progress draft 0 0'); print(1); print(2)",
+            "print('ja-progress audio 0 2'); print('ja-progress audio 2 2'); "
+            "print('ja-progress language 0 0'); print('ja-progress text 1 1'); "
+            "print('ja-progress draft 0 0'); print(1); print(2)",
             "print('ja-progress windows 0 1'); print('ja-progress windows 1 1')",
             "print('ja-progress checks 0 0'); print('ja-progress replies 0 0')",
         ]
@@ -45,7 +47,8 @@ def test_phase_details_keep_the_single_stage_and_old_chunk_lines(tmp_path, monke
     reporter.stage_end("Integrated")
     assert len(reporter.stage_records) == 1
     text = stream.getvalue()
-    assert "ModernBERT models loaded 1/1" in text
+    assert text.index("Speech alignment by chunk 2/2") < text.index("Releasing audio models")
+    assert text.index("Releasing audio models") < text.index("ModernBERT models loaded 1/1")
     assert "  chunk 1/2\n  chunk 2/2\n" in text
     assert "1/3 Alignment and draft completed in 2.5s" in text
     assert "MOSS windows 0/1\n  MOSS windows 1/1" in text

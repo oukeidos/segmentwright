@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 - The CLI now shows progress through model loading, alignment, audio analysis and editing for Japanese integrated subtitles, along with elapsed time per stage and overall processing speed relative to real time.
+- Japanese integrated subtitles now use less GPU memory by releasing audio models before loading text models. This uses more temporary disk space during processing.
 
 ## [0.5.0] - 2026-12-21
 - Japanese integrated segmentation now rechecks the audio to improve speaker attribution, line breaks, and cue boundaries without changing the transcript. It also adjusts the timing of neighboring cues together so replies are less likely to appear too early and subtitles are less likely to disappear mid-speech.

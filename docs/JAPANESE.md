@@ -57,9 +57,10 @@ per second. Large transcript gaps and chunks spanning long musical sections warr
 The CLI writes progress to stderr under the existing Japanese segmentation stage.
 The three numbered steps run in order.
 
-1. **Alignment and draft** shows model loading, then alignment and draft generation.
-   On Linux the ModernBERT counter advances as each model loads. The existing
-   chunk counter covers only chunks with text. A single chunk has no counter.
+1. **Alignment and draft** shows speech alignment by chunk, followed by text
+   model loading and draft generation. On Linux the ModernBERT counter advances
+   as each model loads. Both passes cover chunks with text. A single chunk has
+   an alignment counter only.
 2. **MOSS audio analysis** shows loading, then completed windows across the entire
    source, including silent intervals. The count advances after each batch.
 3. **Editing and validation** shows transcript matching, speaker candidate review
@@ -72,6 +73,21 @@ The final speed is source duration divided by total elapsed run time, including
 any transcription in this run. For example, `2.00x realtime` means a ten-minute
 source took five minutes. The usual success line reports total elapsed time.
 The stage numbers, stdout and artifact schemas are unchanged.
+
+### GPU memory and temporary storage
+
+The first worker aligns the audio for all requested chunks before loading the
+four ModernBERT models. It uses the Cohere encoder and alignment heads on the GPU
+and leaves the generation decoder on the CPU. Local Cohere transcription still
+uses the full model for generation. The worker releases unused CUDA blocks
+between audio chunks and frees the Cohere and Nemotron models before text
+inference. MOSS runs separately over the full recording as before.
+
+The audio pass writes one temporary file per chunk in the worker's private
+directory under the run artifacts. These files contain transcript text, timing,
+and acoustic features. The draft pass reads and removes each file in order.
+Temporary disk use grows with recording length. Peak GPU memory still depends
+on individual chunk lengths, the transcription backend and other GPU users.
 
 ### Short imported chunks
 
