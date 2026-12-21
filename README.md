@@ -303,7 +303,7 @@ for `gemma`. Prompt and response format overrides remain available.
 ### Upgrading from Scribe 0.7.1
 
 Run `uv sync` in the Segmentwright checkout. Keep any standalone Scribe environment separate
-to avoid overlapping console scripts. Both commands ship with Segmentwright 0.5.0.
+to avoid overlapping console scripts. Both commands ship with Segmentwright 0.5.1.
 The compatibility command still reads the original Scribe env file and writes JSON by default.
 
 | Scribe command | Unified command |

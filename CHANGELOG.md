@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.1] - 2026-12-21
 - The CLI now shows progress through model loading, alignment, audio analysis and editing for Japanese integrated subtitles, along with elapsed time per stage and overall processing speed relative to real time.
 - Japanese integrated segmentation now reduces peak GPU memory use by running audio alignment and text inference in separate passes, keeping only the required parts of Cohere on the GPU during alignment, and releasing unused GPU memory between audio chunks. The two passes use more temporary disk space.
 
