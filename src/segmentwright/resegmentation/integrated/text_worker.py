@@ -3,6 +3,7 @@
 import io
 import json
 import math
+import os
 import sys
 import unicodedata
 from pathlib import Path
@@ -91,11 +92,16 @@ class Model(nn.Module):
 
 
 class TextModels:
-    def __init__(self, folder):
+    def __init__(self, folder, progress=None):
         self.tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
-        self.models = {
-            task: Model(folder, task).eval().cuda() for task in ("speaker", "direct", "lang", "C5")
-        }
+        self.models = {}
+        tasks = ("speaker", "direct", "lang", "C5")
+        if progress:
+            print("ja-progress text", 0, len(tasks), file=progress, flush=True)
+        for task in tasks:
+            self.models[task] = Model(folder, task).eval().cuda()
+            if progress:
+                print("ja-progress text", len(self.models), len(tasks), file=progress, flush=True)
 
     @torch.inference_mode()
     def scores(self, text):
@@ -138,7 +144,11 @@ class TextModels:
 
 def main():
     torch.set_num_threads(1)
-    models = TextModels(Path(sys.argv[1]))
+    if len(sys.argv) > 2:
+        with os.fdopen(int(sys.argv[2]), "w") as progress:
+            models = TextModels(Path(sys.argv[1]), progress)
+    else:
+        models = TextModels(Path(sys.argv[1]))
     print("ready", flush=True)
     for row in sys.stdin:
         data = models.scores(json.loads(row))

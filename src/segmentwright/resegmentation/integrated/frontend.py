@@ -143,7 +143,9 @@ class Frontend:
             .eval()
             .cuda()
         )
-        self.text_worker = stack.enter_context(child(sys.executable, "text_worker.py", model_dir))
+        self.text_worker = stack.enter_context(
+            child(sys.executable, "text_worker.py", model_dir, progress=True)
+        )
         self.parser = stack.enter_context(child(ginza_python, "syntax_worker.py", cpu=True))
 
     def speaker(self, pairs):

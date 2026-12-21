@@ -47,7 +47,7 @@ def parse(raw, job):
     return seg, flags
 
 
-def analyze(audio, directory):
+def analyze(audio, directory, *, progress=None):
     import numpy as np
     import torch
     from transformers import AutoModelForCausalLM, AutoProcessor
@@ -86,6 +86,8 @@ def analyze(audio, directory):
             raise ValueError("Invalid source PCM")
         total = f.getnframes()
         positions = starts(total)
+        if progress:
+            progress("windows", 0, len(positions))
         for pos in range(0, len(positions), 12):
             batch = []
             audios = []
@@ -127,9 +129,16 @@ def analyze(audio, directory):
                 if not eos:
                     flags.append("limit")
                 yield dict(**d, raw=raw, segments=seg if eos else [], flags=flags, eos=eos)
+            if progress:
+                progress("windows", pos + len(batch), len(positions))
 
 
 if __name__ == "__main__":
+    if __package__:
+        from .ja_progress import emit
+    else:
+        from ja_progress import emit
+
     with Path(sys.argv[3]).open("w", encoding="utf-8") as out:
-        for window in analyze(sys.argv[1], Path(sys.argv[2])):
+        for window in analyze(sys.argv[1], Path(sys.argv[2]), progress=emit):
             print(json.dumps(window, ensure_ascii=False), file=out, flush=True)

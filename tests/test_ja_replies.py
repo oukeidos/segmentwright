@@ -105,3 +105,19 @@ def test_quality_guards(change, reason):
     assert replies.decision(before, after, 0) == "split"
     assert replies.decision(before, replace(after, **change), 0) == reason
     assert replies.decision(before, replace(after, cost=0), 161) == "neighbors"
+
+
+def test_reply_progress_counts_accepted_and_rejected_trials():
+    data, clock = conversation(1000, 801)
+    events = []
+    result = reassess.process(
+        {"clip": data}, clock, lambda k: [], lambda jobs: [], progress=lambda *v: events.append(v)
+    )
+    assert [v[-1] for v in result["exchanges"]] == ["split", "reading"]
+    assert events == [
+        ("joint",),
+        ("review",),
+        ("replies", 0, 2),
+        ("replies", 1, 2),
+        ("replies", 2, 2),
+    ]

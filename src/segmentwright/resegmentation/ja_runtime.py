@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from ..config import AppConfig
 from ..models import VERSION, require_model, verify_external
 from ..vad.base import VadSegment
+from .ja_progress import IntegratedProgress
 
 EDITOR = "K+3H+J2"
 
@@ -121,8 +122,11 @@ def run_worker(
             ),
             ("editing", ["-m", package + "editor_worker", request, result], env),
         ]
+        status = progress if isinstance(progress, IntegratedProgress) else None
         with log_path.open("w", encoding="utf-8") as log:
             for label, args, child_env in stages:
+                if status:
+                    status.start(label)
                 print(label, file=log, flush=True)
                 with subprocess.Popen(
                     [sys.executable, "-B", *args],
@@ -138,6 +142,8 @@ def run_worker(
                         for line in proc.stdout:
                             if label == "alignment" and line.strip().isdecimal():
                                 progress(int(line))
+                            elif status:
+                                status.receive(label, line)
                         proc.wait()
                     except BaseException:
                         if os.name == "posix":
@@ -153,9 +159,13 @@ def run_worker(
                     raise RuntimeError(
                         f"Japanese {label} worker exited {proc.returncode}. {tail} ({log_path})"
                     )
+                if status and label != "editing":
+                    status.finish(label)
         predictions = json.loads(result.read_text(encoding="utf-8"))
         if set(predictions) != {c["id"] for c in chunks}:
             raise ValueError("Japanese worker returned different chunk identifiers")
+        if status:
+            status.finish("editing")
         return predictions
 
 

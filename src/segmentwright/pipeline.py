@@ -1030,6 +1030,8 @@ def write_alignment_and_srt_artifacts(
             config.artifacts_dir / "integrated.json",
             dict(schema="segmentwright.integrated.v1", engine=info, chunks=chunks),
         )
+        if reporter is not None:
+            reporter.source_duration_sec = duration_sec
         ja_runtime.export_pair(
             config.output_path,
             format_srt(stable_cues, preserve_spaces=True),
@@ -1374,7 +1376,7 @@ def segment_and_align(
             ),
             requests,
             config.artifacts_dir / "external_logs" / f"integrated-{generation}.log",
-            lambda count: reporter.stage_progress(name, count, len(requests)),
+            ja_runtime.IntegratedProgress(reporter, name, len(requests)),
         )
     finally:
         lifecycle.record(**event, event="stop")

@@ -291,19 +291,29 @@ def _split_reply(data, current, site, clock, windows, memo):
     return (trial if reason == "split" else current), reason
 
 
-def process(data, clock, windows, recognize):
+def process(data, clock, windows, recognize, *, progress=None):
     """Single production path. Memoize only within one source and fixed signal set."""
     memo = {}
+    if progress:
+        progress("joint")
     plans = proposals(data)
     first = solve(data, plans, clock, windows, memo)
     count, actions = confirm(data, first, plans, recognize)
+    if progress:
+        progress("review")
     verified = solve(data, plans, clock, windows, memo) if actions else first
     reviewed, changes, rejected = apply_reviews(data, verified, clock, windows, memo)
     final = reviewed
     exchanges = []
-    for site in replies.candidates(data, reviewed["path"]):
+    # The candidate source is the fixed reviewed path, independent of trial results.
+    sites = list(replies.candidates(data, reviewed["path"]))
+    if progress:
+        progress("replies", 0, len(sites))
+    for site in sites:
         final, reason = _split_reply(data, final, site, clock, windows, memo)
         exchanges.append([*site[:4], reason])
+        if progress:
+            progress("replies", len(exchanges), len(sites))
     return dict(
         first=first,
         verified=verified,

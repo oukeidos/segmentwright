@@ -27,6 +27,7 @@ def predict(request: dict, folder: Path) -> dict:
     import numpy as np
 
     from .integrated import IntegratedEngine, finish
+    from .ja_progress import emit
 
     results, groups = {}, {}
     paths = {
@@ -35,6 +36,7 @@ def predict(request: dict, folder: Path) -> dict:
         if name not in ("moss_dir", "moss_lib", "kanaria")
     }
     with IntegratedEngine(**paths) as engine:
+        emit("draft")
         for index, chunk in enumerate(request["chunks"], start=1):
             key = chunk["id"]
             try:

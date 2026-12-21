@@ -1,5 +1,8 @@
 # Changelog
 
+## [Unreleased]
+- The CLI now shows progress through model loading, alignment, audio analysis and editing for Japanese integrated subtitles, along with elapsed time per stage and overall processing speed relative to real time.
+
 ## [0.5.0] - 2026-12-21
 - Japanese integrated segmentation now rechecks the audio to improve speaker attribution, line breaks, and cue boundaries without changing the transcript. It also adjusts the timing of neighboring cues together so replies are less likely to appear too early and subtitles are less likely to disappear mid-speech.
 - Japanese integrated exports now roll back changes to the speaker JSON file if replacing the SRT file fails.

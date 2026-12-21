@@ -52,6 +52,27 @@ onset repair, custom alignment backends and Ollama options do not apply. Empty c
 produce no cues. Chunks need enough audio for at least 500 ms per cue and 14 characters
 per second. Large transcript gaps and chunks spanning long musical sections warrant review.
 
+### Following an integrated run
+
+The CLI writes progress to stderr under the existing Japanese segmentation stage.
+The three numbered steps run in order.
+
+1. **Alignment and draft** shows model loading, then alignment and draft generation.
+   On Linux the ModernBERT counter advances as each model loads. The existing
+   chunk counter covers only chunks with text. A single chunk has no counter.
+2. **MOSS audio analysis** shows loading, then completed windows across the entire
+   source, including silent intervals. The count advances after each batch.
+3. **Editing and validation** shows transcript matching, speaker candidate review
+   by chunk, joint timing, selective Kanaria checks, 3H review and J2 reply trials.
+   A Kanaria check can examine multiple audio spans. J2 counts all trials, including
+   rejected ones. A skipped check or trial means there were no candidates.
+
+Each step reports elapsed wall time including worker startup and shutdown.
+The final speed is source duration divided by total elapsed run time, including
+any transcription in this run. For example, `2.00x realtime` means a ten-minute
+source took five minutes. The usual success line reports total elapsed time.
+The stage numbers, stdout and artifact schemas are unchanged.
+
 ### Short imported chunks
 
 With `--transcript`, the integrated engine checks the available audio before inference.

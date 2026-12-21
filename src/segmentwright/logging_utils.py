@@ -100,6 +100,7 @@ class ConsoleReporter:
         self._next_stage_index = 1
         self.stage_records: list[StageRecord] = []
         self.warning_count = 0
+        self.source_duration_sec: float | None = None
         self._last_progress: dict[str, tuple[int, int]] = {}
 
     @property
@@ -131,6 +132,9 @@ class ConsoleReporter:
         self._current_stage_start = time.monotonic()
         suffix = f" ({details})" if details else ""
         self._write(f"[{index}] {name}...{suffix}")
+
+    def detail(self, message: str) -> None:
+        self._write(f"  {message}")
 
     def stage_progress(
         self,
@@ -189,9 +193,10 @@ class ConsoleReporter:
         cue_count: int | None,
     ) -> None:
         result = "transcript" if cue_count is None else format_count(cue_count, "cue")
-        self._write(
-            f"Success: wrote {result} to {output_path} in {format_duration(self.elapsed_sec)}"
-        )
+        elapsed = self.elapsed_sec
+        if self.source_duration_sec and self.source_duration_sec > 0 and elapsed > 0:
+            self.detail(f"Overall speed {self.source_duration_sec / elapsed:.2f}x realtime")
+        self._write(f"Success: wrote {result} to {output_path} in {format_duration(elapsed)}")
         if artifacts_dir is not None:
             self._write(f"Artifacts: {artifacts_dir}")
 

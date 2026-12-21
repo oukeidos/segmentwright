@@ -17,12 +17,15 @@ import torch
 
 from ..models import verified_bytes
 from .integrated import correspondence, decoder, evidence, reassess
+from .ja_progress import emit, progress_pipe
 from .ja_runtime import display_rows
 
 
 def kanaria(root, audio, jobs):
     if not jobs:
+        emit("checks")
         return []
+    emit("loading")
     cmd = [
         str(root / "env/bin/python"),
         "-I",
@@ -30,14 +33,18 @@ def kanaria(root, audio, jobs):
         str(audio),
         str(root),
     ]
-    run = subprocess.run(
-        cmd,
-        input=json.dumps(jobs),
-        text=True,
-        stdout=subprocess.PIPE,
-        check=True,
-        timeout=max(120, 10 * len(jobs)),
-    )
+    with progress_pipe() as fds:
+        run = subprocess.run(
+            [*cmd, *map(str, fds)],
+            input=json.dumps(jobs),
+            text=True,
+            stdout=subprocess.PIPE,
+            pass_fds=fds,
+            check=True,
+            timeout=max(120, 10 * len(jobs)),
+        )
+    if not fds:
+        emit("checks", len(jobs), len(jobs))
     return json.loads(run.stdout)
 
 
@@ -50,7 +57,7 @@ def signal_reader(paths):
     return read
 
 
-def prepare(predictions, chunks, read, windows, clock, speaker):
+def prepare(predictions, chunks, read, windows, clock, speaker, *, progress=None):
     data = {}
     origin = 0
     for ch in sorted(chunks, key=lambda ch: ch["offset_ms"]):
@@ -105,7 +112,9 @@ def prepare(predictions, chunks, read, windows, clock, speaker):
         x["original"] = dict(frame, form=form)
         data[k] = x
     correspondence.map_windows(data, windows)
-    for k, x in data.items():
+    for index, (k, x) in enumerate(data.items()):
+        if progress:
+            progress("speaker", index, len(data))
         if not x["tokens"] or len(x["text"]) == 1:
             continue
         args = speaker, read(k), x["y"], x["mapped"], windows, x["off"]
@@ -119,6 +128,8 @@ def prepare(predictions, chunks, read, windows, clock, speaker):
         } - seen
         if want:
             x["extra"] = evidence.evidence(*args, want)
+    if progress:
+        progress("speaker", len(data), len(data))
     return data
 
 
@@ -131,8 +142,10 @@ def edit(predictions, chunks, read, windows, folder, recognize):
     def clock(k, form):
         return decoder.recalculate(read(k), form, models, settings)
 
-    data = prepare(predictions, chunks, read, windows, clock, speaker)
-    result = reassess.process(data, clock, lambda k: windows, recognize)
+    emit("mapping")
+    data = prepare(predictions, chunks, read, windows, clock, speaker, progress=emit)
+    result = reassess.process(data, clock, lambda k: windows, recognize, progress=emit)
+    emit("validate")
     final = result["final"]
     end = 0
     outputs = {}

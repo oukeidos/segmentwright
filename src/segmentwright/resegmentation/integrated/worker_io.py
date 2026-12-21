@@ -4,11 +4,13 @@ import io
 import json
 import os
 import subprocess
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 from selectors import EVENT_READ, DefaultSelector
 
 import numpy as np
+
+from ..ja_progress import progress_pipe
 
 
 def response(proc, name, timeout=180):
@@ -22,16 +24,18 @@ def response(proc, name, timeout=180):
 
 
 @contextmanager
-def child(python, script, *args, cpu=False):
+def child(python, script, *args, cpu=False, progress=False):
     env = dict(os.environ, HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
     if cpu:
         env.update(CUDA_VISIBLE_DEVICES="")
-    proc = subprocess.Popen(
-        [python, "-Bu", Path(__file__).with_name(script), *args],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        env=env,
-    )
+    with progress_pipe() if progress else nullcontext(()) as fds:
+        proc = subprocess.Popen(
+            [python, "-Bu", Path(__file__).with_name(script), *args, *map(str, fds)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            pass_fds=fds,
+            env=env,
+        )
     try:
         if response(proc, script).readline().strip() != b"ready":
             raise RuntimeError(f"Could not initialize {script}")
