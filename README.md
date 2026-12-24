@@ -6,10 +6,14 @@ An accurate transcript doesn't always make good subtitles. Speech recognizers ca
 
 Segmentwright separates transcription from subtitle layout and timing. Choose a recognizer for its text accuracy, then let Segmentwright split and align the subtitles locally against the recording.
 
-https://github.com/user-attachments/assets/ae0a4dcb-f4a2-4dc1-9d29-1edf70b8a2ec
+https://github.com/user-attachments/assets/081f1f20-3717-4947-8734-1b1eebb48663
 
 <p align="center">
-  <sub>Audio excerpt from <a href="https://mmsrv.ninjal.ac.jp/hogenrokuon_siryo/">京都市方言 (1969), 鳴門のみやげ話</a>, 国立国語研究所 (NINJAL), 上村幸雄 and 徳川宗賢. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Downmixed, amplified and subtitled for this comparison.</sub>
+  <sub>The scrolling text is one manually reviewed Japanese paragraph with no timestamps. The subtitles below show Segmentwright’s original output, including line breaks and timing.</sub>
+</p>
+
+<p align="center">
+  <sub>Audio excerpt from <a href="https://www.youtube.com/watch?v=4kEzR6UpPFc&amp;t=112s">【WBC】大谷翔平の打順は何番？井端監督も必ず悩む”特別枠もう1人招集したいあの選手は？”高木豊が考える2026年WBCスタメンを発表！</a> by 高木 豊 Takagi Yutaka (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). Sourced via <a href="https://huggingface.co/datasets/espnet/yodas3.1">YODAS v3.1</a> (<a href="https://www.isca-archive.org/interspeech_2026/chen26d_interspeech.html">Chen et al., 2026</a>, dataset under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Converted to mono, resampled, amplified, faded out and subtitled.</sub>
 </p>
 
 The default [speech and syntax editor](docs/SPEECH_SYNTAX.md) uses publicly available models for both languages. It checks speaker changes and grammatical boundaries to decide which words belong on each line, when to change screens and how long to show each cue. By default, you get a single SRT file.
