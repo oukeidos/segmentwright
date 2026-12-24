@@ -29,6 +29,7 @@ from .config import (
     expand_path,
     resolve_segmentation,
     validate_config,
+    validate_render_paths,
 )
 from .logging_utils import configure_logging
 from .pipeline import run_pipeline
@@ -46,15 +47,28 @@ def main(argv: list[str] | None = None) -> int:
         from .models import cli
 
         return cli(argv[1:])
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    render = argv[:1] == ["render"]
+    args = build_render_parser().parse_args(argv[1:]) if render else build_parser().parse_args(argv)
     config: AppConfig | None = None
     try:
+        if render:
+            configure_logging(args.verbose)
+            args.analysis = expand_path(args.analysis)
+            args.output = expand_path(args.output)
+            if args.artifacts is not None:
+                args.artifacts = expand_path(args.artifacts)
+            validate_render_paths(
+                args.analysis, args.output, artifacts=args.artifacts, overwrite=args.overwrite
+            )
+            from .speech_syntax.replay import render_file
+
+            render_file(args.analysis, args.output, args=args)
+            return 0
         config = build_config(args)
         configure_logging(config.verbose)
         return run_with_artifacts_policy(config)
     except Exception as exc:  # noqa: BLE001 - CLI must turn failures into messages.
-        if config is not None and config.verbose:
+        if args.verbose and (render or config is not None):
             traceback.print_exception(exc, file=sys.stderr)
             return 1
         print(f"segmentwright: {exc}", file=sys.stderr)
@@ -66,6 +80,7 @@ def run_with_artifacts_policy(config: AppConfig) -> int:
         config.input_path,
         config.output_path,
         config.transcript_path,
+        config.save_analysis,
         config.env_file,
         config.firered_vad_model_dir,
         config.cache_dir,
@@ -90,11 +105,75 @@ def run_validated_pipeline(config: AppConfig) -> int:
     return 0
 
 
+def add_layout_arguments(parser: argparse.ArgumentParser) -> None:
+    layout = parser.add_argument_group("Speech-syntax subtitle layout")
+    layout.add_argument(
+        "--max-chars-per-line",
+        type=int,
+        metavar="N",
+        help="Maximum displayed characters per line (1 to 255), including speaker markers.",
+    )
+    layout.add_argument(
+        "--max-lines", type=int, metavar="N", help="Maximum lines per subtitle cue (1 or 2)."
+    )
+    layout.add_argument(
+        "--max-cps",
+        type=float,
+        metavar="CPS",
+        help="Target maximum reading speed in characters per second (0.1 to 1000).",
+    )
+    layout.add_argument(
+        "--strict-cps",
+        action="store_true",
+        help="Fail if the reading speed limit cannot be met.",
+    )
+    layout.add_argument(
+        "--min-cue-duration",
+        type=float,
+        metavar="SEC",
+        help="Minimum cue duration in seconds (0.001 to 60, in millisecond steps).",
+    )
+    layout.add_argument(
+        "--max-cue-duration",
+        type=float,
+        metavar="SEC",
+        help="Maximum cue duration in seconds (0.001 to 60, in millisecond steps).",
+    )
+
+
+def build_render_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="segmentwright render",
+        description=(
+            "Generate one SRT from a saved speech-syntax analysis without the original media, "
+            "API keys or model inference."
+        ),
+    )
+    parser.add_argument(
+        "analysis", type=Path, metavar="ANALYSIS", help="File from --save-analysis."
+    )
+    parser.add_argument("output", type=Path, metavar="OUTPUT.srt")
+    add_layout_arguments(parser)
+    parser.add_argument(
+        "--speaker-markers",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Mark two-speaker SRT cues with '- '.",
+    )
+    parser.add_argument("--artifacts", type=Path, metavar="DIR", help="Keep diagnostics in DIR.")
+    parser.add_argument("--overwrite", action="store_true", help="Replace existing output files.")
+    parser.add_argument("--verbose", action="store_true", help="Show diagnostic details.")
+    return parser
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="segmentwright",
         description="Generate aligned SRT subtitles or a reusable transcript.",
-        epilog="Run segmentwright models --help for local model management.",
+        epilog=(
+            "Run segmentwright render --help to reuse a saved analysis, or "
+            "segmentwright models --help for local model management."
+        ),
     )
     asr.add_arguments(parser)
     parser.add_argument("input", type=Path)
@@ -192,6 +271,13 @@ def build_parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         default=True,
         help="Mark two-speaker SRT cues with '- ' in speech-syntax and ja-classic.",
+    )
+    add_layout_arguments(parser)
+    parser.add_argument(
+        "--save-analysis",
+        type=Path,
+        metavar="PATH",
+        help="Save speech-syntax analysis (gzipped JSON with transcript) for segmentwright render.",
     )
     parser.add_argument(
         "--transcript",
@@ -336,6 +422,13 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         if args.ja_classic_model_dir
         else None,
         speaker_markers=args.speaker_markers,
+        max_chars_per_line=args.max_chars_per_line,
+        max_lines=args.max_lines,
+        max_cps=args.max_cps,
+        strict_cps=args.strict_cps,
+        min_cue_duration=args.min_cue_duration,
+        max_cue_duration=args.max_cue_duration,
+        save_analysis=expand_path(args.save_analysis) if args.save_analysis else None,
         explicit_ollama_options=args.ollama_auto_pull
         or any(
             v is not None

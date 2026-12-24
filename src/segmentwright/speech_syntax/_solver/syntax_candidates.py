@@ -3,12 +3,15 @@ import itertools
 from .boundaries import blocks
 from .profile import profile
 from .syntax_cue import Cue
-from .syntax_graph import dims, edges
+from .syntax_graph import edges
 
 
 def cuespan(w, x, z):
-    m = profile(w).ms_per_char
-    return all(500 <= c.e - c.s <= 7000 and c.e - c.s >= m * (c.r - c.l) for c in z)
+    layout = profile(w)
+    return all(
+        max(layout.min_ms, layout.ms_per_char * (c.r - c.l)) <= c.e - c.s <= layout.max_ms
+        for c in z
+    )
 
 
 def enumerate_region(w, x, graph, t, index, p):
@@ -24,13 +27,13 @@ def enumerate_region(w, x, graph, t, index, p):
     frames = blocks(x)
     {u.b for u in old if u.b} & frames
     saved = oldset - {p} & frames
-    width = int(dims(w)[0].split("x")[0])
+    layout = profile(w)
 
     def available(a, b):
         for price, y in graph.allcost.get((a, b), ()):
-            if y == p:
+            if y == p or (y and layout.max_lines == 1):
                 continue
-            if max((b - y, y - a) if y else (b - a,)) > width:
+            if max((b - y, y - a) if y else (b - a,)) > layout.standard:
                 continue
             if not y and (not x.text[a:b].strip()):
                 continue
@@ -63,15 +66,15 @@ def enumerate_region(w, x, graph, t, index, p):
     if wrap:
         return
     r = old[1]
-    rate = profile(w).ms_per_char
+    rate = layout.ms_per_char
     for j in sorted(t for t in graph.points if left_index < t < h and t != p):
         if any(min(p, j) < u < max(p, j) for u in frames):
             continue
         if abs(x.T[j][0] - x.T[p][0]) > 1000:
             continue
         a, b = point(j)
-        low = s + max(500, rate * (j - left_index))
-        high = e - max(500, rate * (h - j))
+        low = s + max(layout.min_ms, rate * (j - left_index))
+        high = e - max(layout.min_ms, rate * (h - j))
         if high < low:
             continue
         finish = min(high, max(low, a))

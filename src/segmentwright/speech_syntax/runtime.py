@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..scribe.cohere.runtime import load_installation
+from ..subtitle_spec import Layout, resolve_spec
 from . import LAYOUTS, audio, text, text_models
 from .progress import IntegratedProgress as IntegratedProgress
 
@@ -23,14 +24,20 @@ def engine_info() -> dict:
     }
 
 
+def check_layout_runtime() -> None:
+    """The CPU layout workers run without any of the inference runtimes."""
+    for name in ("numba", "regex"):
+        if importlib.util.find_spec(name) is None:
+            raise RuntimeError(f"Speech layout requires {name}. Install the ja extra.")
+
+
 def runtime_paths(
     config: AppConfig, *, detail: Callable[[str], None] | None = None
 ) -> dict[str, str]:
     """Check all local runtimes before transcription. The pipeline adds the WAV path."""
     if config.language not in LAYOUTS:
         raise ValueError(f"Unsupported speech language: {config.language}")
-    if importlib.util.find_spec("numba") is None:
-        raise RuntimeError("Speech layout requires Numba. Install the ja extra.")
+    check_layout_runtime()
     device = "cuda" if config.device == "auto" else config.device
     if detail:
         detail(f"Checking Cohere runtime ({device})...")
@@ -72,16 +79,19 @@ def run_worker(
     return predictions
 
 
-def prediction(request: dict, language: str, data: dict) -> dict:
+def prediction(request: dict, language: str, data: dict, *, spec: Layout | None = None) -> dict:
     """Validate a complete relative timeline. Keep dialogue prefixes display-only."""
     from ._solver.unicode import units
 
     if language not in LAYOUTS:
         raise ValueError(f"Unsupported speech language: {language}")
-    width, standard = LAYOUTS[language]
+    layout = spec or resolve_spec(language)
+    width, standard = layout.standard, layout.ms_per_char
     ms_per_character = data.get("ms_per_character", standard)
     if type(ms_per_character) is not int or not 0 < ms_per_character <= standard:
         raise ValueError("Invalid speech reading time")
+    if layout.strict_cps and ms_per_character != standard:
+        raise ValueError("Strict CPS cannot be relaxed")
     source = request["text"]
     limit = request["duration_ms"]
     if type(limit) is not int or limit <= 0 or not source.strip():
@@ -101,11 +111,11 @@ def prediction(request: dict, language: str, data: dict) -> dict:
             i != position
             or not i < j <= len(source)
             or j not in boundaries
-            or (p and (not i < p < j or p not in boundaries))
+            or (p and (layout.max_lines == 1 or not i < p < j or p not in boundaries))
         ):
             raise ValueError(f"Invalid speech cue range at character {position}")
-        minimum = max(500, (j - i) * ms_per_character)
-        if start < previous_end or end > limit or not minimum <= end - start <= 7000:
+        minimum = max(layout.min_ms, (j - i) * ms_per_character)
+        if start < previous_end or end > limit or not minimum <= end - start <= layout.max_ms:
             raise ValueError(f"Invalid speech cue timing at character {i}")
 
         lines = [source[i:p], source[p:j]] if p else [source[i:j]]

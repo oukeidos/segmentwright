@@ -8,7 +8,6 @@ from collections import Counter, defaultdict
 import regex
 
 from . import returns as nu
-from . import syntax_graph as env45
 from .admission import admit
 from .boundaries import blocks
 from .coverage import clock, safe
@@ -17,7 +16,7 @@ from .profile import profile
 from .syntax_candidates import enumerate_region
 from .syntax_checks import cues
 from .syntax_cue import Cue
-from .syntax_graph import dims, edges, paid, read, root, shape, struct
+from .syntax_graph import dims, edges, paid, shape, struct
 from .unicode import View
 
 
@@ -371,18 +370,10 @@ def setup(w, ix):
 
     g.extra = set(extra)
     g.roles = x.ls[-1]
-    q = [
-        k
-        for k in read(root(w, d) / "diagnostics" / (w + ".json"))["diag"]
-        if k.get("kind") == "reserve"
-        and k["round"]
-        == max([1] + [i for i, o in enumerate(env45.stage(root(w, d), w), 1) if o["rebuild"]])
-    ]
     from .cost_audit import available
 
-    if q:
-        assert len(q) == 1
-        x.dead30 = q[0]["schedule"]
+    if "reserved_schedule" in s:
+        x.dead30 = s["reserved_schedule"]
     t = tuple(Cue(*c) for c in s["winner"])
     src = selection20.price(g, t)
     assert src and src["joint"] <= next(

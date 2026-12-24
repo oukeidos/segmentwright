@@ -7,6 +7,7 @@ from math import ceil
 
 from ..languages import LANGUAGES, join_text
 from ..speech_syntax import LAYOUTS
+from ..subtitle_spec import Layout
 from ..transcript import parse_plain_text_transcript
 from ..transcript_chunks import TranscriptChunksDocument, TranscriptChunksError
 
@@ -16,13 +17,17 @@ def editor_text(lines: list[str], language: str) -> str:
     return join_text(lines, language)
 
 
-def reading_rate(mode: str, language: str, relaxation: dict | None = None) -> Fraction:
+def reading_rate(
+    mode: str, language: str, relaxation: dict | None = None, *, spec: Layout | None = None
+) -> Fraction:
     """Keep exact character time even for layouts with a fractional CPS limit."""
     if mode == "ja-classic" and language == "ja" and relaxation is None:
         return Fraction(14)
     if mode == "speech-syntax" and language in LAYOUTS:
-        ms = LAYOUTS[language][1]
+        ms = spec.ms_per_char if spec else LAYOUTS[language][1]
         if relaxation is not None:
+            if spec and spec.strict_cps:
+                raise ValueError("Strict CPS cannot be relaxed")
             applied = relaxation.get("applied_ms_per_character")
             if (
                 relaxation.get("standard_ms_per_character") != ms
@@ -35,9 +40,9 @@ def reading_rate(mode: str, language: str, relaxation: dict | None = None) -> Fr
     raise ValueError(f"Unsupported editor or language: {mode}, {language}")
 
 
-def required_ms(chars: int, rate: Fraction) -> int:
+def required_ms(chars: int, rate: Fraction, minimum: int = 500) -> int:
     # A lower bound before the decoder chooses the number and layout of cues.
-    return max(500, ceil(chars * 1000 / rate)) if chars else 0
+    return max(minimum, ceil(chars * 1000 / rate)) if chars else 0
 
 
 def repair_import(
@@ -49,6 +54,7 @@ def repair_import(
 ):
     """Keep as many boundaries as possible. Never cross a gap or an empty middle chunk."""
     chunks = document.chunks
+    # Keep audio chunks and speaker observations independent of display overrides.
     rate = reading_rate(mode, language)
 
     def minimum(chars):

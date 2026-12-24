@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Set line width, line count, reading speed and cue duration in `speech-syntax`. Use `--strict-cps` to enforce the reading speed limit.
+- Save a reusable analysis with `--save-analysis FILE`. Run `segmentwright render FILE OUTPUT.srt` to try new layouts on the CPU without the recording or another model run.
+
 - The new default `speech-syntax` editor uses public audio and syntax models for ten source languages. Run `segmentwright --list-asr` to check recognizer support. Follow the [speech and syntax setup](docs/SPEECH_SYNTAX.md) for CUDA (default) or CPU.
 - Add language packs with `python -m segmentwright.speech_syntax.text_models --language CODE` or `--all`. Without a selection the installer still installs Japanese and English. Very dense chunks can now relax reading time while preserving speaker boundaries. The editor reports each relaxation.
 - `--device cpu` runs local Cohere transcription and all default editor models on CPU. GPU upgrades need a CUDA build of UDMono in the separate `udmono-cuda` environment. Use `--speech-batch-size` to limit MOSS and Cohere verification memory.

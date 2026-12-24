@@ -14,10 +14,11 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Lock
 
+from ..subtitle_spec import Layout, resolve_spec
 from ..worker_progress import Receiver, forward
-from . import LAYOUTS, audio, text
+from . import LAYOUTS as LAYOUTS
+from . import audio, text
 from .progress import IntegratedProgress, phase
 from .runtime import prediction
 
@@ -66,16 +67,100 @@ def _inputs(root: Path, source: Path, requests: list[dict], language: str) -> di
     return texts
 
 
-def _limits(root: Path, texts: dict[str, str], width: int) -> dict[str, list[int]]:
+def _limits(root: Path, texts: dict[str, str], dim: str) -> dict[str, list[int]]:
     limits = {}
     for key, raw in texts.items():
-        path = root / "layout/result" / f"{width}x2/sound/03" / key / "3.json.gz"
+        path = root / "layout/result" / f"{dim}/sound/03" / key / "3.json.gz"
         with gzip.open(path, "rb") as stream:
             table = json.load(stream)["table"]
         if hashlib.sha256(raw.encode()).hexdigest() != table["text"]:
             raise RuntimeError("Acoustic timeline does not match transcript")
         limits[key] = sorted({0, len(raw), *map(int, table["turn"]), *table["split"]})
     return limits
+
+
+def _executor(root: Path, log, log_path: Path, paths: dict[str, str]):
+    device = paths.get("device", "cpu")
+    batch = paths.get("batch_size", "")
+    env = os.environ.copy()
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "HF_TOKEN"):
+        env.pop(name, None)
+    env.update(
+        PYTHONPATH=str(Path(__file__).resolve().parents[2]),
+        OPENBLAS_NUM_THREADS="1",
+        OMP_NUM_THREADS="1",
+        NUMEXPR_NUM_THREADS="1",
+        TMPDIR=str(root),
+        PYTHONHASHSEED="0",
+    )
+
+    if device == "cpu":
+        env["CUDA_VISIBLE_DEVICES"] = ""
+
+    def execute(stage: str, key: str = "", *, receive: Receiver | None = None) -> None:
+        args = [
+            sys.executable,
+            "-B",
+            "-m",
+            "segmentwright.speech_syntax.worker",
+            stage,
+            paths.get("cohere_host", ""),
+            key,
+        ]
+        worker_env = env
+        if stage == "observe":
+            args.extend((device, batch))
+            if device == "cpu":
+                worker_env = dict(env, OMP_NUM_THREADS=os.getenv("OMP_NUM_THREADS", "4"))
+        log.write(f"Starting {stage} {key}\n".encode())
+        log.flush()
+        with forward(worker_env, receive) as fds:
+            result = subprocess.run(
+                args,
+                cwd=root,
+                env=worker_env,
+                pass_fds=fds,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+        if result.returncode:
+            error = root / "errors" / f"{key}.json"
+            if error.is_file():
+                detail = json.loads(error.read_bytes())["message"]
+                raise ValueError(f"Chunk {key} cannot fit the requested subtitle layout. {detail}")
+            raise RuntimeError(
+                f"Speech editor {stage} failed for chunk {key or 'batch'}. See {log_path}"
+            )
+
+    return execute
+
+
+def _result(root, key, request, lang, spec, log):
+    data = json.loads((root / "result" / f"{key}.json").read_bytes())
+    pred = prediction(request, lang, data, spec=spec)
+    if relaxation := pred.get("reading_time_relaxation"):
+        log.write(json.dumps({"chunk": key, **relaxation}).encode() + b"\n")
+    return pred
+
+
+def render_saved(root, requests, lang, spec, log_path, progress):
+    """Run only CPU display search and syntax validation on restored decisions."""
+
+    def render(key):
+        execute("display", key)
+        execute("syntax", key)
+
+    with log_path.open("wb") as log, ThreadPoolExecutor(max_workers=3) as pool:
+        execute = _executor(root, log, log_path, {})
+        jobs = {pool.submit(render, key): (key, request) for key, request in requests.items()}
+        result = {}
+        for job in as_completed(jobs):
+            job.result()
+            key, request = jobs[job]
+            result[key] = _result(root, key, request, lang, spec, log)
+            progress(len(result))
+        return result
 
 
 def run(
@@ -89,52 +174,9 @@ def run(
     with TemporaryDirectory(prefix="speech-syntax-") as tmp, log_path.open("ab") as log:
         root = Path(tmp).resolve()
         texts = _inputs(root, Path(paths["audio"]), requests, lang)
-        env = os.environ.copy()
-        for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "HF_TOKEN"):
-            env.pop(name, None)
-        env.update(
-            PYTHONPATH=str(Path(__file__).resolve().parents[2]),
-            OPENBLAS_NUM_THREADS="1",
-            OMP_NUM_THREADS="1",
-            NUMEXPR_NUM_THREADS="1",
-            TMPDIR=tmp,
-            PYTHONHASHSEED="0",
-        )
-
-        if device == "cpu":
-            env["CUDA_VISIBLE_DEVICES"] = ""
-
-        def execute(stage: str, key: str = "", *, receive: Receiver | None = None) -> None:
-            args = [
-                sys.executable,
-                "-B",
-                "-m",
-                "segmentwright.speech_syntax.worker",
-                stage,
-                paths["cohere_host"],
-                key,
-            ]
-            worker_env = env
-            if stage == "observe":
-                args.extend((device, batch))
-                if device == "cpu":
-                    worker_env = dict(env, OMP_NUM_THREADS=os.getenv("OMP_NUM_THREADS", "4"))
-            log.write(f"Starting {stage} {key}\n".encode())
-            log.flush()
-            with forward(worker_env, receive) as fds:
-                result = subprocess.run(
-                    args,
-                    cwd=root,
-                    env=worker_env,
-                    pass_fds=fds,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                )
-            if result.returncode:
-                raise RuntimeError(
-                    f"Speech editor {stage} failed for chunk {key or 'batch'}. See {log_path}"
-                )
+        execute = _executor(root, log, log_path, paths)
+        spec = Layout(**json.loads(paths["layout"])) if "layout" in paths else resolve_spec(lang)
+        dim = spec.widths()[0]
 
         try:
             audio.prepare(
@@ -146,7 +188,7 @@ def run(
                 paths={
                     k: Path(v)
                     for k, v in paths.items()
-                    if k not in ("language", "device", "batch_size")
+                    if k not in ("language", "device", "batch_size", "layout", "save_analysis")
                 },
             )
         except RuntimeError as exc:
@@ -164,19 +206,22 @@ def run(
         # Keep memory bounded when processing a feature-length source.
         with ThreadPoolExecutor(max_workers=min(3, len(texts))) as pool:
             with phase(status, "layout") as receive:
-                counts = {"acoustics": 0, "display": 0}
-                lock = Lock()
 
-                def layout(key: str) -> None:
-                    for stage in ("acoustics", "display"):
-                        execute(stage, key)
+                def stage(name: str) -> None:
+                    jobs = [pool.submit(execute, name, key) for key in texts]
+                    for done, job in enumerate(as_completed(jobs), 1):
+                        job.result()
                         if receive:
-                            with lock:
-                                counts[stage] += 1
-                                receive(stage, counts[stage], len(texts))
+                            receive(name, done, len(texts))
 
-                list(pool.map(layout, texts))
-                limits = _limits(root, texts, LAYOUTS[lang][0])
+                # No display override is visible to ASR, audio or speaker search.
+                stage("acoustics")
+                _write(
+                    root / "chunks.json",
+                    dict(language=lang, keys=list(texts), layout=spec._asdict()),
+                )
+                stage("display")
+                limits = _limits(root, texts, dim)
             with phase(status, "udmono"):
                 for key, words in text.dependencies(texts, limits, lang, device=device).items():
                     _write(root / "tokens" / f"{key}.json", words)
@@ -189,10 +234,12 @@ def run(
                 for job in as_completed(jobs):
                     job.result()
                     key, request = jobs[job]
-                    data = json.loads((root / "result" / f"{key}.json").read_bytes())
-                    result[request["id"]] = prediction(request, lang, data)
-                    if relaxation := result[request["id"]].get("reading_time_relaxation"):
-                        log.write(json.dumps({"chunk": key, **relaxation}).encode() + b"\n")
+                    pred = _result(root, key, request, lang, spec, log)
+                    if paths.get("save_analysis"):
+                        from .analysis_store import capture
+
+                        pred["_analysis"] = capture(root, key, dim, request)
+                    result[request["id"]] = pred
                     progress(len(result))
                 # Report jobs in completion order but deliver subtitles in source order.
                 return {item["id"]: result[item["id"]] for item in requests}

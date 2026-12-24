@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from .capacity import DisplayCapacityError
 from .joint import Joint
 
 VARIANTS = ("base", "repair", "rank")
@@ -67,7 +68,7 @@ def build(self):
         options = []
         for i in range(j - 1, -1, -1):
             left_index = pts[i]
-            if r - left_index > self.h * w:
+            if r - left_index > self.max_chars:
                 break
             breaks = [p for p in range(left_index + 1, r) if p in x.turns]
             if len(breaks) >= self.h:
@@ -76,7 +77,7 @@ def build(self):
                 (a for a, b, v in self.time_support[left_index:r] if v), default=x.T[left_index][0]
             )
             z = max((b for a, b, v in self.time_support[left_index:r] if v), default=x.T[r - 1][1])
-            if z - a > 9600 and r - left_index > 2 and options:
+            if z - a > max(9600, self.max_ms) and r - left_index > 2 and options:
                 break
             shapes = []
             if (left_index, r) in line:
@@ -121,7 +122,8 @@ def build(self):
                 cost2, b2 = shapes[1]
                 fee = correction(suspects, b if variant == "base" else b2)
                 self.spare[r].append((cost2 + common + fee, left_index, r, b2, a, z))
-        assert options, (x.w, self.dim, r)
+        if not options:
+            raise DisplayCapacityError(f"No usable {self.dim} screen ending at character {r}")
         top = sorted(options, key=lambda e: (e[0] / (e[2] - e[1]), e[1]))
         keep = list(
             dict.fromkeys(
@@ -142,7 +144,7 @@ class FixedJoint(Joint):
     build = build
     expand = Joint.expand
 
-    def __init__(self, x, dim="16x2", mode="multi", variant="repair"):
+    def __init__(self, x, dim=None, mode="multi", variant="repair"):
         self.variant = variant
         self.detail = []
         self.track = []

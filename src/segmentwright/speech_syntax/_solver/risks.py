@@ -304,12 +304,13 @@ def inspect_path(x, idx, path, previous=None):
 
 def _valid(x, path, dim):
     width, height = map(int, dim.split("x"))
-    rate = profile(x.w).ms_per_char
+    layout = profile(x.w)
     cur = last = 0
     for c in path:
         if not (cur == c.l < c.r <= x.N and last <= c.s < c.e <= x.D):
             return "range"
-        if not max(500, rate * (c.r - c.l)) <= c.e - c.s <= 7000:
+        minimum = max(layout.min_ms, layout.ms_per_char * (c.r - c.l))
+        if not minimum <= c.e - c.s <= layout.max_ms:
             return "exposure"
         if c.b and (height < 2 or not c.l < c.b < c.r):
             return "line"

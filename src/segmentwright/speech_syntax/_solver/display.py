@@ -10,13 +10,16 @@ from . import risks as risk
 from .alternatives import transfers
 from .cost_audit import breakdown
 from .graph import sha
+from .profile import profile
 from .rebuild import Screen
 from .scope import W
 from .selection import decide
 from .speech import canonical, read, stamp, store, table
 
 
-def render(w, arm, root=None, dim="16x2", dest=None, caps=None):
+def render(w, arm, root=None, dim=None, dest=None, caps=None):
+    if dim is None:
+        dim = profile(w).widths()[0]
     dest = root if dest is None else dest
     t = time.perf_counter()
     cpu = time.process_time()
@@ -111,6 +114,10 @@ def render(w, arm, root=None, dim="16x2", dest=None, caps=None):
         r.investigations.clear()
         r.origin.clear()
         audit += time.perf_counter() - ta
+    # A late rebuild can reserve time twice in the same round. Syntax must
+    # replay the schedule of the final screen graph, including a fresh start.
+    if hasattr(r, "dead30"):
+        stages[-1]["reserved_schedule"] = r.dead30
     stat = dict(
         w=w,
         arm=arm,

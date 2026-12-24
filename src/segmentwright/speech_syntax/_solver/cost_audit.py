@@ -1,29 +1,11 @@
 from . import display_checks as bc
-from .profile import profile
+from .timing import options
 
 
 def timing(x, c, a, z, ts, prior, short, extra):
     left_index, r, s, e, b = c
-    m = max(500, profile(x.w).ms_per_char * (r - left_index))
-    goal = max(1000, m)
-    head = max(0, a - 120)
-    future = ts[r] if r < x.N else x.D
-    tail = min(x.D, z + 240, max(future - 120, z) if future >= z else x.D)
-    t = max(prior, min(head, x.D - goal))
-    opts = {
-        (t, min(x.D, t + 7000, max(t + goal, tail))),
-        (max(t, min(a, x.D - m)), min(x.D, t + 7000, max(t + m, z))),
-    }
-    if r in extra or left_index in extra or (m < 1000 and z - a < 1000):
-        v = max(prior, min(head, z - goal))
-        opts.add((v, min(x.D, v + 7000, max(v + goal, z))))
-        if r in extra:
-            target = min(z + 240, future)
-            opts.add((max(prior, min(head, target - goal)), min(target, x.D)))
-    from .reserve import add
-
-    opts.update(add(x, left_index, r, a, z, ts, prior))
-    assert (s, e) in opts and prior <= s and (e <= x.D) and (m <= e - s <= 7000)
+    opts, goal = options(x, left_index, r, a, z, ts, prior, extra)
+    assert (s, e) in opts
     d = e - s
     return (
         (4200 * max(0, ts[b] - s - 650) if b in x.turns else 0)
@@ -89,24 +71,6 @@ def breakdown(x, arm, meta, k, ts, support, static):
 
 
 def available(x, c, a, z, ts, prior, short, extra):
-    left_index, r, s, e, b = c
-    m = max(500, profile(x.w).ms_per_char * (r - left_index))
-    goal = max(1000, m)
-    head = max(0, a - 120)
-    future = ts[r] if r < x.N else x.D
-    tail = min(x.D, z + 240, max(future - 120, z) if future >= z else x.D)
-    t = max(prior, min(head, x.D - goal))
-    opts = {
-        (t, min(x.D, t + 7000, max(t + goal, tail))),
-        (max(t, min(a, x.D - m)), min(x.D, t + 7000, max(t + m, z))),
-    }
-    if r in extra or left_index in extra or (m < 1000 and z - a < 1000):
-        v = max(prior, min(head, z - goal))
-        opts.add((v, min(x.D, v + 7000, max(v + goal, z))))
-        if r in extra:
-            target = min(z + 240, future)
-            opts.add((max(prior, min(head, target - goal)), min(target, x.D)))
-    from .reserve import add
-
-    opts.update(add(x, left_index, r, a, z, ts, prior))
-    return sorted(((i, j) for i, j in opts if prior <= i and j <= x.D and (m <= j - i <= 7000)))
+    left, right, *_ = c
+    opts, _ = options(x, left, right, a, z, ts, prior, extra)
+    return sorted(opts)

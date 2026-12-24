@@ -5,7 +5,11 @@ editor for [ten languages](../README.md#source-languages). It works with Gemini,
 source and saved transcript JSON. The editor uses public models. You can set it
 up without a GitHub login, the private Japanese bundle or Ollama.
 
-**You need the full local Scribe Cohere worker even with `--transcript`.**
+To change an existing layout from a saved analysis, skip model setup and
+[render another SRT](#layout-options). The CPU search uses the main Python
+environment with the `ja` extra for all ten source languages.
+
+**Initial analysis needs the full local Scribe Cohere worker even with `--transcript`.**
 The supplied transcript provides the words. The editor runs Cohere on short
 audio excerpts to check proposed boundaries. Installing the standalone
 alignment worker alone leaves this step unavailable.
@@ -199,7 +203,7 @@ the ASR result for the same audio.
 The editor checks speech activity, speaker changes, punctuation probabilities
 and grammatical dependencies. It can move input line breaks. It joins input
 lines with a space except in Japanese and Mandarin. It preserves spaces inside
-a line. Each cue uses one or two lines and lasts between 0.5 and 7 seconds.
+a line. By default each cue uses one or two lines and lasts between 0.5 and 7 seconds.
 
 | Code | UDMono pack | Maximum characters per line | Target time per source character |
 | --- | --- | ---: | ---: |
@@ -229,6 +233,47 @@ paths for that chunk. Check warnings and the `reading_time_relaxation` field
 in `speech-syntax.json` with `--artifacts DIR`. Review dense chunks before use.
 A chunk shorter than 500 ms may require a contiguous neighbor. If even the
 minimum cue duration or line width cannot be satisfied, check the input timing.
+
+### Layout options
+
+Use these flags on the initial subtitle command or on `segmentwright render`.
+Each invocation takes unspecified values from the source language defaults above.
+
+| Option | Accepted values | Effect |
+| --- | --- | --- |
+| `--max-chars-per-line` | 1–255 | Count Unicode code points including spaces. Two-speaker layouts reserve space for the `- ` prefixes even if you hide them at export. |
+| `--max-lines` | 1 or 2 | In single-line mode a required speaker change starts a separate cue. |
+| `--max-cps` | 0.1–1000 | Count original characters, including spaces, without added dialogue prefixes. Round the time per character up to a whole millisecond. |
+| `--strict-cps` | Flag | Require the selected speed limit or the language default. A very long word may need a break at a grapheme boundary. |
+| `--min-cue-duration` | 0.001–60 seconds | Require at least this duration, in whole milliseconds. |
+| `--max-cue-duration` | 0.001–60 seconds | Require at most this duration. Must be at least the minimum. |
+
+Width, line count and duration bounds are mandatory. Only reading speed can
+relax, and only without `--strict-cps`. If the editor finds no complete path,
+it reports the failing chunk and leaves the SRT untouched. Try a wider line,
+a second line or a shorter minimum duration. Changing these options keeps
+the analyzed audio chunks and speaker decisions fixed.
+
+For example, save the default SRT and its analysis before trying tighter limits.
+
+```bash
+segmentwright lecture.wav full.srt --asr cohere --language ja --save-analysis lecture.sw.gz
+segmentwright render lecture.sw.gz short.srt --max-chars-per-line 14 --max-cue-duration 4
+segmentwright render lecture.sw.gz fixed.srt --min-cue-duration 0.6 --max-cps 12 --strict-cps
+```
+
+The saved file uses versioned gzip-compressed JSON lines. It includes source
+text, short retranscriptions, speaker and alignment data, punctuation scores
+and grammatical dependencies. Keep it private. It omits media samples, model
+weights and API keys. Keep the file with the same editor version for
+reproducibility. Changes to the transcript, input language or recording
+require fresh analysis. Saving is opt-in and independent of the ASR cache.
+
+`render` runs the CPU layout and final syntax checks. It does not transcribe,
+open the recording, redetect speakers or call a model. It writes one SRT per
+invocation. To inspect the chosen layout, pass `--artifacts DIR` and open
+`speech-syntax.json` and `speakers.json`. Use a separate directory for each
+layout. Run `segmentwright render --help` for the full command.
 
 ### How the editor chooses a layout
 

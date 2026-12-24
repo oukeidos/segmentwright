@@ -6,6 +6,8 @@ import numpy as np
 from numba import njit, types
 from numba.typed import List
 
+from ...subtitle_spec import MAX_CUE_MS, MIN_CUE_MS
+
 INF = 1 << 57
 # Cost, end, short flag, predecessor, route and three pairs of display times.
 FIELDS = 11
@@ -13,12 +15,12 @@ MAX_EXITS = 5**3
 
 
 @njit(cache=True)
-def _times(edge, prior, brief, limit, duration, options):
+def _times(edge, prior, brief, limit, duration, maximum, options):
     """Propose at most five clocks, in preference order for exact ties."""
     cost, minimum, onset, offset, future, speaker, extra, extra_end = edge
-    if minimum > duration - prior:
+    if minimum > maximum or minimum > duration - prior:
         return 0
-    goal = max(1000, minimum)
+    goal = min(maximum, max(1000, minimum))
     head = max(0, onset - 120)
     tail = min(duration, offset + 240)
     if future >= offset:
@@ -28,17 +30,17 @@ def _times(edge, prior, brief, limit, duration, options):
     if prior + minimum <= limit and max(start + goal, tail) > limit:
         a = min(start, limit - minimum)
         options[n, 0] = a
-        options[n, 1] = min(limit, a + 7000, max(a + minimum, offset))
+        options[n, 1] = min(limit, a + maximum, max(a + minimum, offset))
         n += 1
     options[n, 0] = start
-    options[n, 1] = min(duration, start + 7000, max(start + goal, tail))
+    options[n, 1] = min(duration, start + maximum, max(start + goal, tail))
     options[n + 1, 0] = max(start, min(onset, duration - minimum))
-    options[n + 1, 1] = min(duration, start + 7000, max(start + minimum, offset))
+    options[n + 1, 1] = min(duration, start + maximum, max(start + minimum, offset))
     n += 2
     if extra:
         a = max(prior, min(head, offset - goal))
         options[n, 0] = a
-        options[n, 1] = min(duration, a + 7000, max(a + goal, offset))
+        options[n, 1] = min(duration, a + maximum, max(a + goal, offset))
         n += 1
         if extra_end:
             stop = min(offset + 240, future)
@@ -48,7 +50,7 @@ def _times(edge, prior, brief, limit, duration, options):
     for i in range(n):
         a, b = options[i, 0], options[i, 1]
         span = b - a
-        if span < minimum or span > 7000 or b > duration:
+        if span < minimum or span > maximum or b > duration:
             options[i, 1] = -1
             continue
         options[i, 2] = (
@@ -67,7 +69,9 @@ def _times(edge, prior, brief, limit, duration, options):
 
 
 @njit(cache=True)
-def _walk(edges, limits, duration, route, rid, entries, exits, count, scratch, slots, options):
+def _walk(
+    edges, limits, duration, maximum, route, rid, entries, exits, count, scratch, slots, options
+):
     """Merge identical (end, brief) states in first-encounter order."""
     work = 0
     previous = entries
@@ -79,7 +83,7 @@ def _walk(edges, limits, duration, route, rid, entries, exits, count, scratch, s
         filled = count if last else 0
         for i in range(n):
             prior = previous[i]
-            num = _times(edges[sid], prior[1], prior[2], limits[sid], duration, options)
+            num = _times(edges[sid], prior[1], prior[2], limits[sid], duration, maximum, options)
             work += num
             for k in range(num):
                 a, b = options[k, 0], options[k, 1]
@@ -125,6 +129,7 @@ def _tails(
     edges,
     limits,
     duration,
+    maximum,
     paths,
     bounds,
     starts,
@@ -232,7 +237,7 @@ def _tails(
             filled = 0
             for j in range(n):
                 row = scratch[step, j]
-                num = _times(edges[sid], row[1], row[2], limits[sid], duration, options)
+                num = _times(edges[sid], row[1], row[2], limits[sid], duration, maximum, options)
                 counts[2] += num
                 for k in range(num):
                     b = options[k, 1]
@@ -277,13 +282,30 @@ def _ints(seq):
 class Plan:
     state_limit = 2_000_000
 
-    def __init__(self, ms, rows, times, flags, prices, gaps, initial, bundles, *, rate, width):
+    def __init__(
+        self,
+        ms,
+        rows,
+        times,
+        flags,
+        prices,
+        gaps,
+        initial,
+        bundles,
+        *,
+        rate,
+        width,
+        min_ms=MIN_CUE_MS,
+        max_ms=MAX_CUE_MS,
+    ):
         self.duration = ms = int(ms)
         self.width = width
+        self.max_ms = max_ms
         self.size = n = len(times) - 1
         if (
             rate <= 0
             or width <= 0
+            or not 0 < min_ms <= max_ms
             or rate * width >= 2**31
             or n < 1
             or not 0 <= ms < (2**31 - 1) // 2
@@ -308,9 +330,9 @@ class Plan:
                 raise ValueError("Invalid screen bounds")
             cost = int(price + sums[r - 1] - sums[left] - prices[b] + gaps[b])
             self.screens.append((cost, left, r, b, a, z))
-            if z - a <= 30000:
+            if z - a <= max(30000, max_ms):
                 self.candidates[left].append(sid)
-            minimum = max(500, (r - left) * rate)
+            minimum = max(min_ms, (r - left) * rate)
             extra = (flags[left] | flags[r]) & 1 or (minimum < 1000 and z - a < 1000)
             edges.append(
                 (
@@ -347,7 +369,7 @@ class Plan:
             starts[left].append(rid)
             self.ending[end].append(rid)
             positions.append(end)
-            target = max(1000, edges[route[0]][1])
+            target = min(max_ms, max(1000, edges[route[0]][1]))
             head = min(a - 120, ms - target, z - target, times[r] - target)
             self.earliest[left] = min(self.earliest[left], max(0, head))
         self.paths = _ints([route + (-1,) * (3 - len(route)) for route in self.routes]).reshape(
@@ -364,7 +386,7 @@ class Plan:
                 limit = latest[positions[rid]]
                 for sid in self.routes[rid]:
                     cost, minimum, a, z = edges[sid][:4]
-                    value += cost + 5000 * max(0, z - a - 7000)
+                    value += cost + 5000 * max(0, z - a - max_ms)
                     limit -= minimum
                 bounds[rid] = value
                 lower[pos] = min(lower[pos], value)
@@ -421,6 +443,7 @@ class Plan:
             self.edges,
             self.limits,
             self.duration,
+            self.max_ms,
             route,
             rid,
             entries,
@@ -500,6 +523,7 @@ class Plan:
                     self.edges,
                     self.limits,
                     self.duration,
+                    self.max_ms,
                     self.paths,
                     self.bounds,
                     self.starts,

@@ -106,6 +106,13 @@ class AppConfig:
     verbose: bool = False
     transcribe_only: bool = False
     scribe: ScribeConfig | None = None
+    max_chars_per_line: int | None = None
+    max_lines: int | None = None
+    max_cps: float | None = None
+    min_cue_duration: float | None = None
+    max_cue_duration: float | None = None
+    strict_cps: bool = False
+    save_analysis: Path | None = None
 
     @property
     def source(self) -> str:
@@ -132,11 +139,131 @@ class AppConfig:
         return None
 
 
+def _validate_destination(
+    path: Path, label: str, *, overwrite: bool, protected: tuple[Path | None, ...]
+) -> None:
+    exists = path.exists()
+    if path.is_symlink() or (exists and not path.is_file()):
+        raise ValueError(f"{label} requires a regular file path without a symlink: {path}")
+    if exists and not overwrite:
+        raise ValueError(f"{label} already exists. Pass --overwrite to replace it: {path}")
+    for parent in path.parents:
+        if parent.is_dir():
+            break
+        if parent.exists() or parent.is_symlink():
+            raise ValueError(f"{label} needs a directory at {parent}")
+
+    dest = path.resolve()
+    for other in protected:
+        if other is None:
+            continue
+        source = other.resolve()
+        if (
+            dest.is_relative_to(source)
+            or source.is_relative_to(dest)
+            or (exists and source.exists() and dest.samefile(source))
+        ):
+            raise ValueError(f"{label} conflicts with a job path: {other}")
+
+
+_RENDER_ARTIFACTS = ("speech-syntax.json", "speakers.json", "speech-syntax.log")
+
+
+def validate_render_paths(
+    analysis: Path, output: Path, *, artifacts: Path | None, overwrite: bool
+) -> None:
+    if not analysis.is_file():
+        raise ValueError(f"Expected a saved analysis file: {analysis}")
+    if output.suffix.lower() != ".srt":
+        raise ValueError(f"Output path must end with .srt: {output}")
+    _validate_destination(output, "Output", overwrite=overwrite, protected=(analysis,))
+    if artifacts is None:
+        return
+    if artifacts.exists() and not artifacts.is_dir():
+        raise ValueError(f"Expected an artifacts directory: {artifacts}")
+    if artifacts.is_dir() and not overwrite and any(artifacts.iterdir()):
+        raise ValueError(
+            f"Artifacts directory is not empty. Pass --overwrite to use it: {artifacts}"
+        )
+    protected = (analysis, output)
+    for name in _RENDER_ARTIFACTS:
+        path = artifacts / name
+        _validate_destination(path, name, overwrite=overwrite, protected=protected)
+        protected += (path,)
+
+
+# Leave room for an explicitly saved analysis alongside the run diagnostics.
+_SPEECH_ARTIFACTS = (
+    *_RENDER_ARTIFACTS,
+    "alignment.json",
+    "asr",
+    "chunk_manifest.json",
+    "chunk_qa.json",
+    "chunks",
+    "errors.json",
+    "external_logs",
+    "external_transcript",
+    "final_assembly.json",
+    "gemini_calls",
+    "media.json",
+    "model_lifecycle.json",
+    "qa_report.json",
+    "resegmentation",
+    "retry_chunks",
+    "retry_trace.json",
+    "run_config.json",
+    "run_summary.json",
+    "source.wav",
+    "token_usage.json",
+    "transcripts.json",
+    "vad.json",
+)
+
+
+def _validate_layout(config: AppConfig, *, transcript_language_pending: bool) -> None:
+    if config.transcribe_only or config.segmentation not in (None, "speech-syntax"):
+        for option in (
+            "max_chars_per_line",
+            "max_lines",
+            "max_cps",
+            "min_cue_duration",
+            "max_cue_duration",
+            "save_analysis",
+        ):
+            if getattr(config, option) is not None:
+                raise ValueError(f"--{option.replace('_', '-')} requires the speech-syntax editor")
+        if config.strict_cps:
+            raise ValueError("--strict-cps requires the speech-syntax editor")
+        return
+    if not transcript_language_pending:
+        from .subtitle_spec import resolve_spec
+
+        resolve_spec(config.language, config)
+    if config.save_analysis is not None:
+        _validate_destination(
+            config.save_analysis,
+            "--save-analysis",
+            overwrite=config.overwrite,
+            protected=(
+                config.input_path,
+                config.output_path,
+                config.transcript_path,
+                config.prompt_file,
+                config.env_file,
+                config.scribe.fallback_env_file if config.scribe else None,
+                config.firered_vad_model_dir,
+                config.resolved_cache_dir,
+                *(config.artifacts_dir / name for name in _SPEECH_ARTIFACTS),
+            ),
+        )
+
+
 def resolve_segmentation(
     config: AppConfig, *, transcript_language_pending: bool = False
 ) -> AppConfig:
     """Validate the selected editor using the effective transcript language."""
     mode = config.segmentation if config.segmentation is not None else DEFAULT_SEGMENTATION
+    _validate_layout(config, transcript_language_pending=transcript_language_pending)
     if config.speech_batch_size is not None:
         if config.transcribe_only or mode != "speech-syntax":
             raise ValueError("--speech-batch-size requires the speech-syntax editor")
@@ -253,6 +380,12 @@ def validate_config(config: AppConfig) -> None:
     if config.language not in SUPPORTED_LANGUAGES:
         supported = ", ".join(sorted(SUPPORTED_LANGUAGES))
         raise ValueError(f"Invalid language {config.language!r}; expected one of: {supported}")
+
+    _validate_layout(
+        config,
+        transcript_language_pending=config.transcript_path is not None
+        and not config.language_explicit,
+    )
 
     if config.alignment_model is not None and not config.alignment_model.strip():
         raise ValueError("--alignment-model must not be empty")

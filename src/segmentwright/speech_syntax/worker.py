@@ -1,8 +1,8 @@
 """CPU search stages and the persistent, isolated Cohere verification process.
 
 The parent creates a fresh, access-restricted working directory. Acoustic and
-layout snapshots are internal to that single invocation. No resume or external
-solver snapshot is accepted.
+layout binaries are internal to that single invocation. Reusable analysis is
+validated and reconstructed from data-only records by the parent.
 """
 
 from __future__ import annotations
@@ -88,12 +88,28 @@ def main() -> None:
         return
     if key not in manifest["keys"] or not key.isdecimal():
         raise ValueError("Unknown speech chunk")
-    if stage == "acoustics":
+    if stage in ("display", "syntax"):
+        from ._solver.capacity import DisplayCapacityError
+
+        try:
+            _layout(stage, key)
+        except DisplayCapacityError as exc:
+            Path("errors").mkdir(exist_ok=True)
+            (Path("errors") / f"{key}.json").write_text(
+                json.dumps({"message": str(exc)}), encoding="utf-8"
+            )
+            raise
+    elif stage == "acoustics":
         from ._solver import editor, observe
 
         observe.derive(key)
         editor.sound(key)
-    elif stage == "display":
+    else:
+        raise ValueError("Unknown speech stage")
+
+
+def _layout(stage: str, key: str) -> None:
+    if stage == "display":
         from ._solver import editor, profile
 
         editor.render(key, profile.primary)

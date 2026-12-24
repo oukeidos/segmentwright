@@ -19,21 +19,35 @@ def release(x, support):
 
 def times(r, edge, prev):
     _, left_index, h, _, a, z = edge
-    D = r.x.D
-    m = max(500, profile(r.x.w).ms_per_char * (h - left_index))
-    goal = max(1000, m)
+    opts, _ = options(r.x, left_index, h, a, z, r.tim, prev, r.extra)
+    return sorted(opts)
+
+
+def options(x, left_index, h, a, z, ts, prev, extra):
+    """Mirror clocks._times for Python refinements, cost checks and syntax rewrites."""
+    layout = profile(x.w)
+    D, maximum = x.D, layout.max_ms
+    m = max(layout.min_ms, layout.ms_per_char * (h - left_index))
+    goal = min(maximum, max(1000, m))
+    if m > maximum or prev + m > D:
+        return set(), goal
     head = max(0, a - 120)
-    future = int(r.tim[h])
+    future = int(ts[h]) if h < x.N else D
     tail = min(D, z + 240, max(future - 120, z) if future >= z else D)
     t = max(prev, min(head, D - goal))
     opts = {
-        (t, min(D, t + 7000, max(t + goal, tail))),
-        (max(t, min(a, D - m)), min(D, t + 7000, max(t + m, z))),
+        (t, min(D, t + maximum, max(t + goal, tail))),
+        (max(t, min(a, D - m)), min(D, t + maximum, max(t + m, z))),
     }
-    if left_index in r.extra or h in r.extra or (m < 1000 and z - a < 1000):
+    if hasattr(x, "dead30"):
+        cap = x.dead30[h]
+        if prev + m <= cap and max(t + goal, tail) > cap:
+            s = min(t, cap - m)
+            opts.add((s, min(cap, s + maximum, max(s + m, z))))
+    if left_index in extra or h in extra or (m < 1000 and z - a < 1000):
         v = max(prev, min(head, z - goal))
-        opts.add((v, min(D, v + 7000, max(v + goal, z))))
-        if h in r.extra:
+        opts.add((v, min(D, v + maximum, max(v + goal, z))))
+        if h in extra:
             end = min(z + 240, future)
             opts.add((max(prev, min(head, end - goal)), min(end, D)))
-    return sorted(((s, e) for s, e in opts if prev <= s and m <= e - s <= 7000 and (e <= D)))
+    return {(s, e) for s, e in opts if prev <= s and m <= e - s <= maximum and e <= D}, goal

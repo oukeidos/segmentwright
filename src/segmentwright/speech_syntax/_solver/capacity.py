@@ -1,6 +1,7 @@
 import unicodedata as ud
 from itertools import pairwise
 
+from ...subtitle_spec import MAX_CUE_MS, MIN_CUE_MS
 from .unicode import NO_BREAK, units
 
 
@@ -16,24 +17,38 @@ class ReadingTimeShortfall(DisplayCapacityError):
         super().__init__(f"Display requires at most {ms_per_char} ms per character")
 
 
-def tail_schedule(duration, length, screens, ms_per_char):
+def tail_schedule(
+    duration,
+    length,
+    screens,
+    ms_per_char,
+    *,
+    min_ms=MIN_CUE_MS,
+    max_ms=MAX_CUE_MS,
+    strict_cps=False,
+):
     """Compute latest starts on the active graph without changing its boundaries."""
     # Sweep backwards once per trial. A path feasible at a given rate also
-    # fits every smaller per-character allowance, keeping the 500 ms floor.
+    # fits every smaller per-character allowance, keeping the same cue floor.
     edges = sorted(set(screens), key=lambda edge: -edge[1])
 
     def latest_starts(rate):
         latest = [-1] * (length + 1)
         latest[length] = duration
         for start, end in edges:
-            minimum = max(500, rate * (end - start))
-            if minimum <= 7000:
+            minimum = max(min_ms, rate * (end - start))
+            if minimum <= max_ms:
                 latest[start] = max(latest[start], latest[end] - minimum)
         return latest
 
     latest = latest_starts(ms_per_char)
     if latest[0] >= 0:
         return latest
+    if strict_cps:
+        raise DisplayCapacityError(
+            f"No complete display path with strict CPS ({ms_per_char} ms per character) "
+            f"and cue durations of {min_ms}–{max_ms} ms"
+        )
     low, high = 0, ms_per_char
     while high - low > 1:
         trial = (low + high) // 2
@@ -43,7 +58,9 @@ def tail_schedule(duration, length, screens, ms_per_char):
             high = trial
     if low:
         raise ReadingTimeShortfall(low)
-    raise DisplayCapacityError("No complete display path with the minimum cue duration")
+    raise DisplayCapacityError(
+        f"No complete display path with the minimum cue duration of {min_ms} ms"
+    )
 
 
 def fallback(t, points, width, inside=None):
@@ -73,6 +90,9 @@ def fallback(t, points, width, inside=None):
             if offers:
                 best[p] = min(offers)
         if j not in best:
-            raise DisplayCapacityError((i, j, width))
+            raise DisplayCapacityError(
+                f"Cannot fit characters {i}–{j} in lines of {width} without splitting a grapheme "
+                "or creating a blank line"
+            )
         chosen.update(best[j][-1][:-1])
     return chosen

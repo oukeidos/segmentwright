@@ -44,7 +44,9 @@ def newplan(r, pins, active, groups):
         active,
         groups,
         rate=layout.ms_per_char,
-        width=2 * layout.standard,
+        width=r.max_chars,
+        min_ms=layout.min_ms,
+        max_ms=layout.max_ms,
     )
     if reserved is not None:
         x.dead30 = reserved

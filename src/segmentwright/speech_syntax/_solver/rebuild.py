@@ -8,7 +8,8 @@ class Screen(Research20):
     def build(self):
         # Overlong words need identical grapheme-safe emergency cuts during
         # initial layout and later reconstruction in the syntax worker.
-        extra = fallback(self.x.text, self.points, self.w, self.x.scores)
+        width = min(self.w, self.max_chars)
+        extra = fallback(self.x.text, self.points, width, self.x.scores)
         if extra:
             self.points = sorted(set(self.points) | extra)
             self.cuts.update({p: 3 for p in extra})

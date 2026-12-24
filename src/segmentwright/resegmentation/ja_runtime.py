@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 from ..config import AppConfig
 from ..models import VERSION, require_model, verify_external
-from ..speech_syntax import LAYOUTS
+from ..subtitle_spec import Layout, resolve_spec
 from ..vad.base import VadSegment
 from .import_repair import reading_rate, required_ms
 from .ja_progress import IntegratedProgress
@@ -177,10 +177,12 @@ def display_rows(
     *,
     mode: str = "ja-classic",
     language: str = "ja",
+    spec: Layout | None = None,
 ) -> list[tuple[str, int, int]]:
     """Check the complete mapping before writing subtitles or reporting speakers."""
-    rate = reading_rate(mode, language, pred.get("reading_time_relaxation"))
-    width = LAYOUTS[language][0] if mode == "speech-syntax" else 16
+    layout = (spec or resolve_spec(language)) if mode == "speech-syntax" else None
+    rate = reading_rate(mode, language, pred.get("reading_time_relaxation"), spec=layout)
+    width = layout.standard if layout else 16
     rows = []
     pos = previous_end = 0
     cuts, breaks = [], []
@@ -199,8 +201,8 @@ def display_rows(
             or any(not (1 <= len(x) <= width) for x in lines)
             or a < previous_end
             or b > pred["limit"]
-            or b - a < required_ms(j - i, rate)
-            or (mode == "speech-syntax" and b - a > 7000)
+            or b - a < required_ms(j - i, rate, layout.min_ms if layout else 500)
+            or (layout and (b - a > layout.max_ms or len(lines) > layout.max_lines))
         ):
             raise ValueError(f"Invalid {mode} cue at character {pos}")
         if p:

@@ -15,7 +15,7 @@ from . import returns as neutral32
 from . import schedule as clock29
 from . import snapshots as pl
 from .display_inputs import dl, sd
-from .profile import profile, set_reading_time
+from .profile import manifest, profile, set_reading_time
 
 
 def split(x):
@@ -130,7 +130,11 @@ def render(w, dim, root, raw, primary):
     lexical = input41.lexical_cost
     input41.lexical_cost = lambda t, p: bool(lexical(t, p))
     input41.generic(lay.boot21.g, [])
-    log, moves = sound(w, anchor, d, raw)
+    if "recordings" in manifest:
+        # All three speaker decisions, including late realignment, are frozen.
+        log, moves = [], manifest["realigned"][w]
+    else:
+        log, moves = sound(w, anchor, d, raw)
     v.src36 = d
     ledger = []
     diag = []

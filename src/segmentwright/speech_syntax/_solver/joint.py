@@ -82,10 +82,23 @@ def acoustic_paths(x, roles):
 
 class Joint(Queue):
     def __init__(self, x, dim, mode):
+        from .capacity import DisplayCapacityError
+        from .profile import profile
+
         super().__init__(mode)
         self.x = x
-        self.dim = dim
-        self.w, self.h = map(int, dim.split("x"))
+        layout = profile(x.w)
+        self.dim = dim if dim is not None else layout.widths()[0]
+        self.w, self.h = map(int, self.dim.split("x"))
+        self.max_chars = self.w * self.h
+        self.max_ms = layout.max_ms
+        if layout.strict_cps:
+            # Prune impossible screens before they can displace feasible alternatives.
+            self.max_chars = min(self.max_chars, self.max_ms // layout.ms_per_char)
+            if not self.max_chars:
+                raise DisplayCapacityError(
+                    "Strict CPS requires more than the maximum cue duration for one character"
+                )
         self.base = None
         self.points = sorted(x.legal | x.turns | {0, x.N})
         self.graph = defaultdict(list)
@@ -148,7 +161,7 @@ class Joint(Queue):
                 if steps == 4096:
                     break
                 v, left_index, r, b, a, z = e
-                if e in self.graph[r] or z - a > 30000:
+                if e in self.graph[r] or z - a > max(30000, self.max_ms):
                     continue
                 score = v + sum((y for i, y in self.price.items() if left_index < i < r and i != b))
                 choices.append((score / (r - left_index), e))

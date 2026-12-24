@@ -2,19 +2,10 @@
 
 import json
 from pathlib import Path
-from typing import NamedTuple
 
-from .. import LAYOUTS
+from ...subtitle_spec import Layout, resolve_spec
 
 D = Path.cwd()
-
-
-class Layout(NamedTuple):
-    standard: int
-    ms_per_char: int
-
-    def widths(self):
-        return (f"{self.standard}x2",)
 
 
 def read(path):
@@ -23,7 +14,9 @@ def read(path):
 
 manifest = read(D / "chunks.json")
 corpus = {key: dict(alias=key) for key in manifest["keys"]}
-layout = Layout(*LAYOUTS[manifest["language"]])
+layout = (
+    Layout(**manifest["layout"]) if "layout" in manifest else resolve_spec(manifest["language"])
+)
 primary = layout.widths()[0]
 _chunk_layouts = {}
 
@@ -36,4 +29,6 @@ def set_reading_time(w, ms_per_char):
     """Only display and syntax workers may relax a chunk's reading budget."""
     if type(ms_per_char) is not int or not 0 < ms_per_char <= layout.ms_per_char:
         raise ValueError("Invalid per-character reading time")
+    if layout.strict_cps and ms_per_char != layout.ms_per_char:
+        raise ValueError("Strict CPS cannot be relaxed")
     _chunk_layouts[w] = layout._replace(ms_per_char=ms_per_char)

@@ -59,6 +59,7 @@ from .retry import (
     plan_retry_split,
 )
 from .srt import SrtCue, build_final_assembly_report, format_srt, stabilize_cues
+from .subtitle_spec import resolve_spec
 from .transcript import Transcript, TranscriptionResult, parse_plain_text_transcript
 from .transcript_chunks import (
     TranscriptChunkModel,
@@ -82,6 +83,7 @@ class ProcessedChunk:
     line_spans: list[LineSpan]
     raw_alignment: dict[str, Any]
     qa_report: LongOmissionReport
+    analysis: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -1022,80 +1024,135 @@ def write_alignment_and_srt_artifacts(
             raise ValueError(
                 f"Invalid {config.segmentation} timing. Inspect final_assembly.json before export."
             )
-        speaker_path = config.speaker_path
-        chunks, speakers = [], []
-        for item in processed_chunks:
-            raw = item.raw_alignment
-            offset = raw["offset_ms"]
-            pred = raw["segmentation"]
-            if speaker_path is not None:
-                chunks.append(dict(chunk_id=item.chunk.chunk_id, offset_ms=offset, **pred))
-            for cue in pred["cues"]:
-                speakers.append(
-                    {
-                        "index": len(speakers) + 1,
-                        "chunk_id": item.chunk.chunk_id,
-                        "start_ms": offset + cue["start_ms"],
-                        "end_ms": offset + cue["end_ms"],
-                        "lines": cue["lines"],
-                        "display_marker": cue.get(
-                            "display_marker",
-                            cue["speaker_count"] == 2 and cue["needs_review"] is False,
-                        ),
-                        "speaker_count": cue["speaker_count"],
-                        "needs_review": cue["needs_review"] if cue["p"] else None,
-                        "best_guess": cue["best_guess"],
-                        "two_speaker_score": cue["two_speaker_score"],
-                        "timing_warning": cue.get("timing_warning"),
-                    }
-                )
-        flagged = ja_runtime.flag_timing(speakers, vad_result.speech_segments)
-        if flagged:
-            first = next(row["index"] for row in speakers if row["timing_warning"])
-            message = f"Check timing on {flagged} cue(s), starting at cue {first}."
-            if speaker_path is not None:
-                message += f" See {speaker_path}."
-            if reporter is not None:
-                reporter.warning(message)
-            else:
-                logger.warning(message)
-        if config.speaker_markers:
-            stable_cues = [
-                cue.with_speaker_markers(2, False) if row["display_marker"] else cue
-                for cue, row in zip(stable_cues, speakers, strict=True)
-            ]
-        report = None
-        if speaker_path is not None:
-            info = editor_runtime(config).engine_info()
-            if config.segmentation == "speech-syntax":
-                from .languages import LANGUAGES
+        if config.save_analysis:
+            from .speech_syntax.analysis_store import save
 
-                profile = LANGUAGES[config.language]
-                info = dict(
-                    info,
-                    language=profile.code,
-                    udmono_pack=profile.pack,
-                    width=profile.width,
-                    ms_per_character=profile.ms_per_character,
-                )
-            stem = "integrated" if config.segmentation == "ja-classic" else "speech-syntax"
-            write_json(
-                config.artifacts_dir / f"{stem}.json",
-                dict(schema=f"segmentwright.{stem}.v1", engine=info, chunks=chunks),
+            # A retry can supersede a parent. Publish only the final accepted set.
+            records = []
+            for item in processed_chunks:
+                if item.analysis is not None:
+                    records.append(item.analysis)
+                elif item.line_spans:
+                    raise RuntimeError("Missing analysis for an accepted speech chunk")
+            save(
+                config.save_analysis,
+                config.language,
+                duration_sec,
+                vad_result.speech_segments,
+                records,
+                overwrite=config.overwrite,
             )
-            report = (
-                speaker_path,
-                dict(schema="segmentwright.speakers.v1", engine=info, cues=speakers),
+            if reporter:
+                reporter.detail(f"Saved speech analysis to {config.save_analysis}")
+        predictions = [
+            (
+                item.chunk.chunk_id,
+                item.raw_alignment["offset_ms"],
+                item.raw_alignment["segmentation"],
             )
-        if reporter is not None:
-            reporter.source_duration_sec = duration_sec
-        ja_runtime.export_subtitles(
-            config.output_path,
-            format_srt(stable_cues, preserve_spaces=True),
-            speaker_report=report,
+            for item in processed_chunks
+        ]
+        stable_cues = export_editor(
+            config, stable_cues, predictions, vad_result.speech_segments, duration_sec, reporter
         )
     else:
         config.output_path.write_text(format_srt(stable_cues), encoding="utf-8")
+    return stable_cues
+
+
+def warn_reading_time(reporter: ConsoleReporter, chunk_id: str, pred: dict) -> None:
+    if relaxation := pred.get("reading_time_relaxation"):
+        reporter.warning(
+            f"{chunk_id}: fast speech. Reduced reading time from "
+            f"{relaxation['standard_ms_per_character']} to "
+            f"{relaxation['applied_ms_per_character']} ms per character. "
+            "Review this chunk for readability."
+        )
+
+
+def export_editor(
+    config: AppConfig,
+    stable_cues: list[SrtCue],
+    predictions: list[tuple[str, int, dict]],
+    speech_segments: list[VadSegment],
+    duration_sec: float,
+    reporter: ConsoleReporter | None,
+) -> list[SrtCue]:
+    """Shared final timing checks, speaker markers and output for live and saved jobs."""
+    speaker_path = config.speaker_path
+    chunks, speakers = [], []
+    for chunk_id, offset, pred in predictions:
+        if speaker_path is not None:
+            chunks.append(dict(chunk_id=chunk_id, offset_ms=offset, **pred))
+        for cue in pred["cues"]:
+            speakers.append(
+                {
+                    "index": len(speakers) + 1,
+                    "chunk_id": chunk_id,
+                    "start_ms": offset + cue["start_ms"],
+                    "end_ms": offset + cue["end_ms"],
+                    "lines": cue["lines"],
+                    "display_marker": cue.get(
+                        "display_marker",
+                        cue["speaker_count"] == 2 and cue["needs_review"] is False,
+                    ),
+                    "speaker_count": cue["speaker_count"],
+                    "needs_review": cue["needs_review"] if cue["p"] else None,
+                    "best_guess": cue["best_guess"],
+                    "two_speaker_score": cue["two_speaker_score"],
+                    "timing_warning": cue.get("timing_warning"),
+                }
+            )
+    flagged = ja_runtime.flag_timing(speakers, speech_segments)
+    if flagged:
+        first = next(row["index"] for row in speakers if row["timing_warning"])
+        message = f"Check timing on {flagged} cue(s), starting at cue {first}."
+        if speaker_path is not None:
+            message += f" See {speaker_path}."
+        if reporter is not None:
+            reporter.warning(message)
+        else:
+            logger.warning(message)
+    if config.speaker_markers:
+        stable_cues = [
+            cue.with_speaker_markers(2, False) if row["display_marker"] else cue
+            for cue, row in zip(stable_cues, speakers, strict=True)
+        ]
+    report = None
+    if speaker_path is not None:
+        info = editor_runtime(config).engine_info()
+        if config.segmentation == "speech-syntax":
+            from .languages import LANGUAGES
+
+            profile = LANGUAGES[config.language]
+            layout = resolve_spec(config.language, config)
+            info = dict(
+                info,
+                language=profile.code,
+                udmono_pack=profile.pack,
+                width=layout.standard,
+                max_lines=layout.max_lines,
+                min_ms=layout.min_ms,
+                max_ms=layout.max_ms,
+                strict_cps=layout.strict_cps,
+                ms_per_character=layout.ms_per_char,
+            )
+        stem = "integrated" if config.segmentation == "ja-classic" else "speech-syntax"
+        write_json(
+            config.artifacts_dir / f"{stem}.json",
+            dict(schema=f"segmentwright.{stem}.v1", engine=info, chunks=chunks),
+        )
+        report = (
+            speaker_path,
+            dict(schema="segmentwright.speakers.v1", engine=info, cues=speakers),
+        )
+    if reporter is not None:
+        reporter.source_duration_sec = duration_sec
+    ja_runtime.export_subtitles(
+        config.output_path,
+        format_srt(stable_cues, preserve_spaces=True),
+        speaker_report=report,
+    )
     return stable_cues
 
 
@@ -1439,8 +1496,11 @@ def segment_and_align(
         raise ValueError("Duplicate editor chunk identifier")
     paths = dict(editor_paths if editor_paths is not None else runtime.runtime_paths(config))
     paths.update(audio=str(normalized_wav.absolute()))
-    if shared:
-        paths.update(language=config.language)
+    spec = resolve_spec(config.language, config) if shared else None
+    if spec:
+        paths.update(language=config.language, layout=json.dumps(spec._asdict()))
+        if config.save_analysis:
+            paths["save_analysis"] = "1"
 
     event = dict(
         stage_id=f"{config.segmentation}:generation-{generation}",
@@ -1480,17 +1540,12 @@ def segment_and_align(
                 limit=round(c.duration_sec * 1000),
             )
         )
-        if relaxation := pred.get("reading_time_relaxation"):
-            reporter.warning(
-                f"{c.chunk_id}: fast speech. Reduced reading time from "
-                f"{relaxation['standard_ms_per_character']} to "
-                f"{relaxation['applied_ms_per_character']} ms per character. "
-                "Review this chunk for readability."
-            )
+        analysis = pred.pop("_analysis", None)
+        warn_reading_time(reporter, c.chunk_id, pred)
         spans = [
             LineSpan(line, (offset + a) / 1000, (offset + b) / 1000, [])
             for line, a, b in ja_runtime.display_rows(
-                pred, text, mode=config.segmentation, language=config.language
+                pred, text, mode=config.segmentation, language=config.language, spec=spec
             )
         ]
         qa = detect_long_omissions(
@@ -1509,7 +1564,13 @@ def segment_and_align(
         )
         processed.append(
             ProcessedChunk(
-                c, item.transcription.transcript, item.transcription.metadata, spans, raw, qa
+                c,
+                item.transcription.transcript,
+                item.transcription.metadata,
+                spans,
+                raw,
+                qa,
+                analysis=analysis,
             )
         )
     reporter.stage_end(name, details=format_count(len(processed), "chunk"))
@@ -2734,6 +2795,9 @@ def build_run_config_report(
         "response_format": config.response_format,
         "segmentation": None if config.transcribe_only else config.segmentation,
         "requested_segmentation": config.requested_segmentation,
+        "subtitle_layout": resolve_spec(config.language, config)._asdict()
+        if config.segmentation == "speech-syntax" and not config.transcribe_only
+        else None,
         "speaker_markers": config.segmentation in EDITOR_MODES and config.speaker_markers,
         "resegmentation": editor_runtime(config).engine_info()
         if config.segmentation in EDITOR_MODES and not config.transcribe_only
