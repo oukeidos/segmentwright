@@ -17,7 +17,7 @@ SAMPLE_RATE = 16_000
 SAMPLES_PER_MS = SAMPLE_RATE // 1000
 
 
-def _pcm(path: Path, part: dict) -> np.ndarray:
+def _pcm(path: Path, part: dict, *, verify_only: bool = False) -> np.ndarray | None:
     with wave.open(str(path), "rb") as source:
         if source.getparams()[:3] != (1, 2, SAMPLE_RATE):
             raise ValueError("Expected mono PCM16 at 16 kHz")
@@ -26,6 +26,8 @@ def _pcm(path: Path, part: dict) -> np.ndarray:
         raise ValueError("Audio duration differs from the input manifest")
     if hashlib.sha256(raw).hexdigest() != part["pcm"]:
         raise ValueError("Audio checksum differs from the input manifest")
+    if verify_only:
+        return None
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
 
 
@@ -90,20 +92,27 @@ def _timestamps(model, processor, samples, text, language):
     batch = processor.apply_transcription_request(
         samples, language=language, transcript_mode="verbatim"
     )
+    # Only the encoder and alignment heads move to CUDA. The full model's
+    # device may still be CPU. Cohere exposes the two head inputs by index.
+    encoder = model.model.encoder
+    head = model.config.alignment_head_config
+    layers = [head.word_timestamp_layer + 1, head.word_boundary_layer + 1]
     times, edges = [], []
     for row, mask in zip(batch.input_features, batch.attention_mask, strict=True):
-        features = row[None].to("cuda", dtype=model.dtype)
-        attention = mask[None].cuda()
-        states = model.model.encoder(features, attention_mask=attention, output_hidden_states=True)
+        features = row[None].to(encoder.device, dtype=encoder.dtype)
+        attention = mask[None].to(encoder.device)
+        states = encoder(features, attention_mask=attention, output_hidden_states=layers)
         logits = model.get_alignment_logits(states, features, attention)
         times.append(logits.word_timestamp_logits.cpu())
         edges.append(logits.word_boundary_logits.cpu())
-        del states, logits
+        del states, logits, features, attention
     from transformers.models.cohere_asr_v2.modeling_cohere_asr_v2 import CohereAsrV2AlignmentLogits
 
     scores = CohereAsrV2AlignmentLogits(
-        word_timestamp_logits=torch.cat(times), word_boundary_logits=torch.cat(edges)
+        word_timestamp_logits=times[0] if len(times) == 1 else torch.cat(times),
+        word_boundary_logits=edges[0] if len(edges) == 1 else torch.cat(edges),
     )
+    del times, edges
     result = processor.align_word_timestamps(
         text,
         scores,
@@ -136,10 +145,10 @@ def _align(model, processor, samples, part, preset, language):
     return rows
 
 
-def _speaker_frames(model, processor, samples):
+def _speaker_frames(model, processor, samples, device="cuda"):
     if len(samples) <= DEFAULT_MAX_CHUNK_SEC * SAMPLE_RATE:
         inputs = processor(samples, sampling_rate=SAMPLE_RATE)
-        yield model(**inputs.to("cuda")).logits
+        yield model(**inputs.to(device)).logits
         return
     # Carry speaker identities through long, externally supplied parts. The
     # processor chooses the lookahead, stride and analysis-window overlap.
@@ -160,18 +169,19 @@ def _speaker_frames(model, processor, samples):
             is_first_audio_chunk=not frame,
             is_last_audio_chunk=last,
         )
-        result = model(**inputs.to("cuda"), speaker_cache=cache)
+        result = model(**inputs.to(device), speaker_cache=cache)
         yield result.logits
         if last:
             return
         cache = result.speaker_cache
+        del result, inputs
         frame += processor.num_mel_frames_per_step
 
 
-def _activity(model, processor, samples):
+def _activity(model, processor, samples, device="cuda"):
     blocks = [
         scores[0].sigmoid().half().cpu().numpy()
-        for scores in _speaker_frames(model, processor, samples)
+        for scores in _speaker_frames(model, processor, samples, device)
     ]
     activity = np.concatenate(blocks)
     hop = processor.feature_extractor.hop_length
@@ -189,29 +199,42 @@ def _save(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
 
 
-def run(name: str, directory: Path, root: Path, language: str):
+def run(
+    name: str,
+    directory: Path,
+    root: Path,
+    language: str,
+    device: str = "cuda",
+    batch_size: int | None = None,
+):
     import torch
     import transformers
 
-    if not torch.cuda.is_available():
+    if device not in ("cpu", "cuda"):
+        raise ValueError(f"Unsupported audio device: {device}")
+    if device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("Speech analysis requires CUDA")
     if name == "moss":
-        from ..resegmentation.moss_worker import analyze
+        from ..resegmentation.moss_worker import MossAnalyzer
+
+        moss = MossAnalyzer(directory, device=device, batch_size=batch_size)
     else:
         processor = transformers.AutoProcessor.from_pretrained(directory, local_files_only=True)
         if name == "cohere":
             model = transformers.AutoModelForSpeechSeq2Seq.from_pretrained(
-                directory, local_files_only=True, dtype=torch.bfloat16
+                directory,
+                local_files_only=True,
+                dtype=torch.bfloat16 if device == "cuda" else torch.float32,
             ).eval()
-            model.model.encoder.cuda()
-            model.alignment_head.cuda()
+            model.model.encoder.to(device)
+            model.alignment_head.to(device)
         elif name == "nemotron":
             model = (
                 transformers.AutoModelForAudioFrameClassification.from_pretrained(
-                    directory, local_files_only=True
+                    directory, local_files_only=True, dtype=torch.float32
                 )
                 .eval()
-                .cuda()
+                .to(device)
             )
         else:
             raise ValueError("Unknown audio worker")
@@ -221,7 +244,8 @@ def run(name: str, directory: Path, root: Path, language: str):
         if not key.isdecimal() or part["language"] != language:
             raise ValueError("Invalid input part identifier or language")
         source = root / "speech" / key / "voice.wav"
-        samples = _pcm(source, part)
+        # MOSS streams overlapping windows from the WAV itself.
+        samples = _pcm(source, part, verify_only=name == "moss")
         output = root / "gpu" / key
         output.mkdir(parents=True, exist_ok=True)
         if name == "cohere":
@@ -230,12 +254,14 @@ def run(name: str, directory: Path, root: Path, language: str):
             _save(output / "S.align", tokens)
         elif name == "nemotron":
             np.save(
-                output / "activity.npy", _activity(model, processor, samples), allow_pickle=False
+                output / "activity.npy",
+                _activity(model, processor, samples, device),
+                allow_pickle=False,
             )
         else:
             windows = [
                 dict(item, j=i, start=item["start_sample"], end=item["end_sample"])
-                for i, item in enumerate(analyze(str(source), directory))
+                for i, item in enumerate(moss.analyze(str(source)))
             ]
             _save(output / "moss.json", windows)
 
@@ -244,4 +270,11 @@ if __name__ == "__main__":
     import torch
 
     with torch.inference_mode():
-        run(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
+        run(
+            sys.argv[1],
+            Path(sys.argv[2]),
+            Path(sys.argv[3]),
+            sys.argv[4],
+            sys.argv[5],
+            int(sys.argv[6]) if sys.argv[6] else None,
+        )

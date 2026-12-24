@@ -199,9 +199,15 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
     src.touch()
     payload = json.loads((root / f"{name}-{lang}.json").read_text())
     payload["metadata"].update(source_id="sample", backend=name)
-    vad = VadResult(5.0, [], dict(model_dir=str(root), device="cpu"))
+    # Model the local sources whose VAD always runs on CPU, even for GPU editing.
+    gpu = engine == "speech-syntax"
+    reuse = not gpu or name not in {"granite", "kanaria"}
+    device = "cuda" if gpu and reuse else "cpu"
+    vad = VadResult(5.0, [], dict(model_dir=str(root), device=device))
 
     def produce(job):
+        if gpu:
+            assert job.device == ("auto" if name == "kanaria" else "cuda")
         job.output_path.write_text(json.dumps(payload))
         return ScribeResult(payload, src, 5.0, vad)
 
@@ -213,7 +219,8 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
     monkeypatch.setattr(pipeline, "normalize_to_wav", unexpected)
     monkeypatch.setattr(pipeline, "probe_duration", lambda *_: 5.0)
     monkeypatch.setattr(pipeline, "extract_wav_segment", lambda *a, **kw: None)
-    monkeypatch.setattr(pipeline, "run_vad_stage", unexpected)
+    rerun = Mock(return_value=VadResult(5.0, [], dict(model_dir=str(root), device="cuda")))
+    monkeypatch.setattr(pipeline, "run_vad_stage", rerun)
     from segmentwright.speech_syntax import runtime
 
     if engine == "speech-syntax":
@@ -252,6 +259,8 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
     one = root / "one.srt"
     two = root / "two.srt"
     assert main([str(src), str(one), "--asr", name, "--artifacts", str(root / "run"), *args]) == 0
+    assert rerun.call_count == int(not reuse)
+    assert bool(vad.raw.get("reused_from_asr")) == reuse
     original = root / "run/asr/transcript_chunks.json"
     assert json.loads(original.read_text()) == payload
     monkeypatch.setattr(pipeline, "normalize_to_wav", lambda src, dst: dst.touch())

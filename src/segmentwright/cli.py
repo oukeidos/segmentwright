@@ -176,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--segmentation",
         choices=SEGMENTATION_MODES,
         help=(
-            "speech-syntax (default) uses speech and syntax for Japanese and English on CUDA. "
+            "speech-syntax (default) edits Japanese and English on CUDA or CPU. "
             "llm uses a local model via Ollama. keep-lines aligns the supplied lines. "
             "ja-classic uses the classic Japanese editor on CUDA."
         ),
@@ -259,7 +259,20 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
     )
     parser.add_argument("--no-firered-vad-auto-download", action="store_true")
-    parser.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
+    parser.add_argument(
+        "--device",
+        choices=["auto", "cuda", "cpu"],
+        default="auto",
+        help="Local inference device. Speech-syntax and Cohere default to CUDA. "
+        "Use cpu for CPU-only inference. Other ASR presets have separate requirements.",
+    )
+    parser.add_argument(
+        "--speech-batch-size",
+        type=int,
+        metavar="N",
+        help="Cap MOSS and Cohere re-listening batches in speech-syntax. "
+        "Reduce this to save memory. Initial transcription uses --cohere-batch-size.",
+    )
 
     parser.add_argument("--target-chunk-sec", type=float)
     parser.add_argument("--max-chunk-sec", type=float)
@@ -355,6 +368,7 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         else expand_path(args.firered_vad_model_dir or DEFAULT_FIRE_RED_VAD_MODEL_DIR),
         firered_vad_auto_download=not args.no_firered_vad_auto_download,
         device=args.device,
+        speech_batch_size=args.speech_batch_size,
         target_chunk_sec=source.target_chunk_sec
         if source
         else (

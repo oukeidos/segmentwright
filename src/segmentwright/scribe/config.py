@@ -189,7 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--device",
         choices=["auto", "cuda", "cpu"],
         default="auto",
-        help="Device used by FireRedVAD.",
+        help="Device for VAD and Cohere inference. Cohere defaults to CUDA.",
     )
     optional.add_argument(
         "--timeout-sec",
@@ -237,7 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     optional.add_argument(
         "--cohere-batch-size",
         type=int,
-        help="Cohere inference batch size (default: 8); only for --preset cohere.",
+        help="Cohere inference batch size (CUDA 8, CPU 1). Only for --preset cohere.",
     )
     return parser
 
@@ -296,7 +296,9 @@ def parse_config(args: argparse.Namespace, *, now: datetime | None = None) -> Ap
         firered_vad_model_dir=normalize_path(args.firered_vad_model_dir),
         firered_vad_auto_download=not args.no_firered_vad_auto_download,
         device=args.device,
-        cohere_batch_size=8 if batch is None else batch,
+        cohere_batch_size=(1 if preset == "cohere" and args.device == "cpu" else 8)
+        if batch is None
+        else batch,
         target_chunk_sec=args.target_chunk_sec if args.target_chunk_sec is not None else target,
         max_chunk_sec=maximum,
         min_retry_split_sec=(
@@ -367,8 +369,6 @@ def validate_config(config: AppConfig) -> None:
         if not 0 < config.min_retry_split_sec <= config.max_chunk_sec:
             raise ConfigError("Invalid Kanaria minimum chunk length")
     if config.preset == "cohere":
-        if config.device == "cpu":
-            raise ConfigError("--preset cohere requires CUDA")
         if not 0 < config.target_chunk_sec <= config.max_chunk_sec <= 35:
             raise ConfigError("Cohere requires 0 < target-chunk-sec <= max-chunk-sec <= 35")
         if config.cohere_batch_size < 1:

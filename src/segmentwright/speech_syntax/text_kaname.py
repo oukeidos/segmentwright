@@ -124,9 +124,14 @@ def _plan(text: str, tokenizer, markers: Markers) -> tuple[dict, list]:
     return {"text": text, "scores": scores}, queries
 
 
-def _load(folder: Path, device: str):
+def _load(folder: Path, device: str, *, check_only: bool = False):
+    from importlib.metadata import version
+
     from tokenizers import Tokenizer
-    from transformers import AutoModelForTokenClassification, ModernBertConfig
+
+    if version("transformers") != "4.57.6":
+        raise RuntimeError("Kaname requires transformers==4.57.6 in the main environment")
+    from transformers import ModernBertConfig, ModernBertForTokenClassification
 
     tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
     tokenizer.no_padding()
@@ -145,7 +150,9 @@ def _load(folder: Path, device: str):
     expected = [f"{label}|{case}" for label in classes for case in ("lc", "uc")]
     if [config.id2label[i] for i in range(config.num_labels)] != expected:
         raise ValueError("Unsupported punctuation and casing labels")
-    model, info = AutoModelForTokenClassification.from_pretrained(
+    if check_only:
+        return
+    model, info = ModernBertForTokenClassification.from_pretrained(
         folder,
         config=config,
         local_files_only=True,
@@ -161,7 +168,20 @@ def _load(folder: Path, device: str):
 def run(request: dict) -> dict:
     import torch
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = request["device"]
+    if device == "cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError(
+                "Kaname needs CUDA-enabled PyTorch and a visible GPU in the main env"
+            )
+        if not torch.cuda.is_bf16_supported(including_emulation=False):
+            raise RuntimeError("Speech editing requires native CUDA BF16. Use --device cpu.")
+        torch.empty(1, device=device)
+    elif device != "cpu":
+        raise ValueError(f"Unsupported Kaname device {device!r}")
+    if not request["texts"]:
+        _load(Path(request["models"]), device, check_only=True)
+        return {}
     torch.set_float32_matmul_precision("highest")
     results = {}
     pending = defaultdict(list)

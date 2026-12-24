@@ -13,19 +13,25 @@ from segmentwright.srt import SrtCue
 
 
 def test_runtime_checks_models_without_a_compiler(tmp_path, monkeypatch):
-    cfg = SimpleNamespace(language="en", firered_vad_model_dir=tmp_path / "vad")
+    cfg = SimpleNamespace(
+        language="en", device="cpu", speech_batch_size=2, firered_vad_model_dir=tmp_path / "vad"
+    )
     monkeypatch.setenv("CXX", str(tmp_path / "missing"))
     monkeypatch.setattr(runtime.importlib.util, "find_spec", lambda name: object())
-    monkeypatch.setattr(runtime, "load_installation", lambda: tmp_path)
+    monkeypatch.setattr(runtime, "load_installation", lambda device: tmp_path / device)
     monkeypatch.setattr(runtime.audio, "runtime_paths", lambda vad: {"vad": vad})
     calls = []
-    monkeypatch.setattr(runtime.text, "preflight", calls.append)
+    monkeypatch.setattr(
+        runtime.text, "preflight", lambda lang, device: calls.append((lang, device))
+    )
     assert runtime.runtime_paths(cfg) == {
         "language": "en",
-        "cohere_host": str(tmp_path),
+        "cohere_host": str(tmp_path / "cpu"),
+        "device": "cpu",
+        "batch_size": "2",
         "vad": str(cfg.firered_vad_model_dir),
     }
-    assert calls == ["en"]
+    assert calls == [("en", "cpu")]
 
 
 def test_worker_rejects_duplicate_or_mixed_chunk_ids_before_inference(tmp_path):

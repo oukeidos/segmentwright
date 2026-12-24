@@ -86,7 +86,6 @@ def test_no_segmentation_setting_in_file_or_environment(tmp_path, monkeypatch, l
     "flags",
     [
         ["--alignment-model", "nemotron"],
-        ["--device", "cpu"],
         ["--ollama-model", "gemma4:12b"],
         ["--ollama-auto-pull"],
         ["--resegmentation-max-retries", "3"],
@@ -95,6 +94,30 @@ def test_no_segmentation_setting_in_file_or_environment(tmp_path, monkeypatch, l
 def test_incompatible_editor_options_fail_early(tmp_path, mode, flags):
     with pytest.raises(ValueError):
         config(tmp_path, "--segmentation", mode, *flags)
+
+
+def test_device_and_batch_policy(tmp_path):
+    assert config(tmp_path).device == "cuda"
+    assert config(tmp_path, "--device", "auto").device == "cuda"
+    default = config(tmp_path, "--asr", "cohere")
+    assert default.scribe.device == "cuda"
+    changed = resolve_segmentation(replace(default, device="cpu"))
+    assert changed.device == changed.scribe.device == "cpu"
+    assert config(tmp_path, "--segmentation", "llm").device == "auto"
+    cpu = config(tmp_path, "--asr", "cohere", "--device", "cpu", "--speech-batch-size", "2")
+    assert cpu.device == cpu.scribe.device == "cpu"
+    assert (cpu.speech_batch_size, cpu.scribe.cohere_batch_size) == (2, 1)
+    with pytest.raises(ValueError, match="requires CUDA"):
+        config(tmp_path, "--segmentation", "ja-classic", "--device", "cpu")
+    with pytest.raises(ValueError, match="positive"):
+        config(tmp_path, "--speech-batch-size", "0")
+    for flags in (
+        ["--segmentation", "llm"],
+        ["--transcribe-only"],
+        ["--segmentation", "ja-classic"],
+    ):
+        with pytest.raises(ValueError, match="speech-batch-size"):
+            config(tmp_path, *flags, "--speech-batch-size", "2")
 
 
 def test_classic_bundle_override_only_applies_to_classic(tmp_path):

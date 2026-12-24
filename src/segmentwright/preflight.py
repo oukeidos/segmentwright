@@ -41,11 +41,8 @@ def run_preflight_checks(config: AppConfig) -> PreflightReport:
     required = VAD_MODULES if config.transcribe_only else REQUIRED_RUNTIME_MODULES
     if config.source == "gemini":
         required = (*required, "google.genai")
-    elif config.scribe:
-        if not config.scribe.local:
-            required = (*required, "httpx")
-        elif config.source != "kanaria" and (config.device == "cpu" or not cuda_available()):
-            raise RuntimeError(f"--asr {config.source} requires CUDA")
+    elif config.scribe and not config.scribe.local:
+        required = (*required, "httpx")
     missing_modules = [name for name in required if not module_available(name)]
     if missing_modules:
         missing = ", ".join(missing_modules)
@@ -56,13 +53,23 @@ def run_preflight_checks(config: AppConfig) -> PreflightReport:
             f"Missing ML runtime dependencies before {context}: "
             f"{missing}. Install product dependencies with `uv sync`."
         )
-    if config.device == "cuda" and not cuda_available():
-        raise RuntimeError("--device cuda was requested but CUDA is not available")
-    if config.segmentation in EDITOR_MODES and not config.transcribe_only and not cuda_available():
-        raise RuntimeError(
-            f"--segmentation {config.segmentation} requires CUDA. "
-            "Use --segmentation keep-lines or llm for CPU alignment."
-        )
+    local_asr = config.source if config.scribe and config.scribe.local else None
+    editor = config.segmentation if not config.transcribe_only else None
+    if local_asr in ("haas-ja", "granite"):
+        if config.device == "cpu" or not cuda_available():
+            raise RuntimeError(f"--asr {local_asr} requires CUDA")
+    elif local_asr == "cohere" and config.device != "cpu":
+        if not cuda_available():
+            raise RuntimeError("--asr cohere requires CUDA by default. Use --device cpu.")
+    elif config.device == "cuda":
+        if not cuda_available():
+            raise RuntimeError("CUDA is not available. Use --device cpu for speech-syntax.")
+    elif editor == "ja-classic" or (editor == "speech-syntax" and config.device == "auto"):
+        if not cuda_available():
+            raise RuntimeError(
+                f"--segmentation {editor} requires CUDA by default. "
+                "Use --segmentation speech-syntax --device cpu for CPU editing."
+            )
     if not (config.scribe and config.transcribe_only):
         ensure_firered_vad_model(config)
     if (

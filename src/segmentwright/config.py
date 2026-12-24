@@ -89,6 +89,7 @@ class AppConfig:
     firered_vad_model_dir: Path = DEFAULT_FIRE_RED_VAD_MODEL_DIR
     firered_vad_auto_download: bool = True
     device: str = "auto"
+    speech_batch_size: int | None = None
     target_chunk_sec: float = DEFAULT_TARGET_CHUNK_SEC
     max_chunk_sec: float = DEFAULT_MAX_CHUNK_SEC
     min_retry_split_sec: float = DEFAULT_MIN_RETRY_SPLIT_SEC
@@ -132,9 +133,23 @@ class AppConfig:
 
 def resolve_segmentation(config: AppConfig) -> AppConfig:
     """Validate the selected editor using the effective transcript language."""
+    mode = config.segmentation if config.segmentation is not None else DEFAULT_SEGMENTATION
+    if config.speech_batch_size is not None:
+        if config.transcribe_only or mode != "speech-syntax":
+            raise ValueError("--speech-batch-size requires the speech-syntax editor")
+        if config.speech_batch_size < 1:
+            raise ValueError("--speech-batch-size must be positive")
+    # A CPU request must reach the recognizer as well as the editor, even
+    # when a library caller has replaced only the top-level device.
+    if not config.transcribe_only and mode == "speech-syntax" and config.device == "auto":
+        config = replace(config, device="cuda")
+    scribe = config.scribe
+    if scribe and config.device != "auto":
+        # Kanaria always runs on CPU. Its parser rejects explicit CUDA.
+        if scribe.preset != "kanaria" or config.device == "cpu":
+            config = replace(config, scribe=replace(scribe, device=config.device))
     if config.transcribe_only:
         return replace(config, segmentation=None, requested_segmentation=None)
-    mode = config.segmentation if config.segmentation is not None else DEFAULT_SEGMENTATION
     if mode not in SEGMENTATION_MODES:
         raise ValueError(
             f"Invalid segmentation mode {mode!r}. Choose from {', '.join(SEGMENTATION_MODES)}."
@@ -160,10 +175,10 @@ def resolve_segmentation(config: AppConfig) -> AppConfig:
             )
         if config.explicit_ollama_options:
             raise ValueError("Ollama options require --segmentation llm")
-        if config.device == "cpu":
+        if mode == "ja-classic" and config.device == "cpu":
             raise ValueError(
-                f"--segmentation {mode} requires CUDA. Use --segmentation keep-lines "
-                "or llm for CPU alignment."
+                "--segmentation ja-classic requires CUDA. Use --segmentation speech-syntax "
+                "for CPU editing."
             )
         speaker = config.speaker_path
         if speaker is not None and (speaker.exists() or speaker.is_symlink()):

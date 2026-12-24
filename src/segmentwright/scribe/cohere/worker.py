@@ -1,6 +1,7 @@
 """Offline process running inside the pinned Cohere environment."""
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -19,16 +20,24 @@ from recovery import Transcript, repair  # noqa: E402
 
 @torch.inference_mode()
 def run(request):
-    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(including_emulation=False):
+    device = request.get("device", "cuda")
+    if device not in ("cpu", "cuda"):
+        raise ValueError(f"Unsupported Cohere device: {device}")
+    cuda = device == "cuda"
+    if cuda and (
+        not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(including_emulation=False)
+    ):
         raise RuntimeError("Cohere requires a CUDA GPU with native BF16 support")
+    if not cuda:
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
     model_path = request["model_path"]
     processor = AutoProcessor.from_pretrained(model_path, local_files_only=True)
     model = (
         AutoModelForSpeechSeq2Seq.from_pretrained(
-            model_path, dtype=torch.bfloat16, local_files_only=True
+            model_path, dtype=torch.bfloat16 if cuda else torch.float32, local_files_only=True
         )
         .eval()
-        .to("cuda")
+        .to(device)
     )
     probe = request.get("probe", False)
     if probe:
@@ -65,27 +74,33 @@ def run(request):
                 )
             del result, batch
 
-    torch.cuda.reset_peak_memory_stats()
-    torch.cuda.synchronize()
+    if cuda:
+        torch.cuda.reset_peak_memory_stats()
+        torch.cuda.synchronize()
     start = time.monotonic()
     rows = list(decode(range(len(bounds))))
     base = time.monotonic()
     result = repair(rows, language, lambda ids: decode(ids, retry=True))
-    torch.cuda.synchronize()
+    if cuda:
+        torch.cuda.synchronize()
     stats = dict(
-        gpu=torch.cuda.get_device_name(),
+        device=device,
+        gpu=torch.cuda.get_device_name() if cuda else None,
         torch=torch.__version__,
         transformers=transformers.__version__,
         base_sec=base - start,
         recovery_sec=time.monotonic() - base,
-        peak_bytes=torch.cuda.max_memory_allocated(),
+        peak_bytes=torch.cuda.max_memory_allocated() if cuda else 0,
     )
     return stats if probe else dict(**result, stats=stats)
 
 
 if __name__ == "__main__":
+    job = json.loads(Path(sys.argv[1]).read_text())
     try:
-        output = run(json.loads(Path(sys.argv[1]).read_text()))
+        output = run(job)
     except torch.cuda.OutOfMemoryError:
+        if job.get("device") == "cpu":
+            sys.exit("Cohere ran out of CPU memory. Reduce --cohere-batch-size or free memory.")
         sys.exit("Cohere ran out of GPU memory. Reduce --cohere-batch-size or free GPU memory.")
     Path(sys.argv[2]).write_text(json.dumps(output, ensure_ascii=False))

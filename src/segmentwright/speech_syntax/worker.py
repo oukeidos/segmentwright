@@ -39,7 +39,9 @@ class Answers:
         return {cut: self.answers[cut] for cut in cuts}
 
 
-def _observe(host: Path, manifest: dict) -> None:
+def _observe(
+    host: Path, manifest: dict, device: str = "cuda", batch_size: int | None = None
+) -> None:
     from ._solver import observe
 
     here = Path(__file__).resolve().parent
@@ -50,8 +52,15 @@ def _observe(host: Path, manifest: dict) -> None:
         str(here.parent / "scribe/cohere"),
         str(host / "model"),
         manifest["language"],
+        device,
+        "" if batch_size is None else str(batch_size),
     ]
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+    env = os.environ.copy()
+    if device == "cpu":
+        env["CUDA_VISIBLE_DEVICES"] = ""
+    with subprocess.Popen(
+        command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as process:
         try:
             for key in manifest["keys"]:
                 wave = Path.cwd() / "raw/front/speech" / key / "voice.wav"
@@ -66,10 +75,11 @@ def main() -> None:
     if not __debug__:
         raise RuntimeError("Speech search requires invariant checks")
     os.umask(0o077)
-    stage, host, key = sys.argv[1:]
+    stage, host, key, *options = sys.argv[1:]
     manifest = json.loads(Path("chunks.json").read_bytes())
     if stage == "observe":
-        _observe(Path(host), manifest)
+        device, batch_size = options or ("cuda", "")
+        _observe(Path(host), manifest, device, int(batch_size) if batch_size else None)
         return
     if key not in manifest["keys"] or not key.isdecimal():
         raise ValueError("Unknown speech chunk")

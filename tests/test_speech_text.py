@@ -62,7 +62,9 @@ def test_kaname_reuses_equal_windows_but_returns_each_raw_probability(monkeypatc
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch, "set_float32_matmul_precision", lambda _: None)
     monkeypatch.setattr(text_kaname, "_load", lambda *_: (tokenizer, markers, model))
-    results = text_kaname.run({"models": ".", "texts": {"0": "青空", "1": "青空", "2": "青空駅"}})
+    results = text_kaname.run(
+        {"device": "cpu", "models": ".", "texts": {"0": "青空", "1": "青空", "2": "青空駅"}}
+    )
     assert results["0"] == results["1"]
     assert results["0"]["scores"]["1"]["p"] == pytest.approx(10 / 12)
     assert results["2"]["scores"]["2"]["p"] == pytest.approx(10 / 12)
@@ -79,7 +81,12 @@ def test_udmono_turns_head_offsets_and_expanded_words():
         ]
         return [SimpleNamespace(tokens=[SimpleNamespace(is_mwt=True, words=words)], words=words)]
 
-    rows = text_ud.parse("ab  x", [0, 2, 4, 5], pipeline, lambda s, doc: [[(0, len(s))]])
+    rows = text_ud.parse(
+        {"t": "ab  x"},
+        {"t": [0, 2, 4, 5]},
+        lambda values: map(pipeline, values),
+        lambda s, doc: [[(0, len(s))]],
+    )["t"]
     assert turns == ["ab", "x"]
     assert rows == [
         [0, 1, 1, "det", "DET"],
@@ -97,7 +104,7 @@ def test_udmono_rejects_invalid_trees(heads):
 
 def test_udmono_rejects_unmapped_text_and_invalid_turns():
     with pytest.raises(ValueError, match="unaligned"):
-        text_ud.parse("a", [0, 1], lambda _: [], lambda *_: [])
+        text_ud.parse({"t": "a"}, {"t": [0, 1]}, lambda _: [[]], lambda *_: [])
     with pytest.raises(ValueError, match="per document"):
         text.dependencies({"0": "a"}, {}, "ja")
     for cuts in [[], [1], [0, True], [0, 1, 1]]:
@@ -140,12 +147,13 @@ def test_worker_checks_both_environments_in_isolation(monkeypatch, tmp_path):
         assert cwd == tmp_path and capture_output
         assert "-IB" in args and env["HF_HUB_OFFLINE"] == "1" and "HF_TOKEN" not in env
         request = json.loads(input)
+        assert request["device"] == "cpu" and env["CUDA_VISIBLE_DEVICES"] == ""
         if Path(args[-1]).name == "text_ud.py":
-            assert request["pack"] == "en_ewt" and env["CUDA_VISIBLE_DEVICES"] == ""
+            assert request["pack"] == "en_ewt"
         return SimpleNamespace(returncode=0, stdout=b"{}")
 
     monkeypatch.setattr(text.subprocess, "run", run)
-    text.preflight("en")
+    text.preflight("en", device="cpu")
     assert checks == [(text_models.UDMONO, "en_ewt"), (text_models.KANAME, None)]
     with pytest.raises(RuntimeError, match="Incomplete"):
-        text.punctuation({"0": "test"}, "ja")
+        text.punctuation({"0": "test"}, "ja", device="cpu")

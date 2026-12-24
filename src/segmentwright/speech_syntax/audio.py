@@ -30,6 +30,8 @@ def prepare(
     *,
     paths: dict[str, Path] | None = None,
     vad_dir: Path | None = None,
+    device: str = "cuda",
+    batch_size: int | None = None,
 ) -> None:
     """Read the input manifest and write token times, channel activity and MOSS windows.
 
@@ -38,10 +40,16 @@ def prepare(
     """
     if language not in ("en", "ja"):
         raise ValueError(f"Unsupported speech language: {language}")
+    if device not in ("cpu", "cuda"):
+        raise ValueError(f"Unsupported audio device: {device}")
+    if batch_size is not None and (type(batch_size) is not int or batch_size < 1):
+        raise ValueError("Audio batch size must be a positive integer")
     if paths is None:
         paths = runtime_paths(vad_dir)
     root = root.resolve()
     env = os.environ.copy()
+    if device == "cpu":
+        env["CUDA_VISIBLE_DEVICES"] = ""
     for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "HF_TOKEN"):
         env.pop(key, None)
     env.update(
@@ -66,6 +74,8 @@ def prepare(
                     paths[name],
                     root,
                     language,
+                    device,
+                    "" if batch_size is None else str(batch_size),
                 ],
                 env=env,
                 cwd=tmp,

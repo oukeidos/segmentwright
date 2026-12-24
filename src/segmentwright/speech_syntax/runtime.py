@@ -28,11 +28,14 @@ def runtime_paths(config: AppConfig) -> dict[str, str]:
         raise ValueError(f"Unsupported speech language: {config.language}")
     if importlib.util.find_spec("numba") is None:
         raise RuntimeError("Speech layout requires Numba. Install the ja extra.")
-    host = load_installation()
+    device = "cuda" if config.device == "auto" else config.device
+    host = load_installation(device=device)
     models = audio.runtime_paths(config.firered_vad_model_dir)
-    text.preflight(config.language)
+    text.preflight(config.language, device=device)
     return {
         "language": config.language,
+        "device": device,
+        "batch_size": str(config.speech_batch_size or ""),
         "cohere_host": str(host),
         **{name: str(path) for name, path in models.items()},
     }

@@ -68,7 +68,7 @@ def atomic_json(path: Path, data: object) -> None:
 
 def supported() -> None:
     if platform.system() != "Linux" or platform.machine() != "x86_64":
-        raise RuntimeError("Local presets currently support Linux x86_64 with NVIDIA CUDA only.")
+        raise RuntimeError("Local presets currently support Linux x86_64 only.")
 
 
 def clean_environment(*, offline: bool = True) -> dict[str, str]:

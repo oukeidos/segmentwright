@@ -38,6 +38,8 @@ def config(folder, *extra):
 
 
 def test_defaults(tmp_path):
+    assert config(tmp_path, "--device", "cpu").cohere_batch_size == 1
+    assert config(tmp_path, "--device", "cpu", "--cohere-batch-size", "3").cohere_batch_size == 3
     c = config(tmp_path)
     assert (c.target_chunk_sec, c.max_chunk_sec, c.min_retry_split_sec) == (27.2, 32, 32 / 3)
     assert c.cohere_batch_size == 8 and c.model == runtime.MODEL_REPO
@@ -50,7 +52,6 @@ def test_defaults(tmp_path):
 @pytest.mark.parametrize(
     "args",
     [
-        ("--device", "cpu"),
         ("--max-chunk-sec", "36"),
         ("--cohere-batch-size", "0"),
         ("--target-chunk-sec", "33"),
@@ -131,7 +132,7 @@ def test_contract():
 
 def test_pipeline_cache(tmp_path, monkeypatch):
     c = config(tmp_path)
-    monkeypatch.setattr(runtime, "load_installation", lambda: tmp_path)
+    monkeypatch.setattr(runtime, "select_installation", lambda device: (tmp_path, device))
     monkeypatch.setattr(pipeline, "require_ffmpeg", lambda: None)
     monkeypatch.setattr(pipeline, "normalize_to_wav", shutil.copyfile)
 
@@ -203,7 +204,7 @@ def test_previous_installation_uses_current_worker(tmp_path, monkeypatch):
     python = directory / "env/bin/python"
     python.parent.mkdir(parents=True)
     python.touch()
-    monkeypatch.setattr(runtime, "verify", lambda path: None)
+    monkeypatch.setattr(runtime, "verify", lambda path, build: None)
     (runtime.root() / "active.json").write_text(
         json.dumps(dict(id="existing", profile=runtime.profile(legacy_recovery=True)))
     )
@@ -212,7 +213,7 @@ def test_previous_installation_uses_current_worker(tmp_path, monkeypatch):
 
 def test_warning_does_not_populate_cache(tmp_path, monkeypatch, capsys):
     c = config(tmp_path)
-    monkeypatch.setattr(runtime, "load_installation", lambda: tmp_path)
+    monkeypatch.setattr(runtime, "select_installation", lambda device: (tmp_path, device))
     monkeypatch.setattr(pipeline, "require_ffmpeg", lambda: None)
     monkeypatch.setattr(pipeline, "normalize_to_wav", shutil.copyfile)
     monkeypatch.setattr(pipeline.FireRedVadBackend, "detect", lambda self, a: VadResult(61, [], {}))
@@ -232,7 +233,7 @@ def test_warning_does_not_populate_cache(tmp_path, monkeypatch, capsys):
 @pytest.mark.parametrize("exception", [KeyboardInterrupt(), RuntimeError("GPU out of memory")])
 def test_worker_failure_never_writes_output(tmp_path, monkeypatch, exception):
     c = config(tmp_path)
-    monkeypatch.setattr(runtime, "load_installation", lambda: tmp_path)
+    monkeypatch.setattr(runtime, "select_installation", lambda device: (tmp_path, device))
     monkeypatch.setattr(pipeline, "require_ffmpeg", lambda: None)
     monkeypatch.setattr(pipeline, "normalize_to_wav", shutil.copyfile)
     monkeypatch.setattr(pipeline.FireRedVadBackend, "detect", lambda self, a: VadResult(61, [], {}))

@@ -1,4 +1,4 @@
-"""Versioned offline Cohere worker. Activate only after a successful CUDA probe."""
+"""Versioned offline Cohere workers. Probe on the requested device before activation."""
 
 import hashlib
 import json
@@ -22,11 +22,26 @@ POLICY = "cohere-dp-r7-v2"
 INSTALL = "segmentwright-scribe local install --preset cohere"
 
 
-def profile(*, legacy_recovery=False):
-    dependencies = ["worker.py", "contract.py", "recovery.py", "cohere.lock", "model.json"]
+def resolve_device(device: str) -> str:
+    if device not in ("auto", "cuda", "cpu"):
+        raise ValueError(f"Unsupported Cohere device: {device}")
+    return "cuda" if device == "auto" else device
+
+
+def _lock(device: str) -> str:
+    return "cohere-cpu.lock" if resolve_device(device) == "cpu" else "cohere.lock"
+
+
+def profile(*, device="cuda", legacy_worker=False, legacy_recovery=False):
+    dependencies = ["worker.py", "contract.py", "recovery.py", _lock(device), "model.json"]
     hashes = [digest(PACKAGE / p) for p in dependencies]
+    if legacy_worker or legacy_recovery:
+        # Older CUDA environments use the current package's worker and recovery
+        # code. Their dependency lock, contract and model must still match.
+        hashes[dependencies.index("worker.py")] = (
+            "d4a92ba64e8790f546659ba59410a68b1169d4e254998e466750f5a8ebc8db48"
+        )
     if legacy_recovery:
-        # The worker loads recovery.py from the current package, outside its installed env.
         hashes[dependencies.index("recovery.py")] = (
             "b317eb43fe1fe7f9026fbefac1cc204f0d3b6c56d7638f414eec8e0ad97eceb8"
         )
@@ -37,37 +52,66 @@ def root():
     return home() / "cohere"
 
 
-def verify(directory):
+def _active(device: str) -> Path:
+    return root() / ("active-cpu.json" if device == "cpu" else "active.json")
+
+
+def installation_device(device: str) -> str:
+    """An existing CUDA build of PyTorch can also run CPU tensors."""
+    if resolve_device(device) == "cpu" and (
+        _active("cpu").exists() or not _active("cuda").exists()
+    ):
+        return "cpu"
+    return "cuda"
+
+
+def _install_hint(build: str) -> str:
+    return INSTALL + (" --device cpu" if build == "cpu" else "")
+
+
+def verify(directory, *, build="cuda"):
     for folder, hashes in (("model", MODEL["sha256"]), ("vad", VAD_HASHES)):
         for name, expected in hashes.items():
             path = directory / folder / name
             if not path.is_file() or digest(path) != expected:
-                raise RuntimeError(f"Cohere integrity check failed for {path}. Run: {INSTALL}")
+                raise RuntimeError(
+                    f"Cohere integrity check failed for {path}. Run: {_install_hint(build)}"
+                )
 
 
-def load_installation():
-    active = root() / "active.json"
+def load_installation(device="cuda") -> Path:
+    return select_installation(device)[0]
+
+
+def select_installation(device: str) -> tuple[Path, str]:
+    """Pin the active build for the caller's entire job, including its cache key."""
+    build = installation_device(device)
+    active = _active(build)
+    hint = _install_hint(build)
     if not active.is_file():
-        raise RuntimeError(f"Cohere is not installed. Run: {INSTALL}")
+        raise RuntimeError(f"Cohere is not installed. Run: {hint}")
     data = json.loads(active.read_text())
     directory = (root() / "installs" / data["id"]).resolve()
-    if directory.parent != (root() / "installs").resolve() or data["profile"] not in (
-        profile(),
-        profile(legacy_recovery=True),
-    ):
-        raise RuntimeError(f"Invalid or outdated Cohere installation. Run: {INSTALL}")
+    allowed = {profile(device=build)}
+    if build == "cuda":
+        allowed.update((profile(legacy_worker=True), profile(legacy_recovery=True)))
+    if directory.parent != (root() / "installs").resolve() or data["profile"] not in allowed:
+        raise RuntimeError(f"Invalid or outdated Cohere installation. Run: {hint}")
     if not (directory / "env/bin/python").is_file():
-        raise RuntimeError(f"Missing Cohere environment. Run: {INSTALL}")
-    verify(directory)
-    return directory
+        raise RuntimeError(f"Missing Cohere environment. Run: {hint}")
+    verify(directory, build=build)
+    return directory, build
 
 
 def invoke(directory, job, output, timeout):
     request = output / "cohere-request.json"
     result = output / "cohere-result.json"
     atomic_json(request, dict(job, model_path=str(directory / "model")))
+    # Keep CUDA invisible even during library imports in a reused GPU environment.
+    prefix = ["/usr/bin/env", "CUDA_VISIBLE_DEVICES="] if job.get("device") == "cpu" else []
     execute(
         [
+            *prefix,
             str(directory / "env/bin/python"),
             "-I",
             str(PACKAGE / "worker.py"),
@@ -80,13 +124,18 @@ def invoke(directory, job, output, timeout):
     return json.loads(result.read_text())
 
 
-def probe(directory):
+def probe(directory, device="cuda"):
+    device = resolve_device(device)
     require_ffmpeg()
     with tempfile.TemporaryDirectory(prefix="scribe-cohere-") as temp:
-        return invoke(directory, {"probe": True}, Path(temp), 300)
+        checks = invoke(directory, {"probe": True, "device": device}, Path(temp), 300)
+    if checks.get("device") != device:
+        raise RuntimeError(f"Cohere {device.upper()} inference probe failed")
+    return checks
 
 
-def install():
+def install(device="cuda"):
+    device = resolve_device(device)
     supported()
     from huggingface_hub import hf_hub_download
 
@@ -97,7 +146,7 @@ def install():
         raise RuntimeError("Install uv before installing Cohere")
     root().mkdir(parents=True, exist_ok=True)
     with locked_file(root() / "install.lock"):
-        signature = profile()
+        signature = profile(device=device)
         directory = root() / "installs" / uuid.uuid4().hex
         directory.mkdir(parents=True)
         print(f"Installing Cohere worker in {directory}", file=sys.stderr)
@@ -113,7 +162,8 @@ def install():
                 "--python",
                 str(env / "bin/python"),
                 "--require-hashes",
-                str(PACKAGE / "cohere.lock"),
+                *(["--torch-backend", "cpu"] if device == "cpu" else []),
+                str(PACKAGE / _lock(device)),
             ],
             log=directory / "install.log",
             offline=False,
@@ -128,22 +178,25 @@ def install():
         for name in VAD_HASHES:
             source = hf_hub_download(repo, f"VAD/{name}", revision=rev)
             shutil.copyfile(source, directory / "vad" / name)
-        verify(directory)
-        print("Checking CUDA inference...", file=sys.stderr)
-        checks = probe(directory)
-        if profile() != signature:
+        verify(directory, build=device)
+        print(f"Checking {device.upper()} inference...", file=sys.stderr)
+        checks = probe(directory, device)
+        if profile(device=device) != signature:
             raise RuntimeError("Cohere package changed during installation. Retry install.")
-        atomic_json(root() / "active.json", dict(id=directory.name, profile=signature))
-        return dict(status="ready", preset="cohere", checks=checks, home=str(root()))
+        atomic_json(_active(device), dict(id=directory.name, profile=signature))
+        return dict(status="ready", preset="cohere", device=device, checks=checks, home=str(root()))
 
 
-def doctor():
+def doctor(device="cuda"):
+    device = resolve_device(device)
     supported()
-    directory = load_installation()
+    directory, build = select_installation(device)
     return dict(
         status="ready",
         preset="cohere",
+        device=device,
+        build=build,
         revision=MODEL_REVISION,
-        checks=probe(directory),
+        checks=probe(directory, device),
         free_disk_bytes=shutil.disk_usage(root()).free,
     )

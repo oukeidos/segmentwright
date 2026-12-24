@@ -65,7 +65,7 @@ def _read(wav, start, end, np):
     return np.frombuffer(padded, dtype="<i2").astype(np.float32) / 32768.0
 
 
-def request(worker, processor, model, language, path, cuts) -> list[str]:
+def request(worker, processor, model, language, path, cuts, *, batch_size: int = 8) -> list[str]:
     windows = []
     with wave.open(path, "rb") as wav:
         if wav.getparams()[:3] != (1, 2, 16_000):
@@ -83,7 +83,7 @@ def request(worker, processor, model, language, path, cuts) -> list[str]:
             if not retry:
                 order.sort(key=lambda i: (windows[i][1] - windows[i][0], windows[i]))
             decoded = {}
-            for group in batched(order, 8):
+            for group in batched(order, batch_size):
                 audio = [_read(wav, *windows[i][:2], worker.np) for i in group]
                 rows = _decode(worker, processor, model, audio, language, retry)
                 decoded.update(zip(group, rows, strict=True))
@@ -111,9 +111,16 @@ def request(worker, processor, model, language, path, cuts) -> list[str]:
 
 
 def main() -> None:
-    source, model_path, language = sys.argv[1:]
+    source, model_path, language, device, cap = sys.argv[1:]
     if language not in ("ja", "en"):
         raise ValueError("Unsupported Cohere language")
+    if device not in ("cpu", "cuda"):
+        raise ValueError(f"Unsupported Cohere device: {device}")
+    batch_size = 8 if device == "cuda" else 2
+    if cap:
+        batch_size = min(batch_size, int(cap))
+        if batch_size < 1:
+            raise ValueError("Cohere batch size must be a positive integer")
     os.environ.update(
         HF_HUB_OFFLINE="1",
         TRANSFORMERS_OFFLINE="1",
@@ -128,21 +135,26 @@ def main() -> None:
         if Path(worker.__file__).resolve() != source / "worker.py":
             raise RuntimeError("Unexpected Scribe worker module")
         torch = worker.torch
-        if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(
-            including_emulation=False
+        if device == "cuda" and (
+            not torch.cuda.is_available()
+            or not torch.cuda.is_bf16_supported(including_emulation=False)
         ):
             raise RuntimeError("Cohere requires a CUDA GPU with native BF16 support")
         processor = worker.AutoProcessor.from_pretrained(model_path, local_files_only=True)
         model = (
             worker.AutoModelForSpeechSeq2Seq.from_pretrained(
-                model_path, dtype=torch.bfloat16, local_files_only=True
+                model_path,
+                dtype=torch.bfloat16 if device == "cuda" else torch.float32,
+                local_files_only=True,
             )
             .eval()
-            .to("cuda")
+            .to(device)
         )
     for line in sys.stdin.buffer:
         with redirect_stdout(sys.stderr):
-            texts = request(worker, processor, model, language, *json.loads(line))
+            texts = request(
+                worker, processor, model, language, *json.loads(line), batch_size=batch_size
+            )
         print(json.dumps(texts), flush=True)
 
 

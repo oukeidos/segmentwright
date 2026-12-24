@@ -13,8 +13,20 @@ alignment worker alone leaves this step unavailable.
 ## Install on Linux
 
 Use Linux x86_64, Python 3.12, [uv](https://docs.astral.sh/uv/),
-FFmpeg and an NVIDIA CUDA GPU with native bfloat16 support. Put `ffmpeg` and
-`ffprobe` on `PATH`. The Python layout solver uses Numba on the CPU.
+and FFmpeg. Put `ffmpeg` and `ffprobe` on `PATH`.
+
+**CUDA is the default.** It requires an NVIDIA GPU with native bfloat16 support.
+`--device auto` selects CUDA for this editor and for local Cohere transcription.
+Missing GPU support stops the job. Choose `--device cpu` to run the same editor
+on the CPU, including initial Cohere transcription if selected. This flag
+does not configure remote services or change other ASR presets' requirements.
+
+On CUDA, each model runs on the GPU in turn. FireRedVAD detects speech.
+Cohere alignment uses the encoder and timing heads, leaving its unused decoder
+in host memory. Nemotron, MOSS, Kaname, Cohere verification and UDMono each
+release their worker before the next model starts. UDMono batches separate
+utterances in FP32 and masks padding at both convolution layers. Audio preparation,
+tokenization, search and Numba layout calculations still use the CPU.
 
 Run the commands below from the Segmentwright checkout. Installation downloads
 packages and model files. For a transcription-only job, see
@@ -22,10 +34,13 @@ packages and model files. For a transcription-only job, see
 
 ### 1. Install the main environment
 
-Use the `ja` extra for **both languages**. It pins the main text runtime. Keep
-the extra when resyncing the environment.
+Use the `ja` extra for **both languages**. It pins the main text runtime.
+Pick one of these two setups in a fresh checkout.
+
+**CUDA**
 
 ```bash
+export DEVICE=cuda
 uv sync --locked --extra ja
 source .venv/bin/activate
 ffmpeg -version
@@ -41,8 +56,22 @@ print(numba.__version__)
 PY
 ```
 
+**CPU-only installation**. This keeps PyTorch on the CPU index. Use these
+commands instead of `uv sync`, which installs the default GPU dependencies.
+
+```bash
+export DEVICE=cpu
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python --torch-backend cpu \
+  'torch==2.12.0' 'torchaudio==2.11.0' -e '.[ja]'
+source .venv/bin/activate
+python -c 'import numba, torch; print(torch.__version__); assert torch.version.cuda is None'
+```
+
 Numba caches the layout calculations after the first run. The editor needs
-no C++ build toolchain. In a new shell run `source .venv/bin/activate` again.
+no C++ build toolchain. In a new shell activate the environment and export
+`DEVICE=cuda` or `DEVICE=cpu` again for the installation commands below.
+The CLI takes its device from `--device`.
 
 ### 2. Install the audio runtimes and public weights
 
@@ -58,13 +87,14 @@ uv pip install --python .venv/bin/python --no-deps \
   --target .venv/alignment-runtimes/moss/lib -r requirements-ja-moss.txt
 ```
 
-Install the isolated Scribe worker and check it on the GPU. If you already
-have a working installation, start with `doctor` and skip the install command
-when it passes.
+Install the isolated Scribe worker and check inference on your device.
+If `doctor` passes, skip the install command. CPU and CUDA installs share
+verified weights and use separate environments. CPU execution can reuse an
+existing CUDA installation when there is no dedicated CPU one.
 
 ```bash
-segmentwright models asr install cohere
-segmentwright models asr doctor cohere
+segmentwright models asr install cohere --device "$DEVICE"
+segmentwright models asr doctor cohere --device "$DEVICE"
 segmentwright models install --external
 ```
 
@@ -75,15 +105,24 @@ worker for the classic editor. You may see a Japanese bundle heading. Running
 snapshot includes executable model code. The worker loads its verified local
 copy offline. See the [third-party notices](../THIRD_PARTY_NOTICES.md#moss-model-code-and-weights).
 
-### 3. Install the CPU syntax parser and text models
+### 3. Install the syntax parser and text models
 
-UDMono requires its own Python environment and runs on CPU. Install its
-dependencies there, then use the **main environment** to fetch the text models.
+UDMono needs a separate Transformers version. **Upgrading from the previous
+CPU parser** requires creating `udmono-cuda` for default GPU execution. Keep
+`udmono` for CPU use if you already have it. CPU jobs can also use the
+CUDA environment with GPU access disabled when the CPU environment is absent.
+The `SEGMENTWRIGHT_UDMONO_PYTHON` override takes priority over either path.
+A CPU-only PyTorch build cannot run CUDA jobs.
 
 ```bash
-uv venv --python 3.12 ~/.cache/segmentwright/udmono
-uv pip install --python ~/.cache/segmentwright/udmono/bin/python \
-  --torch-backend cpu -r requirements-speech-text.txt
+case "$DEVICE" in
+  cuda) parser_dir=~/.cache/segmentwright/udmono-cuda; backend=cu130 ;;
+  cpu)  parser_dir=~/.cache/segmentwright/udmono; backend=cpu ;;
+  *) echo "Set DEVICE to cuda or cpu first"; exit 1 ;;
+esac
+uv venv --allow-existing --python 3.12 "$parser_dir"
+uv pip install --python "$parser_dir/bin/python" \
+  --torch-backend "$backend" -r requirements-speech-text.txt
 .venv/bin/python -m segmentwright.speech_syntax.text_models
 ```
 
@@ -96,16 +135,18 @@ structure intact so that UDMono can resolve its encoder offline.
 ### 4. Verify locally
 
 These checks use the installed public files. They do not submit media to a
-transcription service. The text runtime check loads each language in turn.
+transcription service. The checks verify model files, imports and device availability.
+Full model allocation and peak memory are tested only when you process audio.
 
 ```bash
 python -m segmentwright.speech_syntax.text_models --verify
 python - <<'PY'
+import os
 from segmentwright.speech_syntax import audio, text
 
 print(audio.runtime_paths())
 for language in ("en", "ja"):
-    text.preflight(language)
+    text.preflight(language, device=os.environ["DEVICE"])
     print(language, "ready")
 PY
 ```
@@ -120,15 +161,32 @@ The JSON supplies `language`. If it omits this field, pass `--language en` or
 `--language ja`.
 
 ```bash
-segmentwright sample.wav sample.srt --transcript sample.json
+segmentwright sample.wav sample.srt --transcript sample.json --device "$DEVICE"
 ```
 
 To transcribe locally and generate English subtitles in a single run, use the
 Cohere worker you installed earlier.
 
 ```bash
-segmentwright input.mp4 english.srt --asr cohere --language en
+segmentwright input.mp4 english.srt --asr cohere --language en --device "$DEVICE"
 ```
+
+### Memory and batch sizes
+
+| Stage | CUDA | CPU | Control |
+| --- | ---: | ---: | --- |
+| Initial Cohere transcription | 8 | 1 | `--cohere-batch-size N` with `--asr cohere` |
+| MOSS windows | 12 | 1 | `--speech-batch-size N` caps this stage and verification |
+| Cohere verification | 8 | 2 | Same cap, including retries |
+
+For example, use `--cohere-batch-size 2 --speech-batch-size 2` to reduce
+the peak on a GPU. These options count items per batch, not seconds or
+megabytes. They do not split the input chunks. A model must still fit in
+memory. CPU inference uses FP32 and can require substantial host RAM.
+Precision and batch shape can change recognition, timing or breaks. Initial
+Cohere transcript cache keys include the device, precision and batch size.
+When VAD matches the editor's device and model files, the editor reuses
+the ASR result for the same audio.
 
 The editor checks speech activity, speaker changes, punctuation probabilities
 and grammatical dependencies. It may move input line breaks. It joins English
@@ -187,7 +245,8 @@ The `run/` directory can contain audio and transcript text. Keep it private.
 | Cohere and Nemotron libraries | `.venv/alignment-runtimes/cohere/lib` | `SEGMENTWRIGHT_JA_COHERE_LIB` |
 | MOSS libraries | `.venv/alignment-runtimes/moss/lib` | Relative to the active environment |
 | FireRedVAD weights | `~/.cache/segmentwright/FireRedVAD/VAD` | `--firered-vad-model-dir` |
-| UDMono interpreter | `~/.cache/segmentwright/udmono/bin/python` | `SEGMENTWRIGHT_UDMONO_PYTHON` |
+| UDMono interpreter (CUDA) | `~/.cache/segmentwright/udmono-cuda/bin/python` | `SEGMENTWRIGHT_UDMONO_PYTHON` |
+| UDMono interpreter (CPU) | `~/.cache/segmentwright/udmono/bin/python` | `SEGMENTWRIGHT_UDMONO_PYTHON` |
 | Text model root | `~/.cache/segmentwright/models/speech-text` | `SEGMENTWRIGHT_SPEECH_TEXT_MODELS` |
 | Layout code cache | Numba default | `NUMBA_CACHE_DIR` |
 
@@ -199,6 +258,5 @@ For a custom FireRedVAD location, pass `--firered-vad-model-dir DIR` to both
 in the check above after importing `Path` from `pathlib`. The separate
 `--cache-dir` option controls transcript reuse.
 
-For a CPU-only subtitle job, select [standalone alignment](../README.md#standalone-alignment)
-with `--segmentation keep-lines --device cpu`. For the older Japanese editor see
+For the older CUDA-only Japanese editor see
 [`ja-classic`](JAPANESE.md).

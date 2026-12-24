@@ -22,7 +22,7 @@ The default [speech and syntax editor](docs/SPEECH_SYNTAX.md) uses publicly avai
 
 ## Installation
 
-Install Python 3.12, [uv](https://docs.astral.sh/uv/) and FFmpeg. Check that `ffmpeg` and `ffprobe` are on your `PATH`. From a Linux shell, install the project.
+Install Python 3.12, [uv](https://docs.astral.sh/uv/) and FFmpeg. Check that `ffmpeg` and `ffprobe` are on your `PATH`. For a CPU-only installation, use the [CPU instructions](docs/SPEECH_SYNTAX.md#1-install-the-main-environment) in place of the GPU setup below. For the default CUDA setup, run these commands from a Linux shell.
 
 ```bash
 git clone https://github.com/oukeidos/segmentwright.git
@@ -34,8 +34,8 @@ segmentwright --list-asr
 
 The `ja` extra supplies shared dependencies for **both languages**. Keep it when resyncing the environment. Activate the environment again in each new shell. Before generating subtitles, set up the engine you plan to use.
 
-- **Default for both languages** — Follow the [speech and syntax setup guide](docs/SPEECH_SYNTAX.md) to install and verify the public audio and text models. You need Linux x86_64, and a CUDA GPU with native bfloat16 support. Install the full local Scribe Cohere worker even for a saved transcript. This engine works without Ollama or the private Japanese bundle.
-- **CPU alignment or local LLM** — Set up the [standalone aligner](#standalone-alignment) for `keep-lines` or `llm`.
+- **Default for both languages** — Follow the [speech and syntax setup guide](docs/SPEECH_SYNTAX.md) to install and verify the public audio and text models. Use Linux x86_64 with a CUDA GPU supporting native bfloat16, or choose `--device cpu`. Install the full local Scribe Cohere worker even for a saved transcript. This engine works without Ollama or the private Japanese bundle.
+- **Standalone alignment or local LLM** — Set up the [standalone aligner](#standalone-alignment) for `keep-lines` or `llm`.
 - **Classic Japanese editor** — Follow the [Japanese installation guide](docs/JAPANESE.md#install-on-linux). Only this engine needs a private bundle.
 
 Choose how to provide the transcript. With `--transcribe-only`, you can skip the subtitle engine setup.
@@ -97,7 +97,14 @@ segmentwright input.wav aligned.srt --transcript transcript.json
 
 ### Local transcription
 
-On Linux x86_64, try Kanaria for Japanese CPU transcription. For an all-CPU job, install the [standalone aligner](#standalone-alignment) and the Kanaria worker.
+For local English or Japanese subtitles, follow the [speech and syntax setup](docs/SPEECH_SYNTAX.md). The default editor and Cohere use CUDA unless you request CPU inference.
+
+```bash
+segmentwright input.mp4 english.srt --language en --asr cohere
+segmentwright input.mp4 japanese.srt --language ja --asr cohere --device cpu
+```
+
+For Japanese CPU transcription with the [standalone aligner](#standalone-alignment), install the Kanaria worker.
 
 ```bash
 segmentwright models asr install kanaria
@@ -120,7 +127,7 @@ For CUDA transcription use `--asr cohere`, `--asr granite` or `--asr haas-ja` wi
 | `--asr qwen-audio-3.1-asr-flash` | Plain ASR text, retaining empty chunks for no-speech responses. |
 | `--asr astra`, `--asr qwen-3.8-omni-flash` | Subtitle lines from an OpenRouter chat model. |
 | `--asr granite` | Local English or Japanese with selective gap repair. Requires CUDA. |
-| `--asr cohere` | Local English or Japanese with one retry for repeated speech. Requires CUDA. |
+| `--asr cohere` | Local English or Japanese with one retry for repeated speech. CUDA by default, CPU with `--device cpu`. |
 | `--asr haas-ja` | Local Japanese with speaker detection. Requires CUDA. |
 | `--asr kanaria` | Local Japanese on CPU. |
 
@@ -149,7 +156,7 @@ A **cue** is one screen of subtitles. A line break shows both lines at once. A c
 
 | Engine | What happens | Requirements |
 | --- | --- | --- |
-| `speech-syntax` (default) | Choose lines, cues, times and speaker changes from the audio and transcript. Input line breaks can move. | CUDA and [public audio and text models](docs/SPEECH_SYNTAX.md) |
+| `speech-syntax` (default) | Choose lines, cues, times and speaker changes from the audio and transcript. Input line breaks can move. | CUDA or CPU and [public audio and text models](docs/SPEECH_SYNTAX.md) |
 | `llm` | A local LLM adds breaks before alignment. Existing line breaks are preserved by default. | Ollama and a standalone aligner |
 | `keep-lines` | Align the supplied lines. Use when they are already subtitle-sized. | Standalone aligner |
 | `ja-classic` | Use the [classic Japanese editor](#japanese-subtitle-editor) for Japanese speech. | CUDA and the private Japanese model bundle |
@@ -415,7 +422,9 @@ alignment results from before the final onset check.
 | `--language` | Source speech language: `ja` or `en`. Default: `ja`, unless `--transcript` provides a language. |
 | `--overwrite` | Replace an existing output file, and allow reuse of a non-empty explicit artifacts directory. |
 | `--verbose` | Show detailed Segmentwright and third-party model logs in the terminal. |
-| `--device` | Choose `auto` (default), `cuda` or `cpu`. The two editors require CUDA. |
+| `--device` | Choose `cuda` (default for `speech-syntax` and Cohere) or `cpu`. The `auto` setting follows each engine’s default. `ja-classic` requires CUDA. |
+| `--cohere-batch-size N` | Initial Cohere transcription batch size. Defaults to 8 on CUDA or 1 on CPU. |
+| `--speech-batch-size N` | Limit MOSS and Cohere verification batches in `speech-syntax`. |
 
 ### Scribe transcription
 
@@ -427,7 +436,6 @@ See [sources](#usage) for `--asr`, `--list-asr` and OpenRouter options.
 | `--max-request-retries` | OpenRouter request retries, default 3. |
 | `--haas-batch-size` | Haas batch size, default 4. |
 | `--no-haas-speaker-split` | Use FireRedVAD alone for Haas chunks. |
-| `--cohere-batch-size` | Cohere transcription batch size, default 8. |
 
 Haas targets 25 seconds with a 29.5 second limit. Cohere and Kanaria default to a
 32 second limit. Granite uses its own 17 second target and 20 second maximum.
@@ -559,7 +567,13 @@ has acceptable line breaks.
 
 ### Forced alignment runs out of VRAM
 
-Reduce chunk size so the alignment model processes shorter audio windows.
+For the default editor, reduce the inference batches first. This preserves the requested transcription chunk limits.
+
+```bash
+segmentwright input.mkv output.srt --asr cohere --cohere-batch-size 2 --speech-batch-size 2
+```
+
+Omit `--cohere-batch-size` with a saved transcript or other ASR. For long audio windows during Gemini transcription, you can also reduce the chunk limits.
 
 ```bash
 .venv/bin/segmentwright input.mkv output.srt \
@@ -567,7 +581,7 @@ Reduce chunk size so the alignment model processes shorter audio windows.
   --max-chunk-sec 60
 ```
 
-For a CPU job, use the [standalone aligner](#standalone-alignment) and keep the supplied lines.
+To keep the default editor, follow the [CPU setup](docs/SPEECH_SYNTAX.md) and use `--device cpu`. To keep supplied line breaks instead, use the [standalone aligner](#standalone-alignment).
 
 ```bash
 .venv/bin/segmentwright input.mkv output.srt --segmentation keep-lines --device cpu

@@ -99,7 +99,7 @@ def test_editor_checks_cuda_before_model_download(tmp_path, monkeypatch, engine)
         preflight.run_preflight_checks(config)
 
 
-@pytest.mark.parametrize("engine", ["llm", "keep-lines"])
+@pytest.mark.parametrize("engine", ["llm", "keep-lines", "speech-syntax"])
 def test_cpu_alignment_does_not_require_cuda(tmp_path, monkeypatch, engine):
     config = replace(make_config(tmp_path, device="cpu"), segmentation=engine)
     monkeypatch.setattr(preflight, "require_ffmpeg", lambda: None)

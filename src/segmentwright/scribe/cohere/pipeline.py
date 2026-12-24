@@ -20,7 +20,8 @@ from .contract import SAMPLE_RATE, validate_bounds, validate_result
 def run(config) -> ScribeResult:
     supported()
     require_ffmpeg()
-    directory = runtime.load_installation()
+    device = runtime.resolve_device(config.device)
+    directory, build = runtime.select_installation(device)
     output = config.artifacts_dir
     audio = output / "source.wav"
     normalize_to_wav(config.input_path, audio)
@@ -29,7 +30,7 @@ def run(config) -> ScribeResult:
             raise ValueError("Expected mono 16 kHz input")
         samples = source.getnframes()
     source_id = hash_file(audio)
-    vad = FireRedVadBackend(model_dir=directory / "vad", device="cuda")
+    vad = FireRedVadBackend(model_dir=directory / "vad", device=device)
     try:
         speech = vad.detect(audio)
     finally:
@@ -42,12 +43,13 @@ def run(config) -> ScribeResult:
         backend="cohere",
         preset="cohere",
         policy=runtime.POLICY,
-        runtime_profile=runtime.profile(),
+        runtime_profile=runtime.profile(device=build),
         source_id=source_id,
         model=runtime.MODEL_REPO,
         revision=runtime.MODEL_REVISION,
         batch_size=config.cohere_batch_size,
-        precision="bfloat16",
+        device=device,
+        precision="float32" if device == "cpu" else "bfloat16",
         beta=True,
         timing="audio_chunk_boundaries",
     )
@@ -67,6 +69,7 @@ def run(config) -> ScribeResult:
         )
         job = dict(
             audio=str(audio),
+            device=device,
             bounds=bounds,
             language=config.language,
             batch_size=config.cohere_batch_size,

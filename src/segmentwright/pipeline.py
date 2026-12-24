@@ -159,6 +159,8 @@ def engine_selection(config: AppConfig) -> str:
     if engine in EDITOR_MODES:
         info = editor_runtime(config).engine_info()
         engine = f"{engine} {info['version']}"
+        if config.segmentation == "speech-syntax":
+            engine += f" ({config.device})"
     elif engine == "llm":
         engine = f"llm (Ollama {config.resegmentation_model})"
     return f"{config.language}, {source}, {engine}"
@@ -1432,7 +1434,7 @@ def segment_and_align(
         role="segmentation_alignment",
         backend=config.segmentation,
         model_name=f"{info['model']}-{info['version']}",
-        device="cuda",
+        device=paths.get("device", "cuda"),
         local=True,
     )
     lifecycle.record(**event, event="start")
@@ -2685,6 +2687,11 @@ def build_run_config_report(
         "asr": config.source,
         "asr_model": config.scribe.model if config.scribe else None,
         "transcript_import": transcript_import,
+        "device": config.device,
+        "speech_batch_size": config.speech_batch_size,
+        "cohere_batch_size": config.scribe.cohere_batch_size
+        if config.scribe and config.source == "cohere"
+        else None,
         "alignment": None
         if config.transcribe_only
         else {

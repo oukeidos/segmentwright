@@ -80,6 +80,8 @@ def run(
 ) -> dict:
     """Release each GPU worker before starting the next. Isolate mutable search state."""
     lang = paths["language"]
+    device = paths["device"]
+    batch = paths["batch_size"]
     with TemporaryDirectory(prefix="speech-syntax-") as tmp, log_path.open("ab") as log:
         root = Path(tmp).resolve()
         texts = _inputs(root, Path(paths["audio"]), requests, lang)
@@ -95,6 +97,9 @@ def run(
             PYTHONHASHSEED="0",
         )
 
+        if device == "cpu":
+            env["CUDA_VISIBLE_DEVICES"] = ""
+
         def execute(stage: str, key: str = "") -> None:
             args = [
                 sys.executable,
@@ -105,12 +110,17 @@ def run(
                 paths["cohere_host"],
                 key,
             ]
+            worker_env = env
+            if stage == "observe":
+                args.extend((device, batch))
+                if device == "cpu":
+                    worker_env = dict(env, OMP_NUM_THREADS=os.getenv("OMP_NUM_THREADS", "4"))
             log.write(f"Starting {stage} {key}\n".encode())
             log.flush()
             result = subprocess.run(
                 args,
                 cwd=root,
-                env=env,
+                env=worker_env,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -121,14 +131,24 @@ def run(
                 )
 
         try:
-            audio.prepare(root / "raw/front", lang, paths={k: Path(v) for k, v in paths.items()})
+            audio.prepare(
+                root / "raw/front",
+                lang,
+                device=device,
+                batch_size=int(batch) if batch else None,
+                paths={
+                    k: Path(v)
+                    for k, v in paths.items()
+                    if k not in ("language", "device", "batch_size")
+                },
+            )
         except RuntimeError as exc:
             audio_log = root / "raw/front/audio.log"
             if audio_log.exists():
                 with audio_log.open("rb") as source:
                     shutil.copyfileobj(source, log)
             raise RuntimeError(f"Speech analysis failed. See {log_path}") from exc
-        for key, scores in text.punctuation(texts, lang).items():
+        for key, scores in text.punctuation(texts, lang, device=device).items():
             _write(root / "scores/input" / f"{key}.json", scores)
         execute("observe")
 
@@ -140,7 +160,7 @@ def run(
         with ThreadPoolExecutor(max_workers=min(3, len(texts))) as pool:
             list(pool.map(layout, texts))
             limits = _limits(root, texts, LAYOUTS[lang][0])
-            for key, words in text.dependencies(texts, limits, lang).items():
+            for key, words in text.dependencies(texts, limits, lang, device=device).items():
                 _write(root / "tokens" / f"{key}.json", words)
             jobs = {key: pool.submit(execute, "syntax", key) for key in texts}
             result = {}

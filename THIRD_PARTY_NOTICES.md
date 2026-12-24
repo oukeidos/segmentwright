@@ -460,7 +460,8 @@ The opt-in Cohere preset downloads [CohereLabs/cohere-transcribe-2.0](https://hu
 separately. Its model card declares Apache-2.0. The Segmentwright wheel contains a
 checksum manifest and no model weights. The isolated environment uses PyTorch,
 TorchAudio, Transformers, Accelerate, SoundFile and their dependencies,
-including NVIDIA CUDA libraries. See the [Cohere lockfile](src/segmentwright/scribe/cohere/cohere.lock)
+including NVIDIA libraries for CUDA installations. See the [CUDA lockfile](src/segmentwright/scribe/cohere/cohere.lock)
+or the [CPU lockfile](src/segmentwright/scribe/cohere/cohere-cpu.lock)
 for pinned versions and the installed distributions for their license terms.
 
 ## Optional Kanaria worker

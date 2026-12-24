@@ -46,8 +46,13 @@ class FireRedVadBackend:
         self._load()
 
     def close(self) -> None:
+        release_gpu = self.device == "cuda" and self._vad is not None
         self._vad = None
         gc.collect()
+        if release_gpu:
+            import torch
+
+            torch.cuda.empty_cache()
 
     def _load(self) -> Any:
         if self._vad is not None:

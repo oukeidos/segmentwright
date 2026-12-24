@@ -27,15 +27,19 @@ def test_audio_runtime_checks_only_shared_checkpoints(tmp_path, monkeypatch):
     assert paths == {"vad": tmp_path / "vad", "cohere_lib": tmp_path / "cohere", "moss_lib": moss}
 
 
-def test_audio_worker_isolation_and_failure(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("device", "batch_size"), [("cuda", None), ("cpu", 1)])
+def test_audio_worker_isolation_and_failure(tmp_path, monkeypatch, device, batch_size):
     monkeypatch.setenv("GEMINI_API_KEY", "dummy")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "3")
     monkeypatch.setenv("HF_TOKEN", "dummy")
     paths = {k: tmp_path / k for k in ("cohere_lib", "moss_lib", "cohere", "moss", "nemotron")}
     calls = []
 
     def launch(cmd, *, env, **kwargs):
-        model, directory, root, lang = cmd[-4:]
+        model, directory, root, lang, actual_device, cap = cmd[-6:]
         assert (directory, root, lang) == (paths[model], tmp_path, "ja")
+        assert (actual_device, cap) == (device, "" if batch_size is None else str(batch_size))
+        assert env["CUDA_VISIBLE_DEVICES"] == ("" if device == "cpu" else "3")
         assert "GEMINI_API_KEY" not in env and "HF_TOKEN" not in env
         assert env["HF_HUB_OFFLINE"] == "1"
         overlay = "moss_lib" if model == "moss" else "cohere_lib"
@@ -46,8 +50,9 @@ def test_audio_worker_isolation_and_failure(tmp_path, monkeypatch):
 
     monkeypatch.setattr(audio.subprocess, "run", launch)
     with pytest.raises(RuntimeError, match="moss .*audio.log"):
-        audio.prepare(tmp_path, "ja", paths=paths)
+        audio.prepare(tmp_path, "ja", paths=paths, device=device, batch_size=batch_size)
     assert calls == ["cohere", "nemotron", "moss"]
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == "3"
 
 
 def test_stale_pcm_is_rejected(tmp_path):
@@ -113,7 +118,8 @@ def test_english_offsets_before_normalization():
         worker._english_bounds(processor, text, words[::-1])
 
 
-def test_long_speaker_inference_carries_cache_and_discards_lookahead(monkeypatch):
+@pytest.mark.parametrize("device", ["cuda", "cpu"])
+def test_long_speaker_inference_carries_cache_and_discards_lookahead(monkeypatch, device):
     monkeypatch.setattr(worker, "DEFAULT_MAX_CHUNK_SEC", 0)
 
     class Processor:
@@ -128,12 +134,13 @@ def test_long_speaker_inference_carries_cache_and_discards_lookahead(monkeypatch
             assert flags["is_streaming"]
             assert flags["is_first_audio_chunk"] == (block[0] == 0)
             size = len(block) if flags["is_last_audio_chunk"] else self.num_mel_frames_per_step
-            return SimpleNamespace(to=lambda device: {"block": block[:size]})
+            return SimpleNamespace(to=lambda target: {"block": block[:size], "target": target})
 
-    def score(block, speaker_cache):
+    def score(block, speaker_cache, target):
+        assert target == device
         assert speaker_cache == (block[0] or None)
         return SimpleNamespace(logits=block, speaker_cache=block[-1] + 1)
 
     source = np.arange(10)
-    result = np.concatenate(list(worker._speaker_frames(score, Processor(), source)))
+    result = np.concatenate(list(worker._speaker_frames(score, Processor(), source, device)))
     np.testing.assert_array_equal(result, source)

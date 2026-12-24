@@ -45,7 +45,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Use FireRedVAD alone for Haas chunk planning.",
     )
-    group.add_argument("--cohere-batch-size", type=int, help="Cohere ASR batch size (8).")
+    group.add_argument(
+        "--cohere-batch-size", type=int, help="Initial Cohere ASR batch size (CUDA 8, CPU 1)."
+    )
 
 
 def parse_source(args: argparse.Namespace) -> scribe.AppConfig | None:

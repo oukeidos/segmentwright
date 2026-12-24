@@ -61,7 +61,10 @@ def test_search_workers(tmp_path, monkeypatch, language, sample):
         for i in range(2)
     ]
 
-    def audio(front, lang, paths):
+    expected = "cpu" if language == "en" else "cuda"
+
+    def audio(front, lang, paths, *, device, batch_size):
+        assert device == expected and batch_size == 2
         assert lang == language
         scale = len(sample)
         rows = [
@@ -75,12 +78,14 @@ def test_search_workers(tmp_path, monkeypatch, language, sample):
             runner._write(directory / "moss.json", [])
             np.save(directory / "activity.npy", np.zeros((500, 8)))
 
-    def punctuation(texts, lang):
+    def punctuation(texts, lang, *, device):
+        assert device == expected
         assert lang == language
         scores = {str(i): dict(p=None, inside=False) for i in range(1, len(sample))}
         return {key: dict(text=raw, scores=scores) for key, raw in texts.items()}
 
-    def dependencies(texts, limits, lang):
+    def dependencies(texts, limits, lang, *, device):
+        assert device == expected
         assert lang == language
         for key in texts:
             assert (limits[key][0], limits[key][-1]) == (0, len(sample))
@@ -91,6 +96,9 @@ def test_search_workers(tmp_path, monkeypatch, language, sample):
 
     def worker(command, **kwargs):
         if command[3:5] == ["segmentwright.speech_syntax.worker", "observe"]:
+            assert command[-2:] == [expected, "2"]
+            if expected == "cpu":
+                assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == ""
             command = [
                 sys.executable,
                 "-B",
@@ -115,7 +123,9 @@ for key in ("1", "2"):
     monkeypatch.setattr(runner.text, "dependencies", dependencies)
     monkeypatch.setattr(runner.subprocess, "run", worker)
     progress = []
-    paths = dict(language=language, audio=str(path), cohere_host="unused")
+    paths = dict(
+        language=language, audio=str(path), cohere_host="unused", device=expected, batch_size="2"
+    )
     result = runner.run(paths, requests, tmp_path / "solver.log", progress.append)
     assert progress == [1, 2]
     assert result["chunk-0"] == result["chunk-1"]

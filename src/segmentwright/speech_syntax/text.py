@@ -17,9 +17,12 @@ def _pack(language: str) -> str:
     return models.PACKS[language]
 
 
-def _worker(script: str, request: dict) -> dict:
+def _worker(script: str, request: dict, device: str) -> dict:
     # UDMono resolves its encoder by repository ID relative to the working
     # directory. Isolated mode keeps the cache and PYTHONPATH off sys.path.
+    if device not in ("cpu", "cuda"):
+        raise ValueError(f"Unsupported speech text device {device!r}")
+    request = dict(request, device=device)
     root = models.model_root()
     env = dict(
         os.environ,
@@ -33,15 +36,21 @@ def _worker(script: str, request: dict) -> dict:
     )
     for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "HF_TOKEN"):
         env.pop(key, None)
+    if device == "cpu":
+        env["CUDA_VISIBLE_DEVICES"] = ""
     python = Path(sys.executable)
     if script == "text_ud.py":
-        env["CUDA_VISIBLE_DEVICES"] = ""
-        path = os.getenv("SEGMENTWRIGHT_UDMONO_PYTHON", "~/.cache/segmentwright/udmono/bin/python")
-        python = Path(path).expanduser().absolute()
+        base = Path.home() / ".cache/segmentwright"
+        cpu = base / "udmono/bin/python"
+        cuda = base / "udmono-cuda/bin/python"
+        # CUDA wheels also support CPU tensors. Never change the inference device.
+        default = cuda if device == "cuda" or (not cpu.exists() and cuda.is_file()) else cpu
+        path = os.getenv("SEGMENTWRIGHT_UDMONO_PYTHON")
+        python = Path(path).expanduser().absolute() if path else default
         if not python.is_file() or not os.access(python, os.X_OK):
             raise FileNotFoundError(
-                f"Missing UDMono Python at {python}. Install requirements-speech-text.txt in "
-                "a separate environment and set SEGMENTWRIGHT_UDMONO_PYTHON to its Python."
+                f"Missing {device} UDMono Python at {python}. Install requirements-speech-text.txt "
+                f"with a {device} build of PyTorch there or set SEGMENTWRIGHT_UDMONO_PYTHON."
             )
         models.verify(root, models.UDMONO, pack=request["pack"])
     else:
@@ -64,14 +73,14 @@ def _worker(script: str, request: dict) -> dict:
     return data
 
 
-def punctuation(texts: dict[str, str], language: str) -> dict[str, dict]:
+def punctuation(texts: dict[str, str], language: str, *, device: str = "cuda") -> dict[str, dict]:
     """Return raw punctuation probabilities at source code-point boundaries."""
     _pack(language)
-    return _worker("text_kaname.py", {"texts": texts, "models": models.KANAME})
+    return _worker("text_kaname.py", {"texts": texts, "models": models.KANAME}, device)
 
 
 def dependencies(
-    texts: dict[str, str], limits: dict[str, list[int]], language: str
+    texts: dict[str, str], limits: dict[str, list[int]], language: str, *, device: str = "cuda"
 ) -> dict[str, list]:
     """Return [start, end, head, relation, UPOS] rows with zero-based word heads.
 
@@ -92,11 +101,13 @@ def dependencies(
         ):
             raise ValueError("Turn limits must increase strictly from zero to the text length")
     return _worker(
-        "text_ud.py", {"texts": texts, "limits": limits, "models": models.UDMONO, "pack": pack}
+        "text_ud.py",
+        {"texts": texts, "limits": limits, "models": models.UDMONO, "pack": pack},
+        device,
     )
 
 
-def preflight(language: str) -> None:
-    """Verify the checkpoints and load both runtimes before audio processing."""
-    dependencies({}, {}, language)
-    punctuation({}, language)
+def preflight(language: str, *, device: str = "cuda") -> None:
+    """Verify both checkpoints, runtimes and devices without loading weights twice."""
+    dependencies({}, {}, language, device=device)
+    punctuation({}, language, device=device)

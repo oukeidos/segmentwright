@@ -24,7 +24,7 @@ def install_weights(directory, group, hashes, repo, revision, *, local=None):
         link_or_copy(cache / name, directory / name)
 
 
-def share_active(preset):
+def share_active(preset, *, device=None):
     """Adopt a verified active installation without rerunning ASR or changing its identity."""
     if preset == "cohere":
         from .cohere import runtime
@@ -38,7 +38,7 @@ def share_active(preset):
         raise ValueError("Sharing supports --preset cohere or --preset haas-ja")
 
     with locked_file(runtime.root() / "install.lock"):
-        active = runtime.load_installation()
+        active = runtime.load_installation(device=device) if device else runtime.load_installation()
         directory = (
             active / "model"
             if preset == "cohere"
