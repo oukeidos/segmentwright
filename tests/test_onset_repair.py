@@ -117,7 +117,7 @@ def test_final_assembly_respects_repair_and_uses_neighbors_across_chunks(tmp_pat
         )
 
     config = SimpleNamespace(
-        segmentation="direct",
+        segmentation="keep-lines",
         repair=enabled,
         artifacts_dir=tmp_path,
         output_path=tmp_path / "output.srt",

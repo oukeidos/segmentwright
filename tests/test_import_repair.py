@@ -6,10 +6,10 @@ from segmentwright.resegmentation.import_repair import repair_import
 from segmentwright.transcript_chunks import TranscriptChunksError, load_transcript_chunks
 
 
-def document(tmp_path, rows):
+def document(tmp_path, rows, language="ja"):
     path = tmp_path / "input.json"
     chunks = [dict(id=str(i), start=a, end=b, text=t) for i, (a, b, t) in enumerate(rows)]
-    path.write_text(json.dumps(dict(version=1, language="ja", chunks=chunks)))
+    path.write_text(json.dumps(dict(version=1, language=language, chunks=chunks)))
     return load_transcript_chunks(path)
 
 
@@ -66,5 +66,26 @@ def test_minimum_viable_and_empty_inputs_are_unchanged(tmp_path):
     ],
 )
 def test_impossible_input_reports_chunk_without_crossing_silence(tmp_path, rows):
-    with pytest.raises(TranscriptChunksError, match="Integrated chunk .*14 CPS"):
+    with pytest.raises(TranscriptChunksError, match="ja-classic chunk .*14 CPS"):
         repair_import(document(tmp_path, rows), rows[-1][1])
+
+
+def test_english_merge_includes_boundary_space_in_reading_time(tmp_path):
+    # At 20 characters per second the separating space needs another 50 ms.
+    rows = [(0, 0.2, "Green"), (0.2, 0.5, "light")]
+    options = dict(mode="speech-syntax", language="en")
+    with pytest.raises(TranscriptChunksError, match="speech-syntax chunk .*20 CPS"):
+        repair_import(document(tmp_path, rows, "en"), 0.5, **options)
+
+    rows[1] = (0.2, 0.55, "light")
+    joined, merges = repair_import(document(tmp_path, rows, "en"), 0.55, **options)
+    assert len(merges) == 1
+    assert [chunk.text for chunk in joined.chunks] == ["Green\nlight"]
+
+
+def test_japanese_editors_have_different_reading_limits(tmp_path):
+    doc = document(tmp_path, [(0, 0.5, "あ" * 6), (0.5, 1.0, "い")])
+    assert repair_import(doc, 1.0, mode="ja-classic") == (doc, [])
+    joined, merges = repair_import(doc, 1.0, mode="speech-syntax")
+    assert len(merges) == 1
+    assert len(joined.chunks) == 1

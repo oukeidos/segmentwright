@@ -167,7 +167,7 @@ def test_plain_text_empty_transcript_cache_round_trips(tmp_path: Path) -> None:
         prompt_preset="plain-transcript",
         prompt_hash="prompt-hash",
         response_format="plain_text",
-        segmentation="resegmentation",
+        segmentation="speech-syntax",
     )
     transcript = Transcript(lines=[], raw_json="")
 

@@ -1,0 +1,118 @@
+"""Bridge the subtitle pipeline to the speech and syntax editor."""
+
+from __future__ import annotations
+
+import importlib.util
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from ..scribe.cohere.runtime import load_installation
+from . import LAYOUTS, audio, text, text_models
+
+if TYPE_CHECKING:
+    from ..config import AppConfig
+
+
+def engine_info() -> dict:
+    return {
+        "model": "speech-syntax",
+        "version": "1",
+        "text_models": dict(text_models.REVISIONS),
+    }
+
+
+def runtime_paths(config: AppConfig) -> dict[str, str]:
+    """Check all local runtimes before transcription. The pipeline adds the WAV path."""
+    if config.language not in LAYOUTS:
+        raise ValueError(f"Unsupported speech language: {config.language}")
+    if importlib.util.find_spec("numba") is None:
+        raise RuntimeError("Speech layout requires Numba. Install the ja extra.")
+    host = load_installation()
+    models = audio.runtime_paths(config.firered_vad_model_dir)
+    text.preflight(config.language)
+    return {
+        "language": config.language,
+        "cohere_host": str(host),
+        **{name: str(path) for name, path in models.items()},
+    }
+
+
+def run_worker(
+    paths: dict[str, str],
+    requests: list[dict],
+    log_path: Path,
+    progress: Callable[[int], None],
+) -> dict:
+    if not requests:
+        return {}
+    if len({item["source"] for item in requests}) != 1:
+        raise ValueError("Speech segmentation requires a single source")
+    identifiers = {item["id"] for item in requests}
+    if len(identifiers) != len(requests):
+        raise ValueError("Duplicate speech chunk identifier")
+    if not Path(paths["audio"]).is_absolute():
+        raise ValueError("Expected an absolute normalized WAV path")
+    from .runner import run
+
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    predictions = run(paths, requests, log_path, progress)
+    if predictions.keys() != identifiers:
+        raise ValueError("Speech editor returned different chunk identifiers")
+    return predictions
+
+
+def prediction(request: dict, language: str, data: dict) -> dict:
+    """Validate a complete relative timeline. Keep dialogue prefixes display-only."""
+    if language not in LAYOUTS:
+        raise ValueError(f"Unsupported speech language: {language}")
+    width, ms_per_character = LAYOUTS[language]
+    source = request["text"]
+    limit = request["duration_ms"]
+    if type(limit) is not int or limit <= 0 or not source.strip():
+        raise ValueError("Expected a nonempty timed transcript")
+    turns = set(data["turn"])
+    required = turns.union(data["split"])
+    if any(type(i) is not int or not 0 < i < len(source) for i in required):
+        raise ValueError("Invalid speech boundary")
+    cuts, wraps, clock, cues = [], [], [], []
+    position = previous_end = 0
+    for row in data["t"]:
+        if len(row) != 5 or any(type(value) is not int for value in row):
+            raise ValueError("Expected five integers in a speech editor row")
+        i, j, start, end, p = row
+        if i != position or not i < j <= len(source) or (p and not i < p < j):
+            raise ValueError(f"Invalid speech cue range at character {position}")
+        minimum = max(500, (j - i) * ms_per_character)
+        if start < previous_end or end > limit or not minimum <= end - start <= 7000:
+            raise ValueError(f"Invalid speech cue timing at character {i}")
+
+        lines = [source[i:p], source[p:j]] if p else [source[i:j]]
+        marked = p in turns
+        for line in lines:
+            display = "- " + line if marked and not line.startswith("- ") else line
+            if not line.strip() or len(display) > width or "\n" in line or "\r" in line:
+                raise ValueError(f"Invalid speech cue line at character {i}")
+        if p:
+            wraps.append(p)
+        cuts.append(j)
+        clock.append([i, j, p, start, end])
+        cues.append(
+            dict(
+                i=i,
+                j=j,
+                p=p,
+                start_ms=start,
+                end_ms=end,
+                lines=lines,
+                display_marker=marked,
+                speaker_count=2 if marked else None,
+                needs_review=False if marked else None,
+                best_guess=None,
+                two_speaker_score=None,
+            )
+        )
+        position, previous_end = j, end
+    if position != len(source) or required.difference(cuts, wraps):
+        raise ValueError("Speech cues must cover all text and preserve required boundaries")
+    return dict(cuts=cuts[:-1], lines=wraps, clock=clock, cues=cues, limit=limit)

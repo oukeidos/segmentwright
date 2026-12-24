@@ -24,9 +24,9 @@ def test_cli_defaults(tmp_path: Path) -> None:
     assert config.alignment_model is None
     assert config.gemini_thinking_level is None
     assert config.gemini_temperature is None
-    assert config.prompt_preset == "subtitle-lines"
-    assert config.response_format == "json_lines"
-    assert config.segmentation == "direct"
+    assert config.prompt_preset == "plain-transcript"
+    assert config.response_format == "plain_text"
+    assert config.segmentation == "speech-syntax"
     assert config.resegmentation_model == "gemma4:12b"
     assert config.resegmentation_prompt == "medium"
     assert config.ollama_auto_pull is False
@@ -100,7 +100,7 @@ def test_cli_accepts_transcript_import_mode(tmp_path: Path) -> None:
     config = build_config(args)
 
     assert config.transcript_path == transcript_path
-    assert config.segmentation is None  # resolved after reading transcript language
+    assert config.segmentation == "speech-syntax"
     assert config.language == "ja"
     assert config.language_explicit is False
 
@@ -150,7 +150,14 @@ def test_cli_accepts_alignment_model_override(tmp_path: Path) -> None:
     output_path = tmp_path / "output.srt"
 
     args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--alignment-model", "custom-aligner"]
+        [
+            str(input_path),
+            str(output_path),
+            "--segmentation",
+            "keep-lines",
+            "--alignment-model",
+            "custom-aligner",
+        ]
     )
     config = build_config(args)
 
@@ -178,11 +185,19 @@ def test_alignment_model_defaults_by_language(tmp_path: Path) -> None:
         == "nvidia/parakeet-ctc-0.6b"
     )
     args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--alignment-model", "nemotron", "--no-repair"]
+        [
+            str(input_path),
+            str(output_path),
+            "--segmentation",
+            "llm",
+            "--alignment-model",
+            "nemotron",
+            "--no-repair",
+        ]
     )
     assert not build_config(args).repair
     assert resolve_alignment_model(build_config(args)).startswith("17slever17/Nemotron-")
-    assert ja_config.repair
+    assert not ja_config.repair and not en_config.repair
 
 
 def test_cli_rejects_removed_cheaper_candidate_preset(tmp_path: Path) -> None:
@@ -200,7 +215,7 @@ def test_cli_rejects_removed_cheaper_candidate_preset(tmp_path: Path) -> None:
 def test_cli_resegmentation_preserves_line_breaks_by_default(tmp_path: Path, disable: bool) -> None:
     input_path = tmp_path / "input.mp4"
     input_path.write_bytes(b"placeholder")
-    arguments = [str(input_path), str(tmp_path / "out.srt")]
+    arguments = [str(input_path), str(tmp_path / "out.srt"), "--segmentation", "llm"]
     if disable:
         arguments.append("--no-resegmentation-preserve-line-breaks")
     config = build_config(build_parser().parse_args(arguments))
@@ -219,9 +234,9 @@ def test_cli_explicit_gemini_model(tmp_path: Path) -> None:
     config = build_config(args)
 
     assert config.gemini_model == "gemini-3.5-flash-lite"
-    assert config.prompt_preset == "subtitle-lines"
-    assert config.response_format == "json_lines"
-    assert config.segmentation == "direct"
+    assert config.prompt_preset == "plain-transcript"
+    assert config.response_format == "plain_text"
+    assert config.segmentation == "speech-syntax"
     assert config.resegmentation_prompt == "medium"
 
 
@@ -241,7 +256,7 @@ def test_cli_manual_overrides_preserve_unset_values(tmp_path: Path) -> None:
             "--response-format",
             "json_lines",
             "--segmentation",
-            "direct",
+            "llm",
             "--resegmentation-prompt",
             "short",
             "--ollama-model",
@@ -256,7 +271,7 @@ def test_cli_manual_overrides_preserve_unset_values(tmp_path: Path) -> None:
     assert config.gemini_model == "custom-model"
     assert config.prompt_preset == "subtitle-lines"
     assert config.response_format == "json_lines"
-    assert config.segmentation == "direct"
+    assert config.segmentation == "llm"
     assert config.resegmentation_prompt == "short"
     assert config.resegmentation_model == "gemma4:12b"
     assert config.ollama_auto_pull is True

@@ -70,9 +70,10 @@ def test_kana_normalization_preserves_source_indices():
 def test_failed_pair_export_restores_previous_files(tmp_path, monkeypatch, exists, failure):
     from pathlib import Path
 
-    from segmentwright.resegmentation.ja_runtime import export_pair
+    from segmentwright.resegmentation.ja_runtime import export_subtitles
 
-    srt, meta = tmp_path / "clip.srt", tmp_path / "clip.speakers.json"
+    srt, meta = tmp_path / "clip.srt", tmp_path / "run/speakers.json"
+    meta.parent.mkdir()
     if exists:
         srt.write_text("old")
         meta.write_text("old meta")
@@ -91,10 +92,11 @@ def test_failed_pair_export_restores_previous_files(tmp_path, monkeypatch, exist
     monkeypatch.setattr(Path, "write_text", stage)
     monkeypatch.setattr(Path, "replace", publish)
     with pytest.raises(OSError):
-        export_pair(srt, "new", meta, {"cues": []})
+        export_subtitles(srt, "new", speaker_report=(meta, {"cues": []}))
     if exists:
         assert (srt.read_text(), meta.read_text()) == ("old", "old meta")
-    assert set(tmp_path.iterdir()) == ({srt, meta} if exists else set())
+    assert set(tmp_path.iterdir()) == ({srt, meta.parent} if exists else {meta.parent})
+    assert set(meta.parent.iterdir()) == ({meta} if exists else set())
 
 
 def test_display_flag_independent_of_model_and_layout(tmp_path):

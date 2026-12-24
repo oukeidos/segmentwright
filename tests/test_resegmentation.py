@@ -34,7 +34,9 @@ def test_resegmentation_prompt_titles_and_default_are_stable() -> None:
 
 
 def test_resegmentation_medium_prompt_template_is_stable() -> None:
-    assert build_resegmentation_prompt("入力テキスト", "medium") == """You are a subtitle editor.
+    assert (
+        build_resegmentation_prompt("入力テキスト", "medium")
+        == """You are a subtitle editor.
 
 # Core Rules
 - Do not rewrite. Keep all words and punctuation; only insert line breaks.
@@ -50,6 +52,7 @@ Input:
 
 Output:
 """
+    )
 
 
 def test_ollama_payload_disables_thinking_for_all_models() -> None:
@@ -100,12 +103,14 @@ def test_projection_keeps_original_boundaries_and_additional_splits(separator: s
     assert [segment.index for segment in result.projected_segments] == [0, 1, 2]
     assert result.projection_report.projected_matches_source_non_whitespace
     for segment in result.projected_segments:
-        assert source[segment.source_start:segment.source_end].strip() == segment.text
+        assert source[segment.source_start : segment.source_end].strip() == segment.text
 
 
 @pytest.mark.parametrize("preserve", [True, False])
 def test_resegment_transcript_respects_line_boundary_setting(
-    tmp_path: Path, monkeypatch: Any, preserve: bool,
+    tmp_path: Path,
+    monkeypatch: Any,
+    preserve: bool,
 ) -> None:
     source = "첫 문장.\n둘째 문장."
     transcript = Transcript(lines=source.splitlines(), raw_json=source)
@@ -114,15 +119,18 @@ def test_resegment_transcript_respects_line_boundary_setting(
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
         env_file=tmp_path / ".env",
-        segmentation="resegmentation",
+        segmentation="llm",
         resegmentation_preserve_line_breaks=preserve,
     )
     monkeypatch.setattr(
-        pipeline, "call_ollama_resegmentation",
+        pipeline,
+        "call_ollama_resegmentation",
         lambda *args, **kwargs: ResegmentationSuggestion(lines=["첫 문장. 둘째 문장."]),
     )
     result = pipeline.resegment_transcript_for_chunk(
-        config=config, chunk=planned_chunk("1", 0.0, 30.0), transcript=transcript,
+        config=config,
+        chunk=planned_chunk("1", 0.0, 30.0),
+        transcript=transcript,
     )
 
     assert result.lines == (source.splitlines() if preserve else [source])
@@ -237,7 +245,7 @@ def test_resegment_transcript_retries_after_quality_gate_failure(
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
         env_file=tmp_path / ".env",
-        segmentation="resegmentation",
+        segmentation="llm",
         resegmentation_max_retries=1,
     )
     calls = [
@@ -287,7 +295,7 @@ def test_resegment_transcript_does_not_retry_too_long_warning(
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
         env_file=tmp_path / ".env",
-        segmentation="resegmentation",
+        segmentation="llm",
         resegmentation_max_retries=3,
     )
     calls = []
@@ -317,9 +325,10 @@ def test_resegment_transcript_does_not_retry_too_long_warning(
     assert quality_gate["fallback_used"] is False
     assert quality_gate["attempts"][0]["accepted"] is True
     assert quality_gate["attempts"][0]["quality_report"]["reasons"] == []
-    assert "local_llm_suggestion_too_long_for_source" in quality_gate["attempts"][0][
-        "quality_report"
-    ]["warnings"]
+    assert (
+        "local_llm_suggestion_too_long_for_source"
+        in quality_gate["attempts"][0]["quality_report"]["warnings"]
+    )
 
 
 def test_resegment_transcript_uses_fallback_after_retry_exhaustion(
@@ -335,7 +344,7 @@ def test_resegment_transcript_uses_fallback_after_retry_exhaustion(
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
         env_file=tmp_path / ".env",
-        segmentation="resegmentation",
+        segmentation="llm",
         resegmentation_max_retries=0,
     )
 
@@ -371,7 +380,7 @@ def test_prepare_alignment_lines_writes_resegmentation_artifacts(
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
         env_file=tmp_path / ".env",
-        segmentation="resegmentation",
+        segmentation="llm",
         response_format="plain_text",
         prompt_preset="plain-transcript",
     )
@@ -398,7 +407,7 @@ def test_prepare_alignment_lines_writes_resegmentation_artifacts(
 
     artifact_dir = tmp_path / "artifacts" / "resegmentation" / "chunk_1"
     assert lines == ["高円寺に行きます。", "また明日。"]
-    assert report["mode"] == "resegmentation"
+    assert report["mode"] == "llm"
     assert report["prompt"] == "medium"
     assert (artifact_dir / "input.txt").read_text(encoding="utf-8") == transcript.text
     assert (artifact_dir / "prompt.txt").read_text(encoding="utf-8") == "PROMPT BODY"
@@ -426,7 +435,7 @@ def test_prepare_alignment_lines_skips_resegmentation_for_empty_transcript(
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
         env_file=tmp_path / ".env",
-        segmentation="resegmentation",
+        segmentation="llm",
         response_format="plain_text",
         prompt_preset="plain-transcript",
     )
@@ -450,7 +459,7 @@ def test_prepare_alignment_lines_skips_resegmentation_for_empty_transcript(
 
     assert lines == []
     assert report["mode"] == "empty_transcript_noop"
-    assert report["requested_mode"] == "resegmentation"
+    assert report["requested_mode"] == "llm"
     assert report["empty_transcript"] is True
 
 

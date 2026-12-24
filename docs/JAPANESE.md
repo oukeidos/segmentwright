@@ -1,8 +1,8 @@
-# Japanese integrated subtitles
+# Classic Japanese subtitle editor
 
 [Segmentwright](../README.md) · [Linux setup](#install-on-linux) · [Architecture](#how-the-editor-works) · [Examples](#five-editing-examples) · [Training guide](ja-training.md)
 
-Use this engine for Japanese speech with a Japanese transcript. This engine needs
+Select `--segmentation ja-classic` for Japanese speech with a Japanese transcript. This engine needs
 a CUDA GPU with bfloat16 support, the pinned Japanese bundle and the local runtimes below.
 This checkout requires `ja-integrated` v1.0.2. Its 15 files include the boundary
 classifier's vocabulary and the settings used for initial decoding and editor
@@ -12,15 +12,14 @@ override, point it at the new bundle.
 
 Only accounts with [private repository access](https://github.com/oukeidos/segmentwright-models)
 can download release assets. The public source and Python
-wheel contain the inference code and SHA-256 manifest. Both `direct` and `gemma` work
-without this bundle.
+wheel contain the inference code and SHA-256 manifest. The default [speech and syntax editor](SPEECH_SYNTAX.md), `keep-lines` and `llm` work without this bundle.
 
 ## Choose the engine
 
 From the project root, after installation, try a pre-existing transcript first.
 
 ```bash
-.venv/bin/segmentwright episode.mkv episode.srt --transcript episode.json --segmentation integrated
+.venv/bin/segmentwright episode.mkv episode.srt --transcript episode.json --segmentation ja-classic
 ```
 
 For paid Gemini transcription followed by local processing, omit `--transcript`.
@@ -28,21 +27,13 @@ To use an installed local ASR worker, replace `--transcript episode.json` with
 `--asr haas-ja`, `--asr cohere`, `--asr granite` or `--asr kanaria`.
 The engine repairs short chunks on its working copy and keeps original ASR timestamps
 in `--artifacts DIR` under `asr/transcript_chunks.json`.
-Gemini defaults to `direct`. Scribe sources and `--transcript` default to `gemma`.
-To make the integrated engine your Japanese default, add `SEGMENTWRIGHT_JA_SEGMENTATION=integrated` to
-`~/.segmentwright/.env`. This also applies to imported Japanese transcripts. Explicit
-`--segmentation` options override the setting for a single run.
-
-| Selection | Japanese | English |
-| --- | --- | --- |
-| `integrated` | Integrated | Error |
-| `gemma` | Gemma through Ollama | Gemma through Ollama |
-| `direct` | Supplied lines | Supplied lines |
+The default for all sources is `speech-syntax`. Select `ja-classic` on the command
+line for each run that requires this editor. Saved language settings have no effect.
 
 The language comes from `--language` or the imported document. The default for built-in
 transcription is Japanese. Conflicting transcript language declarations are rejected.
-Missing models cause an error without switching engines. Use `--segmentation direct`
-to keep the supplied lines or `--segmentation gemma` to use Ollama for that run.
+Missing models cause an error without switching engines. Use `--segmentation keep-lines`
+to keep the supplied lines or `--segmentation llm` to use Ollama for that run.
 
 With the default Gemini source, the integrated engine requests Hydrogen JSON lines. Each chunk's
 line breaks are removed before prediction. Text is preserved after transcript parsing.
@@ -126,7 +117,7 @@ flowchart TD
   K --> V["Check for lost speech"]
   V --> R["Review edits and replies"]
   R --> O["Validate final timeline"]
-  O --> S["SRT and speaker JSON"]
+  O --> S["SRT"]
 ```
 
 Arrows show dependencies. [ja_runtime.py](../src/segmentwright/resegmentation/ja_runtime.py) runs the first GPU worker, releases it, runs MOSS and passes the results to the [CPU editor](../src/segmentwright/resegmentation/editor_worker.py). The full recording crosses chunk boundaries during review. Edits still refer to offsets in the original chunks. A required worker that cannot start stops the job. A valid job can finish without a single accepted speaker edit.
@@ -324,7 +315,9 @@ The [training guide](ja-training.md) covers model interfaces, data preparation, 
 
 Use the repository lock file with Python 3.12. Install FFmpeg as described in the
 [main guide](../README.md#installation). Keep the audio libraries separate from the text model runtime.
-Use separate empty targets for Cohere and MOSS. A prior installation needs
+If you have installed [speech-syntax](SPEECH_SYNTAX.md), reuse its matching Cohere
+and MOSS libraries and add GiNZA below. For a fresh install, use separate empty
+targets for Cohere and MOSS. A prior installation needs
 the MOSS overlay and the external installation step below even if it already
 has the private bundle. The MOSS worker uses the locked host Torch and
 Tokenizers packages. Keep `--no-deps` on its overlay command.
@@ -428,7 +421,7 @@ The private Japanese bundle, inference runtimes and Nemotron forced aligner stay
 
 | Location | Override |
 | --- | --- |
-| `~/.cache/segmentwright/models/ja-integrated/1.0.2` | `--integrated-model-dir` or `SEGMENTWRIGHT_JA_MODEL_DIR` |
+| `~/.cache/segmentwright/models/ja-integrated/1.0.2` | `--ja-classic-model-dir` or `SEGMENTWRIGHT_JA_MODEL_DIR` |
 | Audio overlay | `SEGMENTWRIGHT_JA_COHERE_LIB` |
 | GiNZA interpreter | `SEGMENTWRIGHT_GINZA_PYTHON` |
 | Cohere checkpoint | `SEGMENTWRIGHT_COHERE_MODEL` |
@@ -447,10 +440,11 @@ front end's automatic VAD download on machines with an incomplete cache.
 The final `display_marker` decision controls the `- ` prefix on both lines.
 The decision can differ from the local model vote. The prefix is
 added after layout and timing, so it does not count toward the 16-character dialogue
-limit or the reading speed. Pass `--no-speaker-markers` to omit it. JSON always stores
-the original dialogue without added markers.
+limit or the reading speed. Pass `--no-speaker-markers` to omit it. Either way,
+the only default output is `episode.srt`.
 
-Alongside `episode.srt`, `episode.speakers.json` records one entry per displayed cue.
+For diagnostics, add `--artifacts run` to the command. The file `run/speakers.json`
+records one entry per displayed cue, with the original dialogue before marker formatting.
 Times are absolute milliseconds. For a two-line cue, `speaker_count` is 1, 2 or null
 when uncertain. Check `needs_review`, `best_guess` and `two_speaker_score` before using
 a guess. These are local same/different judgments, not persistent speaker identities.
@@ -464,7 +458,7 @@ A `timing_warning` of `no_speech_overlap` means speech detection found no overla
 a cue automatically. Music, sound effects and missed speech can mislead the detector.
 A missing warning is no guarantee of alignment. Check the audio around pauses and credits.
 
-Pass `--artifacts DIR` to preserve diagnostics including `integrated.json`, with per-chunk
+The same option preserves `run/integrated.json`, with per-chunk
 character positions, draft and connected times, and speaker details. Add the chunk's
 `offset_ms` to get media time. Diagnostics may include audio and transcript text.
 

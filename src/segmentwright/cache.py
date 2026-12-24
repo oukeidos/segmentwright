@@ -19,7 +19,7 @@ class TranscriptCacheKey:
     prompt_preset: str | None
     prompt_hash: str
     response_format: str
-    segmentation: str
+    segmentation: str | None
     language: str = "ja"
     gemini_thinking_level: str | None = None
     gemini_temperature: float | None = None
@@ -55,17 +55,7 @@ class TranscriptCache:
     def load_entry(self, key: TranscriptCacheKey) -> CachedTranscript | None:
         path = self.path_for(key)
         if not path.exists():
-            # Older cache keys also included the product preset and the old Gemma name.
-            fields = asdict(key)
-            if key.segmentation == "gemma":
-                fields["segmentation"] = "resegmentation"
-            for preset in ("quality-baseline", "lite-experimental", "auto", None):
-                digest = _digest({**fields, "preset": preset})
-                path = path.with_name(f"{digest}.json")
-                if path.is_file():
-                    break
-            else:
-                return None
+            return None
         data = json.loads(path.read_text(encoding="utf-8"))
         raw_json = data.get("raw_json")
         if not isinstance(raw_json, str):

@@ -616,6 +616,7 @@ def make_config(tmp_path: Path) -> AppConfig:
         output_path=tmp_path / "out.srt",
         artifacts_dir=artifacts_dir,
         env_file=tmp_path / ".env",
+        segmentation="keep-lines",
         max_retries=1,
         max_split_depth=2,
         min_retry_split_sec=30.0,

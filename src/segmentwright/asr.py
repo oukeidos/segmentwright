@@ -6,7 +6,12 @@ import argparse
 from dataclasses import replace
 from pathlib import Path
 
-from .config import DEFAULT_ENV_FILE, DEFAULT_FIRE_RED_VAD_MODEL_DIR, DEFAULT_LANGUAGE, AppConfig
+from .config import (
+    DEFAULT_ENV_FILE,
+    DEFAULT_FIRE_RED_VAD_MODEL_DIR,
+    DEFAULT_LANGUAGE,
+    AppConfig,
+)
 from .scribe import config as scribe
 from .scribe.presets import PRESETS
 from .vad import VadResult
@@ -26,7 +31,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     group.add_argument(
         "--asr",
         choices=["gemini", "openrouter", *sorted(PRESETS)],
-        help="Gemini by default. Scribe sources default to gemma segmentation (Ollama).",
+        help="Choose the transcription source. Defaults to Gemini.",
     )
     group.add_argument("--list-asr", action=ListASR, nargs=0, help="List ASR models and exit.")
     group.add_argument("--openrouter-model", help="Model ID for --asr openrouter.")
@@ -120,7 +125,7 @@ def job_for(config: AppConfig) -> scribe.AppConfig:
     transcript = artifacts / "transcript_chunks.json"
     if artifacts.is_symlink():
         raise ValueError("The ASR artifacts directory must not be a symbolic link")
-    if config.segmentation == "integrated" and not config.transcribe_only:
+    if config.speaker_path is not None:
         speakers = config.speaker_path.resolve()
         if speakers.is_relative_to(artifacts) or speakers.is_relative_to(
             config.resolved_cache_dir.resolve()

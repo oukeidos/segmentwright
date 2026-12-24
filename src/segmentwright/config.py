@@ -5,10 +5,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .env import load_segmentation_default
 from .prompts import (
+    PLAIN_TRANSCRIPT_PROMPT_PRESET,
     PROMPT_PRESETS,
-    SUBTITLE_LINES_PROMPT_PRESET,
 )
 from .resegmentation.local_llm import (
     DEFAULT_RESEGMENTATION_PROMPT_PRESET,
@@ -30,8 +29,9 @@ SUPPORTED_INPUT_EXTENSIONS = {
 
 DEFAULT_ENV_FILE = Path("~/.segmentwright/.env")
 DEFAULT_FIRE_RED_VAD_MODEL_DIR = Path("~/.cache/segmentwright/FireRedVAD/VAD")
-DEFAULT_SEGMENTATION = "direct"
-DEFAULT_IMPORTED_SEGMENTATION = "gemma"
+DEFAULT_SEGMENTATION = "speech-syntax"
+SEGMENTATION_MODES = (DEFAULT_SEGMENTATION, "llm", "keep-lines", "ja-classic")
+EDITOR_MODES = frozenset({"speech-syntax", "ja-classic"})
 DEFAULT_LANGUAGE = "ja"
 SUPPORTED_LANGUAGES = {"ja", "en"}
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
@@ -49,7 +49,6 @@ DEFAULT_MAX_CHUNK_SEC = 180.0
 DEFAULT_MIN_RETRY_SPLIT_SEC = 30.0
 GEMINI_THINKING_LEVELS = {"minimal", "low", "medium", "high"}
 RESPONSE_FORMATS = {"json_lines", "plain_text"}
-SEGMENTATION_MODES = {"integrated", "gemma", "direct", "resegmentation"}
 DEFAULT_RESEGMENTATION_MODEL = "gemma4:12b"
 DEFAULT_RESEGMENTATION_OLLAMA_URL = "http://localhost:11434"
 
@@ -66,10 +65,10 @@ class AppConfig:
     gemini_model: str = DEFAULT_GEMINI_MODEL
     alignment_model: str | None = None
     repair: bool = True
-    prompt_preset: str = SUBTITLE_LINES_PROMPT_PRESET
+    prompt_preset: str = PLAIN_TRANSCRIPT_PROMPT_PRESET
     prompt_text: str | None = None
     prompt_file: Path | None = None
-    response_format: str = "json_lines"
+    response_format: str = "plain_text"
     segmentation: str | None = DEFAULT_SEGMENTATION
     requested_segmentation: str | None = None
     explicit_ollama_options: bool = False
@@ -121,53 +120,64 @@ class AppConfig:
         return self.artifacts_dir / "cache"
 
     @property
-    def speaker_path(self) -> Path:
-        return self.output_path.with_suffix(".speakers.json")
+    def speaker_path(self) -> Path | None:
+        if (
+            self.artifacts_explicit
+            and self.segmentation in EDITOR_MODES
+            and not self.transcribe_only
+        ):
+            return self.artifacts_dir / "speakers.json"
+        return None
 
 
 def resolve_segmentation(config: AppConfig) -> AppConfig:
-    """Resolve after importing the transcript language, before loading any models."""
+    """Validate the selected editor using the effective transcript language."""
     if config.transcribe_only:
-        return config
-    requested = config.requested_segmentation or config.segmentation
-    if requested is None:
-        default = (
-            DEFAULT_IMPORTED_SEGMENTATION if config.source != "gemini" else DEFAULT_SEGMENTATION
-        )
-        requested = load_segmentation_default(config.env_file, config.language) or default
-    if requested not in SEGMENTATION_MODES:
+        return replace(config, segmentation=None, requested_segmentation=None)
+    mode = config.segmentation if config.segmentation is not None else DEFAULT_SEGMENTATION
+    if mode not in SEGMENTATION_MODES:
         raise ValueError(
-            f"Invalid SEGMENTWRIGHT_{config.language.upper()}_SEGMENTATION. "
-            "Choose gemma, direct or integrated (Japanese only)."
+            f"Invalid segmentation mode {mode!r}. Choose from {', '.join(SEGMENTATION_MODES)}."
         )
-    mode = "gemma" if requested == "resegmentation" else requested
-    if mode == "integrated":
-        if config.language != "ja":
-            raise ValueError(
-                "Integrated segmentation supports Japanese (ja) only. Use direct or gemma."
-            )
-        if config.alignment_model not in (None, "cohere", COHERE_MODEL):
-            raise ValueError("Integrated segmentation requires the built-in Cohere aligner")
-        if config.explicit_ollama_options:
-            raise ValueError("Ollama options require --segmentation gemma")
-        if config.device == "cpu":
-            raise ValueError("Integrated segmentation requires CUDA")
-        if config.speaker_path.exists() and (
-            not config.overwrite
-            or config.speaker_path.samefile(config.input_path)
-            or (config.transcript_path and config.speaker_path.samefile(config.transcript_path))
-        ):
-            raise ValueError(
-                f"Speaker output already exists or conflicts with input: {config.speaker_path}"
-            )
-    elif config.integrated_model_dir is not None:
-        raise ValueError("--integrated-model-dir requires integrated segmentation")
-    return replace(
+    if mode == "ja-classic" and config.language != "ja":
+        raise ValueError(
+            "--segmentation ja-classic supports Japanese (ja) only. "
+            "Use speech-syntax, llm or keep-lines for English."
+        )
+    if mode != "ja-classic" and config.integrated_model_dir is not None:
+        raise ValueError("--ja-classic-model-dir requires --segmentation ja-classic")
+    config = replace(
         config,
         segmentation=mode,
-        requested_segmentation=requested,
-        repair=False if mode == "integrated" else config.repair,
+        requested_segmentation=mode,
+        repair=False if mode in EDITOR_MODES else config.repair,
     )
+    if mode in EDITOR_MODES:
+        if config.alignment_model not in (None, "cohere", COHERE_MODEL):
+            raise ValueError(
+                f"--segmentation {mode} requires the built-in Cohere aligner. "
+                "Use --segmentation llm or keep-lines for other aligners."
+            )
+        if config.explicit_ollama_options:
+            raise ValueError("Ollama options require --segmentation llm")
+        if config.device == "cpu":
+            raise ValueError(
+                f"--segmentation {mode} requires CUDA. Use --segmentation keep-lines "
+                "or llm for CPU alignment."
+            )
+        speaker = config.speaker_path
+        if speaker is not None and (speaker.exists() or speaker.is_symlink()):
+            protected = (config.input_path, config.transcript_path, config.output_path)
+            if (
+                not config.overwrite
+                or speaker.is_symlink()
+                or not speaker.is_file()
+                or any(p and p.exists() and p.samefile(speaker) for p in protected)
+            ):
+                raise ValueError(
+                    f"Speaker output already exists or conflicts with a job file: {speaker}"
+                )
+    return config
 
 
 def default_artifacts_dir(input_path: Path, now: datetime | None = None) -> Path:

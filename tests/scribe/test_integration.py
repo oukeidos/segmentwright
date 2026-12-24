@@ -1,4 +1,4 @@
-"""The new CLI must match the Scribe 0.7.1 -> Segmentwright 0.3.1 workflow."""
+"""One-step Scribe jobs and imports of the same transcript should agree."""
 
 import json
 from contextlib import nullcontext
@@ -42,19 +42,27 @@ def test_gemini_unchanged(tmp_path):
     for args in ([], ["--asr", "gemini"]):
         cfg = config(tmp_path, *args, "--gemini-model", "custom")
         assert cfg.source == "gemini" and cfg.scribe is None
-        assert cfg.gemini_model == "custom" and cfg.segmentation == "direct"
+        assert cfg.gemini_model == "custom" and cfg.segmentation == "speech-syntax"
 
 
-def test_sources_and_defaults(tmp_path, monkeypatch):
+def test_sources_and_defaults(tmp_path):
     assert config(tmp_path, "--asr", "openrouter").scribe.preset is None
     for name, preset in PRESETS.items():
         cfg = config(tmp_path, "--asr", name)
         assert cfg.scribe.model == preset.model
-        assert cfg.source == name and cfg.segmentation == "gemma"
+        assert cfg.source == name and cfg.segmentation == "speech-syntax"
         assert cfg.max_chunk_sec == {"cohere": 32, "kanaria": 32, "haas-ja": 29.5}.get(name, 180)
-    monkeypatch.setenv("SEGMENTWRIGHT_JA_SEGMENTATION", "integrated")
-    assert config(tmp_path, "--asr", "cohere").segmentation == "integrated"
-    assert config(tmp_path, "--asr", "kanaria", "--segmentation", "direct").segmentation == "direct"
+        if name not in {"kanaria", "haas-ja"}:
+            assert (
+                config(tmp_path, "--asr", name, "--language", "en").segmentation == "speech-syntax"
+            )
+    assert (
+        config(tmp_path, "--asr", "openrouter", "--language", "en").segmentation == "speech-syntax"
+    )
+    assert (
+        config(tmp_path, "--asr", "kanaria", "--segmentation", "keep-lines").segmentation
+        == "keep-lines"
+    )
 
 
 @pytest.mark.parametrize(
@@ -69,7 +77,7 @@ def test_sources_and_defaults(tmp_path, monkeypatch):
         ["--asr", "kanaria", "--language", "en"],
         ["--asr", "haas-ja", "--device", "cpu"],
         ["--asr", "cohere", "--transcribe-only", "--alignment-model", "cohere"],
-        ["--asr", "openrouter", "--transcribe-only", "--segmentation", "gemma"],
+        ["--asr", "openrouter", "--transcribe-only", "--segmentation", "llm"],
         ["--openrouter-model", "custom"],
     ],
 )
@@ -99,7 +107,6 @@ def test_openrouter_transcribe_and_reuse_cache(tmp_path, monkeypatch):
     src = tmp_path / "sample.wav"
     src.touch()
     monkeypatch.setenv("OPENROUTER_API_KEY", "private-value")
-    monkeypatch.setenv("SEGMENTWRIGHT_JA_SEGMENTATION", "invalid")
     monkeypatch.setattr(preflight, "load_gemini_api_key", unexpected)
     monkeypatch.setattr(
         preflight, "module_available", lambda name: name in (*preflight.VAD_MODULES, "httpx")
@@ -180,7 +187,8 @@ CASES = [
     (name, lang, engine)
     for name in EXAMPLES
     for lang in (["ja"] if name in {"haas-ja", "kanaria"} else ["ja", "en"])
-    for engine in (["direct", "gemma", "integrated"] if lang == "ja" else ["direct", "gemma"])
+    for engine in ["speech-syntax", "keep-lines", "llm", "ja-classic"]
+    if engine != "ja-classic" or lang == "ja"
 ]
 
 
@@ -206,8 +214,18 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
     monkeypatch.setattr(pipeline, "probe_duration", lambda *_: 5.0)
     monkeypatch.setattr(pipeline, "extract_wav_segment", lambda *a, **kw: None)
     monkeypatch.setattr(pipeline, "run_vad_stage", unexpected)
-    monkeypatch.setattr(pipeline.ja_runtime, "runtime_paths", lambda *_: {"test": True})
-    monkeypatch.setattr(pipeline.ja_runtime, "run_worker", predictions)
+    from segmentwright.speech_syntax import runtime
+
+    if engine == "speech-syntax":
+        monkeypatch.setattr(pipeline.ja_runtime, "runtime_paths", unexpected)
+        monkeypatch.setattr(pipeline.ja_runtime, "run_worker", unexpected)
+        monkeypatch.setattr(runtime, "runtime_paths", lambda cfg: {"language": cfg.language})
+        monkeypatch.setattr(runtime, "run_worker", predictions)
+    else:
+        monkeypatch.setattr(runtime, "runtime_paths", unexpected)
+        monkeypatch.setattr(runtime, "run_worker", unexpected)
+        monkeypatch.setattr(pipeline.ja_runtime, "runtime_paths", lambda *_: {"test": True})
+        monkeypatch.setattr(pipeline.ja_runtime, "run_worker", predictions)
     monkeypatch.setattr(
         pipeline,
         "ManagedOllamaServer",
@@ -228,7 +246,9 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
         )
 
     monkeypatch.setattr(pipeline.TimestampBackend, "align", align)
-    args = ["--language", lang, "--segmentation", engine, "--firered-vad-model-dir", str(root)]
+    args = ["--language", lang, "--firered-vad-model-dir", str(root)]
+    if engine != "speech-syntax":
+        args.extend(["--segmentation", engine])
     one = root / "one.srt"
     two = root / "two.srt"
     assert main([str(src), str(one), "--asr", name, "--artifacts", str(root / "run"), *args]) == 0
@@ -236,13 +256,22 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
     assert json.loads(original.read_text()) == payload
     monkeypatch.setattr(pipeline, "normalize_to_wav", lambda src, dst: dst.touch())
     monkeypatch.setattr(pipeline, "run_vad_stage", lambda **kw: vad)
-    assert main([str(src), str(two), "--transcript", str(original), *args]) == 0
+    imported = root / "imported"
+    assert (
+        main(
+            [str(src), str(two), "--transcript", str(original), "--artifacts", str(imported), *args]
+        )
+        == 0
+    )
     assert one.read_bytes() == two.read_bytes() and one.stat().st_size
     assert transcribe.call_count == 1
-    if engine == "integrated":
-        assert (root / "one.speakers.json").read_bytes() == (
-            root / "two.speakers.json"
-        ).read_bytes()
+    assert not list(root.glob("*.speakers.json"))
+    report = root / "run/speakers.json"
+    imported_report = imported / "speakers.json"
+    if engine in ("speech-syntax", "ja-classic"):
+        assert report.read_bytes() == imported_report.read_bytes()
+    else:
+        assert not report.exists() and not imported_report.exists()
 
 
 def test_preflight_blocks_paid_request_when_worker_missing(tmp_path, monkeypatch):
@@ -256,7 +285,14 @@ def test_preflight_blocks_paid_request_when_worker_missing(tmp_path, monkeypatch
     monkeypatch.setattr(scribe, "transcribe", unexpected)
     assert (
         main(
-            [str(src), str(tmp_path / "out.srt"), "--asr", "openrouter", "--segmentation", "direct"]
+            [
+                str(src),
+                str(tmp_path / "out.srt"),
+                "--asr",
+                "openrouter",
+                "--segmentation",
+                "keep-lines",
+            ]
         )
         == 1
     )
@@ -296,7 +332,7 @@ def test_saved_transcript_survives_late_failure(tmp_path, monkeypatch):
                 "--asr",
                 "cohere",
                 "--segmentation",
-                "direct",
+                "keep-lines",
                 "--artifacts",
                 str(run),
             ]
@@ -325,3 +361,21 @@ def test_work_paths_cannot_overwrite_jobs(tmp_path):
     ]
     with pytest.raises(ValueError, match="generated audio"):
         validate_config(build_config(build_parser().parse_args(args)))
+
+
+@pytest.mark.parametrize("mode", ["speech-syntax", "ja-classic"])
+def test_editor_speaker_diagnostic_cannot_overwrite_scribe_cache(tmp_path, mode):
+    cfg = config(
+        tmp_path,
+        "--asr",
+        "cohere",
+        "--segmentation",
+        mode,
+        "--artifacts",
+        str(tmp_path / "run"),
+        "--cache-dir",
+        str(tmp_path / "run"),
+        "--overwrite",
+    )
+    with pytest.raises(ValueError, match="Speaker output conflicts"):
+        validate_config(cfg)

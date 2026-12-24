@@ -21,7 +21,7 @@ pytestmark = pytest.mark.usefixtures("isolated_settings")
     [
         ("out.srt", [], ".json"),
         ("out.json", ["--transcript", "in.json"], "--transcript"),
-        ("out.json", ["--segmentation", "direct"], "--segmentation"),
+        ("out.json", ["--segmentation", "keep-lines"], "--segmentation"),
         ("out.json", ["--alignment-model", "cohere"], "--alignment-model"),
         ("run_summary.json", [], "conflicts"),
     ],
@@ -54,6 +54,7 @@ def test_transcribe_only_round_trip(
     env = tmp_path / ".env"
     env.write_text("GEMINI_API_KEY=test")
     monkeypatch.setattr(preflight, "require_ffmpeg", lambda: None)
+    monkeypatch.setattr(preflight, "cuda_available", lambda: pytest.fail("unexpected CUDA check"))
     monkeypatch.setattr(preflight, "ensure_firered_vad_model", lambda config: None)
     available = {"torch", "google.genai", "fireredvad", "huggingface_hub"}
     monkeypatch.setattr(preflight, "module_available", available.__contains__)

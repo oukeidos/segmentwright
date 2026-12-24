@@ -1,24 +1,48 @@
-"""Repair only infeasible external Japanese chunks before cutting the source PCM."""
+"""Repair only infeasible imported editor chunks before cutting the source PCM."""
 
 from dataclasses import replace
 from itertools import accumulate
 
+from ..speech_syntax import LAYOUTS
 from ..transcript import parse_plain_text_transcript
 from ..transcript_chunks import TranscriptChunksDocument, TranscriptChunksError
 
 
-def _required_ms(chars: int) -> int:
+def editor_text(lines: list[str], language: str) -> str:
+    """Remove supplied line boundaries without fusing English words."""
+    return (" " if language == "en" else "").join(lines)
+
+
+def reading_rate(mode: str, language: str) -> int:
+    if mode == "ja-classic" and language == "ja":
+        return 14
+    if mode == "speech-syntax" and language in LAYOUTS:
+        return 1000 // LAYOUTS[language][1]
+    raise ValueError(f"Unsupported editor or language: {mode}, {language}")
+
+
+def _required_ms(chars: int, rate: int) -> int:
     # A lower bound before the decoder chooses the number and layout of cues.
-    return max(500, (chars * 1000 + 13) // 14) if chars else 0
+    return max(500, (chars * 1000 + rate - 1) // rate) if chars else 0
 
 
-def repair_import(document: TranscriptChunksDocument, duration_sec: float):
+def repair_import(
+    document: TranscriptChunksDocument,
+    duration_sec: float,
+    *,
+    mode: str = "ja-classic",
+    language: str = "ja",
+):
     """Keep as many boundaries as possible. Never cross a gap or an empty middle chunk."""
     chunks = document.chunks
-    texts = ["".join(parse_plain_text_transcript(c.text, allow_empty=True).lines) for c in chunks]
-    starts = [round(c.start_sec * 16000) for c in chunks]
+    rate = reading_rate(mode, language)
+    texts = [
+        editor_text(parse_plain_text_transcript(c.text, allow_empty=True).lines, language)
+        for c in chunks
+    ]
+    starts = [round(max(0, c.start_sec) * 16000) for c in chunks]
     ends = [round(min(c.end_sec, duration_sec) * 16000) for c in chunks]
-    required = [_required_ms(len(t)) for t in texts]
+    required = [_required_ms(len(t), rate) for t in texts]
     bad = [
         bool(t) and (end - start) // 16 < need
         for t, start, end, need in zip(texts, starts, ends, required, strict=True)
@@ -29,6 +53,7 @@ def repair_import(document: TranscriptChunksDocument, duration_sec: float):
     # Lexicographic costs: removed boundaries, empty neighbors consumed, joined PCM length.
     # A locally shortest merge can strand a later short chunk, so retain feasible prefixes.
     chars = list(accumulate(map(len, texts), initial=0))
+    spoken = list(accumulate(map(bool, texts), initial=0))
     failures = list(accumulate(bad, initial=0))
     best = {0: (0, 0, 0)}
     previous = {}
@@ -48,7 +73,10 @@ def repair_import(document: TranscriptChunksDocument, duration_sec: float):
             if start not in best:
                 continue
             span = ends[last] - starts[start]
-            if span // 16 < _required_ms(chars[end] - chars[start]):
+            count = chars[end] - chars[start]
+            if language == "en":
+                count += max(0, spoken[end] - spoken[start] - 1)
+            if span // 16 < _required_ms(count, rate):
                 continue
             cuts, blanks, length = best[start]
             cost = (
@@ -63,9 +91,9 @@ def repair_import(document: TranscriptChunksDocument, duration_sec: float):
     if len(chunks) not in best:
         idx = next(i for i in range(max(best), len(chunks)) if bad[i])
         raise TranscriptChunksError(
-            f"Integrated chunk {chunks[idx].chunk_id} needs at least {required[idx]} ms "
-            f"for {len(texts[idx])} characters (500 ms minimum, 14 CPS). "
-            "No feasible contiguous neighbor. Check the transcript or use --segmentation gemma."
+            f"{mode} chunk {chunks[idx].chunk_id} needs at least {required[idx]} ms "
+            f"for {len(texts[idx])} characters (500 ms minimum, {rate} CPS). "
+            "No feasible contiguous neighbor. Check the transcript or use --segmentation llm."
         )
 
     end = len(chunks)
@@ -90,7 +118,7 @@ def repair_import(document: TranscriptChunksDocument, duration_sec: float):
                 chunk,
                 end_sec=chunks[end - 1].end_sec,
                 text="\n".join(texts[start:end]),
-                source="integrated_import",
+                source="integrated_import" if mode == "ja-classic" else "speech-syntax_import",
                 metadata={"sources": sources},
                 notes=None,
                 confidence=None,

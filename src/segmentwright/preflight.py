@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib.util
 from dataclasses import dataclass
 
-from .config import AppConfig, alignment_backend, resolve_alignment_model
+from .config import EDITOR_MODES, AppConfig, alignment_backend, resolve_alignment_model
 from .env import load_gemini_api_key
 from .media import require_ffmpeg
 from .model_download import ensure_firered_vad_model
@@ -56,19 +56,20 @@ def run_preflight_checks(config: AppConfig) -> PreflightReport:
             f"Missing ML runtime dependencies before {context}: "
             f"{missing}. Install product dependencies with `uv sync`."
         )
-    if not (config.scribe and config.transcribe_only):
-        ensure_firered_vad_model(config)
-    if config.segmentation == "integrated" and not config.transcribe_only and not cuda_available():
-        raise RuntimeError(
-            "Japanese integrated segmentation requires CUDA. Use --segmentation gemma for Ollama."
-        )
     if config.device == "cuda" and not cuda_available():
         raise RuntimeError("--device cuda was requested but CUDA is not available")
+    if config.segmentation in EDITOR_MODES and not config.transcribe_only and not cuda_available():
+        raise RuntimeError(
+            f"--segmentation {config.segmentation} requires CUDA. "
+            "Use --segmentation keep-lines or llm for CPU alignment."
+        )
+    if not (config.scribe and config.transcribe_only):
+        ensure_firered_vad_model(config)
     if (
         config.scribe
         and not config.scribe.local
         and not config.transcribe_only
-        and config.segmentation != "integrated"
+        and config.segmentation not in EDITOR_MODES
         and alignment_backend(config) != "parakeet"
     ):
         # Catch a missing optional alignment runtime before incurring OpenRouter charges.

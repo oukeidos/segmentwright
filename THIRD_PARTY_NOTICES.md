@@ -47,13 +47,14 @@ Use the license files shipped with the exact artifacts for redistribution.
 | `torchaudio` | `2.11.0` | BSD-2-Clause | Loads and resamples audio for local alignment. |
 | `torchcodec` | `0.14.0` | BSD-3-Clause | Provides media decoding support in the PyTorch ecosystem. |
 
-### Japanese engine extra (`ja`)
+### Speech and syntax editor and Japanese engine extra (`ja`)
 
 | Package | Locked version | Project license |
 | --- | --- | --- |
 | `joblib` | `1.5.3` | BSD-3-Clause |
 | `numba` | `0.65.1` | BSD-2-Clause |
 | `numpy` | `2.4.6` | BSD-3-Clause |
+| `regex` | `2026.5.9` | Apache-2.0 AND CNRI-Python |
 | `safetensors` | `0.7.0` | Apache-2.0 |
 | `scikit-learn` | `1.9.0` | BSD-3-Clause |
 | `scipy` | `1.17.1` | BSD-3-Clause |
@@ -296,7 +297,7 @@ These packages support source builds and development. Some also occur in runtime
 | Component | Source | License / Terms | Notes |
 | --- | --- | --- | --- |
 | `ffmpeg` / `ffprobe` | User-provided host binaries | See [FFmpeg licensing](https://ffmpeg.org/legal.html) and the exact build configuration. FFmpeg builds are commonly LGPL-2.1-or-later or GPL, depending on build configuration. | Required for media normalization, probing, and chunk extraction. Segmentwright does not vendor FFmpeg binaries. |
-| Ollama server and CLI | User-installed Ollama runtime | [Ollama runtime license](https://github.com/ollama/ollama/blob/main/LICENSE) and applicable service terms. | Used only by the Gemma resegmentation path. Segmentwright can start a local `ollama serve` process, but it does not install Ollama. |
+| Ollama server and CLI | User-installed Ollama runtime | [Ollama runtime license](https://github.com/ollama/ollama/blob/main/LICENSE) and applicable service terms. | Used only with `--segmentation llm`. Segmentwright can start a local `ollama serve` process, but it does not install Ollama. |
 | Google Generative Language API (`Gemini`) | Remote Google service | [Gemini API terms](https://ai.google.dev/gemini-api/terms) and applicable model terms. | Used when Gemini transcription is selected. `--transcript` mode skips this service. No Gemini SDK model weights are redistributed by this repository. |
 | Hugging Face Hub | Remote Hugging Face service | [Hub terms](https://huggingface.co/terms-of-service) and each repository’s terms. | Hosts separately installed weights, model code and other artifacts. |
 
@@ -312,7 +313,7 @@ repository. They are downloaded or materialized locally when the relevant code p
 | Experimental forced-alignment model | [Nemotron-3.5-ForcedAligner-Ultra-V2](https://huggingface.co/17slever17/Nemotron-3.5-ForcedAligner-Ultra-V2/tree/9c07ef0d53d33916f9ad57ce6765c9c20f4bf8e1) | OpenMDW-1.1 per model card | The companion wheel requires separate review below. |
 | Japanese forced-alignment model `nvidia/parakeet-tdt_ctc-0.6b-ja` | <https://huggingface.co/nvidia/parakeet-tdt_ctc-0.6b-ja> | CC-BY-4.0 according to the upstream model card | Legacy Japanese alignment option. |
 | English forced-alignment model `nvidia/parakeet-ctc-0.6b` | <https://huggingface.co/nvidia/parakeet-ctc-0.6b> | CC-BY-4.0 according to the upstream model card | Legacy English alignment option. |
-| Default Gemma resegmentation model `gemma4:12b` | <https://ollama.com/library/gemma4:12b> | [Apache-2.0 for Gemma 4](https://huggingface.co/google/gemma-4-12B-it) | Used with `--segmentation gemma` (also `resegmentation`). Install it separately in Ollama. |
+| Default Gemma resegmentation model `gemma4:12b` | <https://ollama.com/library/gemma4:12b> | [Apache-2.0 for Gemma 4](https://huggingface.co/google/gemma-4-12B-it) | Used with `--segmentation llm`. Install it separately in Ollama. |
 | Lower-spec resegmentation model `gemma3:4b-it-qat` | <https://ollama.com/library/gemma3:4b-it-qat> | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | Optional lower-memory local resegmentation model. |
 | Conservative comparison model `gemma3:12b-it-qat` | <https://ollama.com/library/gemma3:12b-it-qat> | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | Supported for older comparison runs and manual overrides. |
 | Custom Gemini, Ollama, or alignment model IDs | User-selected model provider or local model source | Terms for the selected upstream model and service apply | Segmentwright exposes model override flags. The user is responsible for reviewing the terms for custom models. |
@@ -322,6 +323,25 @@ The experimental [Nemotron companion wheel](https://huggingface.co/17slever17/Ne
 Apache-2.0 headers. The wheel metadata gives no license for the package as a
 whole. Confirm redistribution rights for the remaining code before including
 the wheel in any package or image.
+
+## Speech and syntax editor
+
+The English and Japanese default editor uses separately installed weights.
+See the [setup guide](docs/SPEECH_SYNTAX.md) and the
+[file manifest](src/segmentwright/speech_syntax/text_models.py) for revisions
+and checksums. The source distribution and wheel contain no model weights.
+
+| Component | Upstream terms and notices |
+| --- | --- |
+| [Kaname punctuation restoration](https://huggingface.co/kanameaijp/punct-restore-multilingual-small/tree/19c1e7bc6f57f7634ea172dc0d3f3dec4d5c3330) | MIT. The installer keeps the upstream LICENSE and NOTICE. |
+| [UDMono](https://huggingface.co/TurkuNLP/udmono-models#licenses) | The authors release their models under Apache-2.0. Their model card lists CC BY-SA 4.0 for both training treebanks, [English EWT](https://universaldependencies.org/treebanks/en_ewt/) and [Japanese GSD](https://universaldependencies.org/treebanks/ja_gsd/). Review the authors’ guidance on commercial use. |
+| [XLM-R large](https://huggingface.co/FacebookAI/xlm-roberta-large) | MIT. The UDMono packs share this encoder. |
+
+The [UDMono Python worker](https://pypi.org/project/udmono/) has its own
+[runtime requirements](requirements-speech-text.txt). The Python layout solver uses Numba,
+which ships in the ja extra. For FireRedVAD, the Cohere
+aligner, Nemotron diarization and MOSS, see [model provenance](#model-provenance).
+For audio rechecks see the [Cohere worker](#optional-cohere-worker).
 
 ## Optional Japanese Integrated Engine
 

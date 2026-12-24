@@ -15,6 +15,7 @@ from .aligners.timestamp import TimestampBackend
 from .cache import TranscriptCache, TranscriptCacheKey, hash_file
 from .chunking import ChunkPlannerConfig, PlannedChunk, plan_chunks
 from .config import (
+    EDITOR_MODES,
     SUPPORTED_LANGUAGES,
     AppConfig,
     alignment_backend,
@@ -39,7 +40,7 @@ from .qa.onset_repair import repair_onsets
 from .qa.token_gap_guard import TokenGapGuardResult, apply_token_gap_guard
 from .resegmentation import ja_runtime
 from .resegmentation.artifacts import write_resegmentation_artifacts
-from .resegmentation.import_repair import repair_import
+from .resegmentation.import_repair import editor_text, repair_import
 from .resegmentation.local_llm import OllamaSegmentationConfig, call_ollama_resegmentation
 from .resegmentation.projection import (
     ResegmentationResult,
@@ -130,6 +131,22 @@ class RetryUnavailable:
     reason: str
 
 
+def editor_runtime(config: AppConfig):
+    if config.segmentation == "speech-syntax":
+        from .speech_syntax import runtime
+
+        return runtime
+    if config.segmentation == "ja-classic":
+        return ja_runtime
+    raise ValueError(f"Expected a subtitle editor, got {config.segmentation!r}")
+
+
+def check_editor(config: AppConfig) -> dict[str, Any] | None:
+    if config.transcribe_only or config.segmentation not in EDITOR_MODES:
+        return None
+    return editor_runtime(config).runtime_paths(config)
+
+
 def engine_selection(config: AppConfig) -> str:
     source = config.gemini_model if config.source == "gemini" else config.source
     if config.scribe:
@@ -139,10 +156,11 @@ def engine_selection(config: AppConfig) -> str:
     if config.transcribe_only:
         return f"{config.language}, {source}"
     engine = config.segmentation
-    if engine == "integrated":
-        engine = f"integrated {ja_runtime.VERSION}, {ja_runtime.EDITOR}"
-    elif engine in ("gemma", "resegmentation"):
-        engine = f"Ollama {config.resegmentation_model}"
+    if engine in EDITOR_MODES:
+        info = editor_runtime(config).engine_info()
+        engine = f"{engine} {info['version']}"
+    elif engine == "llm":
+        engine = f"llm (Ollama {config.resegmentation_model})"
     return f"{config.language}, {source}, {engine}"
 
 
@@ -215,9 +233,7 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
     try:
         reporter.stage_start("Preflight", details=engine_selection(config))
         run_preflight_checks(config)
-        ja_paths = None
-        if not config.transcribe_only and config.segmentation == "integrated":
-            ja_paths = ja_runtime.runtime_paths(config)
+        editor_paths = check_editor(config)
         reporter.stage_end("Preflight")
 
         normalized_wav = config.artifacts_dir / "source.wav"
@@ -343,7 +359,7 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
             config=config,
             normalized_wav=normalized_wav,
             initial_chunks=chunks,
-            ja_paths=ja_paths,
+            editor_paths=editor_paths,
             speech_segments=vad_result.speech_segments,
             source_id=source_id,
             prompt_spec=prompt_spec,
@@ -464,14 +480,12 @@ def run_pipeline_from_transcript(
     try:
         reporter.stage_start("Preflight", details=engine_selection(config))
         run_preflight_checks(config)
-        ja_paths = None
-        if not config.transcribe_only and config.segmentation == "integrated":
-            ja_paths = ja_runtime.runtime_paths(config)
+        editor_paths = check_editor(config)
         if (
             config.scribe
             and not config.scribe.local
             and not config.transcribe_only
-            and config.segmentation == "gemma"
+            and config.segmentation == "llm"
         ):
             # Check Ollama before submitting audio. Do not keep a server loaded during ASR.
             with ManagedOllamaServer(
@@ -539,11 +553,14 @@ def run_pipeline_from_transcript(
             validation=validation,
         )
         log_transcript_validation_warnings(validation, reporter=reporter)
-        if config.segmentation == "integrated":
+        if config.segmentation in EDITOR_MODES:
             original_count = len(document.chunks)
-            document, merges = repair_import(document, duration_sec)
+            document, merges = repair_import(
+                document, duration_sec, mode=config.segmentation, language=config.language
+            )
+            stem = "integrated" if config.segmentation == "ja-classic" else "speech-syntax"
             write_json(
-                config.artifacts_dir / "external_transcript" / "integrated_merges.json",
+                config.artifacts_dir / "external_transcript" / f"{stem}_merges.json",
                 dict(
                     original_count=original_count,
                     effective_count=len(document.chunks),
@@ -552,7 +569,7 @@ def run_pipeline_from_transcript(
             )
             if merges:
                 reporter.warning(
-                    f"Joined infeasible integrated chunks: {original_count} inputs, "
+                    f"Joined infeasible {config.segmentation} chunks: {original_count} inputs, "
                     f"{len(document.chunks)} processing chunks."
                 )
         reporter.stage_end(
@@ -589,6 +606,7 @@ def run_pipeline_from_transcript(
             document=document,
             normalized_wav=normalized_wav,
             source_id=source_id,
+            duration_sec=duration_sec,
         )
         write_json(
             config.artifacts_dir / "chunk_manifest.json",
@@ -627,7 +645,7 @@ def run_pipeline_from_transcript(
             speech_segments=vad_result.speech_segments,
             lifecycle=lifecycle,
             reporter=reporter,
-            ja_paths=ja_paths,
+            editor_paths=editor_paths,
         )
         if ollama_status is not None:
             write_json(config.artifacts_dir / "ollama.json", ollama_status.to_dict())
@@ -727,9 +745,17 @@ def materialize_imported_chunks(
     document: TranscriptChunksDocument,
     normalized_wav: Path,
     source_id: str,
+    duration_sec: float,
 ) -> list[PlannedChunk]:
     chunks: list[PlannedChunk] = []
     for index, imported in enumerate(document.chunks):
+        # The JSON time tolerance can extend slightly past either end of the PCM.
+        if config.segmentation == "speech-syntax":
+            imported = replace(
+                imported,
+                start_sec=max(imported.start_sec, 0.0),
+                end_sec=min(imported.end_sec, duration_sec),
+            )
         chunk = PlannedChunk(
             chunk_id=imported.chunk_id,
             parent_id=imported.chunk_id,
@@ -927,11 +953,11 @@ def write_alignment_and_srt_artifacts(
     reporter: ConsoleReporter | None = None,
 ) -> list[SrtCue]:
     all_line_spans = [line for processed in processed_chunks for line in processed.line_spans]
-    integrated = config.segmentation == "integrated"
-    stable_lines = all_line_spans if integrated else stabilize_cues(all_line_spans)
+    edited = config.segmentation in EDITOR_MODES
+    stable_lines = all_line_spans if edited else stabilize_cues(all_line_spans)
     corrections = []
     holds = []
-    if config.repair and not integrated:
+    if config.repair and not edited:
         stable_lines, corrections = repair_onsets(
             stable_lines, vad_result.speech_segments, holds=holds
         )
@@ -983,17 +1009,19 @@ def write_alignment_and_srt_artifacts(
         "holds": [asdict(hold) for hold in holds],
     }
     write_json(config.artifacts_dir / "final_assembly.json", assembly)
-    if integrated:
+    if edited:
         if not assembly["valid"]:
             raise ValueError(
-                "Invalid integrated timing. Inspect final_assembly.json before export."
+                f"Invalid {config.segmentation} timing. Inspect final_assembly.json before export."
             )
+        speaker_path = config.speaker_path
         chunks, speakers = [], []
         for item in processed_chunks:
             raw = item.raw_alignment
             offset = raw["offset_ms"]
             pred = raw["segmentation"]
-            chunks.append(dict(chunk_id=item.chunk.chunk_id, offset_ms=offset, **pred))
+            if speaker_path is not None:
+                chunks.append(dict(chunk_id=item.chunk.chunk_id, offset_ms=offset, **pred))
             for cue in pred["cues"]:
                 speakers.append(
                     {
@@ -1015,28 +1043,37 @@ def write_alignment_and_srt_artifacts(
                 )
         flagged = ja_runtime.flag_timing(speakers, vad_result.speech_segments)
         if flagged:
-            message = f"Check timing on {flagged} cue(s) flagged in {config.speaker_path}"
+            first = next(row["index"] for row in speakers if row["timing_warning"])
+            message = f"Check timing on {flagged} cue(s), starting at cue {first}."
+            if speaker_path is not None:
+                message += f" See {speaker_path}."
             if reporter is not None:
                 reporter.warning(message)
             else:
                 logger.warning(message)
-        info = ja_runtime.engine_info()
         if config.speaker_markers:
             stable_cues = [
                 cue.with_speaker_markers(2, False) if row["display_marker"] else cue
                 for cue, row in zip(stable_cues, speakers, strict=True)
             ]
-        write_json(
-            config.artifacts_dir / "integrated.json",
-            dict(schema="segmentwright.integrated.v1", engine=info, chunks=chunks),
-        )
+        report = None
+        if speaker_path is not None:
+            info = editor_runtime(config).engine_info()
+            stem = "integrated" if config.segmentation == "ja-classic" else "speech-syntax"
+            write_json(
+                config.artifacts_dir / f"{stem}.json",
+                dict(schema=f"segmentwright.{stem}.v1", engine=info, chunks=chunks),
+            )
+            report = (
+                speaker_path,
+                dict(schema="segmentwright.speakers.v1", engine=info, cues=speakers),
+            )
         if reporter is not None:
             reporter.source_duration_sec = duration_sec
-        ja_runtime.export_pair(
+        ja_runtime.export_subtitles(
             config.output_path,
             format_srt(stable_cues, preserve_spaces=True),
-            config.speaker_path,
-            dict(schema="segmentwright.speakers.v1", engine=info, cues=speakers),
+            speaker_report=report,
         )
     else:
         config.output_path.write_text(format_srt(stable_cues), encoding="utf-8")
@@ -1136,7 +1173,7 @@ def process_chunk_generations(
     config: AppConfig,
     normalized_wav: Path,
     initial_chunks: list[PlannedChunk],
-    ja_paths: dict[str, str] | None = None,
+    editor_paths: dict[str, Any] | None = None,
     speech_segments: list[VadSegment],
     source_id: str,
     prompt_spec: PromptSpec,
@@ -1169,7 +1206,7 @@ def process_chunk_generations(
             speech_segments=speech_segments,
             lifecycle=lifecycle,
             reporter=reporter,
-            ja_paths=ja_paths,
+            editor_paths=editor_paths,
         )
         if generation_ollama_status is not None:
             ollama_status = generation_ollama_status
@@ -1320,9 +1357,9 @@ def segment_and_align(
     speech_segments: list[VadSegment],
     lifecycle: ModelLifecycleRecorder,
     reporter: ConsoleReporter,
-    ja_paths: dict[str, str] | None,
+    editor_paths: dict[str, Any] | None,
 ) -> tuple[list[ProcessedChunk], OllamaRuntimeStatus | None]:
-    if config.segmentation != "integrated":
+    if config.segmentation not in EDITOR_MODES:
         segmented, status = run_segmentation_stage(
             config=config,
             generation=generation,
@@ -1339,52 +1376,83 @@ def segment_and_align(
             reporter=reporter,
         ), status
 
-    # The engine aligns speech while selecting screens. Running the legacy
-    # aligner again would discard the joint timing solution and speaker mapping.
-    name = "Japanese integrated segmentation"
-    reporter.stage_start(name, details="Cohere + Nemotron + ModernBERT, MOSS and selective Kanaria")
+    # Editors choose layout and timing together. Keep the resulting speaker mapping intact.
+    runtime = editor_runtime(config)
+    info = runtime.engine_info()
+    name = f"{config.segmentation} segmentation"
+    reporter.stage_start(name, details=f"{info['model']} {info['version']}")
+    shared = config.segmentation == "speech-syntax"
     requests = []
+    inputs = {}
     for item in transcribed:
         c = item.chunk
-        text = "".join(item.transcription.transcript.lines)
-        if text:
-            if not c.audio_path:
-                raise ValueError(f"Missing audio for {c.chunk_id}")
-            requests.append(
-                dict(
-                    id=c.chunk_id,
-                    source=c.source_id,
-                    offset_ms=round(c.start_sec * 1000),
-                    wav=str(c.audio_path.absolute()),
-                    text=text,
-                )
-            )
+        speech = clip_speech_segments_absolute(
+            speech_segments=speech_segments,
+            chunk_start_sec=c.start_sec,
+            chunk_end_sec=c.end_sec,
+        )
+        text = editor_text(item.transcription.transcript.lines, config.language)
+        # Floor the editor clock to complete milliseconds of source PCM at 16 kHz.
+        offset = c.start_sample // 16 if shared else round(c.start_sec * 1000)
+        inputs[c.chunk_id] = (text, offset, speech)
+        if not text:
+            continue
+        if not c.audio_path:
+            raise ValueError(f"Missing audio for {c.chunk_id}")
+        request = dict(
+            id=c.chunk_id,
+            source=c.source_id,
+            offset_ms=offset,
+            wav=str(c.audio_path.absolute()),
+            text=text,
+        )
+        if shared:
+            duration = c.end_sample // 16 - offset
+            intervals = []
+            for segment in speech:
+                start = max(0, round(segment.start_sec * 1000) - offset)
+                end = min(duration, round(segment.end_sec * 1000) - offset)
+                if start < end:
+                    intervals.append([start, end])
+            request.update(duration_ms=duration, vad_ms=intervals)
+        requests.append(request)
+    if len(inputs) != len(transcribed):
+        raise ValueError("Duplicate editor chunk identifier")
+    paths = dict(editor_paths if editor_paths is not None else runtime.runtime_paths(config))
+    paths.update(audio=str(normalized_wav.absolute()))
+    if shared:
+        paths.update(language=config.language)
+
+    def report_chunk(current: int) -> None:
+        reporter.stage_progress(name, current, len(requests))
+
     event = dict(
-        stage_id=f"integrated:generation-{generation}",
+        stage_id=f"{config.segmentation}:generation-{generation}",
         generation=generation,
         role="segmentation_alignment",
-        backend="integrated",
-        model_name=f"ja-integrated-{ja_runtime.VERSION}",
+        backend=config.segmentation,
+        model_name=f"{info['model']}-{info['version']}",
         device="cuda",
         local=True,
     )
     lifecycle.record(**event, event="start")
     try:
-        predictions = ja_runtime.run_worker(
-            dict(
-                ja_paths or ja_runtime.runtime_paths(config), audio=str(normalized_wav.absolute())
-            ),
+        predictions = runtime.run_worker(
+            paths,
             requests,
-            config.artifacts_dir / "external_logs" / f"integrated-{generation}.log",
-            ja_runtime.IntegratedProgress(reporter, name, len(requests)),
+            config.artifacts_dir / "external_logs" / f"{config.segmentation}-{generation}.log",
+            ja_runtime.IntegratedProgress(reporter, name, len(requests))
+            if config.segmentation == "ja-classic"
+            else report_chunk,
         )
     finally:
         lifecycle.record(**event, event="stop")
+    if set(predictions) != {request["id"] for request in requests}:
+        raise ValueError(f"{config.segmentation} returned different chunk identifiers")
     processed = []
     for item in transcribed:
         c = item.chunk
-        offset = round(c.start_sec * 1000)
-        text = "".join(item.transcription.transcript.lines)
+        text, offset, speech = inputs[c.chunk_id]
         pred = (
             predictions[c.chunk_id]
             if text
@@ -1400,14 +1468,12 @@ def segment_and_align(
         )
         spans = [
             LineSpan(line, (offset + a) / 1000, (offset + b) / 1000, [])
-            for line, a, b in ja_runtime.display_rows(pred, text)
+            for line, a, b in ja_runtime.display_rows(
+                pred, text, mode=config.segmentation, language=config.language
+            )
         ]
         qa = detect_long_omissions(
-            speech_segments=clip_speech_segments_absolute(
-                speech_segments=speech_segments,
-                chunk_start_sec=c.start_sec,
-                chunk_end_sec=c.end_sec,
-            ),
+            speech_segments=speech,
             line_spans=spans,
             threshold_sec=config.long_omission_sec,
             coverage_gap_merge_sec=config.coverage_gap_merge_sec,
@@ -1415,7 +1481,7 @@ def segment_and_align(
         raw = dict(
             chunk_id=c.chunk_id,
             parent_id=c.parent_id,
-            backend="integrated",
+            backend=config.segmentation,
             offset_ms=offset,
             segmentation=pred,
             qa_report=qa.to_dict(),
@@ -1445,7 +1511,7 @@ def run_segmentation_stage(
         stage_name,
         details=f"{config.segmentation}, {format_count(len(transcribed), 'chunk')}",
     )
-    if config.segmentation not in ("gemma", "resegmentation"):
+    if config.segmentation == "keep-lines":
         segmented = []
         for index, item in enumerate(transcribed, start=1):
             segmented.append(
@@ -1453,7 +1519,7 @@ def run_segmentation_stage(
                     chunk=item.chunk,
                     transcription=item.transcription,
                     alignment_lines=item.transcription.transcript.lines,
-                    segmentation_report=direct_segmentation_report(
+                    segmentation_report=keep_lines_segmentation_report(
                         config=config,
                         chunk=item.chunk,
                         transcription=item.transcription,
@@ -1466,8 +1532,11 @@ def run_segmentation_stage(
                 len(transcribed),
                 details=f"id={item.chunk.chunk_id}",
             )
-        reporter.stage_end(stage_name, details=format_count(len(segmented), "direct chunk"))
+        reporter.stage_end(stage_name, details=format_count(len(segmented), "chunk"))
         return segmented, None
+
+    if config.segmentation != "llm":
+        raise ValueError(f"Expected llm or keep-lines, got {config.segmentation!r}")
 
     if all(is_empty_transcript(item.transcription) for item in transcribed):
         lifecycle.record(
@@ -2278,7 +2347,7 @@ def is_empty_segmented_chunk(segmented: SegmentedChunk) -> bool:
     raise ValueError(f"No alignment lines for nonempty chunk {segmented.chunk.chunk_id}")
 
 
-def direct_segmentation_report(
+def keep_lines_segmentation_report(
     *,
     config: AppConfig,
     chunk: PlannedChunk,
@@ -2292,15 +2361,15 @@ def direct_segmentation_report(
         )
     warnings = []
     if config.response_format == "plain_text" and len(transcription.transcript.lines) <= 1:
-        warnings.append("plain_text_direct_alignment_has_single_input_line")
+        warnings.append("plain_text_alignment_has_single_input_line")
         logger.warning(
-            "Direct alignment with one plain-text line can produce a coarse subtitle cue "
+            "Using keep-lines with one plain-text line can produce a coarse subtitle cue "
             "for chunk %s",
             chunk.chunk_id,
         )
     return {
         "schema": "segmentwright.segmentation_report.v1",
-        "mode": "direct",
+        "mode": "keep-lines",
         "input_line_count": len(transcription.transcript.lines),
         "output_line_count": len(transcription.transcript.lines),
         "warnings": warnings,
@@ -2341,13 +2410,13 @@ def prepare_alignment_lines(
             chunk=chunk,
             transcription=transcription,
         )
-    if config.segmentation == "direct":
-        return transcription.transcript.lines, direct_segmentation_report(
+    if config.segmentation == "keep-lines":
+        return transcription.transcript.lines, keep_lines_segmentation_report(
             config=config,
             chunk=chunk,
             transcription=transcription,
         )
-    if config.segmentation not in ("gemma", "resegmentation"):
+    if config.segmentation != "llm":
         raise ValueError(f"Unknown segmentation mode: {config.segmentation}")
 
     result = resegment_transcript_for_chunk(
@@ -2359,7 +2428,7 @@ def prepare_alignment_lines(
     write_resegmentation_artifacts(output_dir=artifact_dir, result=result)
     return result.lines, {
         "schema": "segmentwright.segmentation_report.v1",
-        "mode": "resegmentation",
+        "mode": "llm",
         "artifact_dir": str(artifact_dir),
         "prompt": config.resegmentation_prompt,
         "preserve_line_breaks": config.resegmentation_preserve_line_breaks,
@@ -2580,7 +2649,7 @@ def resegmentation_artifact_dir(artifacts_dir: Path, chunk: PlannedChunk) -> Pat
 
 def build_ollama_runtime_config(config: AppConfig) -> OllamaRuntimeConfig:
     return OllamaRuntimeConfig(
-        enabled=config.segmentation in ("gemma", "resegmentation"),
+        enabled=config.segmentation == "llm",
         base_url=config.resegmentation_ollama_url,
         model=config.resegmentation_model,
         auto_pull=config.ollama_auto_pull,
@@ -2638,11 +2707,11 @@ def build_run_config_report(
         "response_format": config.response_format,
         "segmentation": None if config.transcribe_only else config.segmentation,
         "requested_segmentation": config.requested_segmentation,
-        "speaker_markers": config.segmentation == "integrated" and config.speaker_markers,
-        "resegmentation": ja_runtime.engine_info()
-        if config.segmentation == "integrated"
+        "speaker_markers": config.segmentation in EDITOR_MODES and config.speaker_markers,
+        "resegmentation": editor_runtime(config).engine_info()
+        if config.segmentation in EDITOR_MODES and not config.transcribe_only
         else None
-        if config.transcribe_only
+        if config.transcribe_only or config.segmentation == "keep-lines"
         else {
             "model": config.resegmentation_model,
             "ollama_url": config.resegmentation_ollama_url,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -85,6 +86,27 @@ def test_preflight_rejects_requested_cuda_when_unavailable(
 
     with pytest.raises(RuntimeError, match="CUDA is not available"):
         preflight.run_preflight_checks(config)
+
+
+@pytest.mark.parametrize("engine", ["speech-syntax", "ja-classic"])
+def test_editor_checks_cuda_before_model_download(tmp_path, monkeypatch, engine):
+    config = replace(make_config(tmp_path), segmentation=engine)
+    monkeypatch.setattr(preflight, "require_ffmpeg", lambda: None)
+    monkeypatch.setattr(preflight, "module_available", lambda name: True)
+    monkeypatch.setattr(preflight, "cuda_available", lambda: False)
+    monkeypatch.setattr(preflight, "ensure_firered_vad_model", lambda _: pytest.fail("download"))
+    with pytest.raises(RuntimeError, match=f"{engine} requires CUDA"):
+        preflight.run_preflight_checks(config)
+
+
+@pytest.mark.parametrize("engine", ["llm", "keep-lines"])
+def test_cpu_alignment_does_not_require_cuda(tmp_path, monkeypatch, engine):
+    config = replace(make_config(tmp_path, device="cpu"), segmentation=engine)
+    monkeypatch.setattr(preflight, "require_ffmpeg", lambda: None)
+    monkeypatch.setattr(preflight, "module_available", lambda name: True)
+    monkeypatch.setattr(preflight, "cuda_available", lambda: pytest.fail("unexpected CUDA check"))
+    monkeypatch.setattr(preflight, "ensure_firered_vad_model", lambda _: None)
+    assert preflight.run_preflight_checks(config).python_modules_ok
 
 
 def make_config(

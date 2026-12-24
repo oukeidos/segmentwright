@@ -17,6 +17,7 @@ from .config import (
     DEFAULT_RESEGMENTATION_MODEL,
     DEFAULT_RESEGMENTATION_OLLAMA_URL,
     DEFAULT_RESEGMENTATION_PROMPT_PRESET,
+    DEFAULT_SEGMENTATION,
     DEFAULT_TARGET_CHUNK_SEC,
     GEMINI_THINKING_LEVELS,
     RESEGMENTATION_PROMPT_PRESETS,
@@ -104,12 +105,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write transcript JSON for --transcript and skip segmentation and alignment.",
     )
 
-    parser.add_argument("--artifacts", type=Path)
+    parser.add_argument(
+        "--artifacts",
+        type=Path,
+        metavar="DIR",
+        help=(
+            "Keep diagnostics in DIR, including speakers.json for speech-syntax and ja-classic. "
+            "Subtitle jobs write only the SRT by default."
+        ),
+    )
     parser.add_argument(
         "--env-file",
         type=Path,
         default=None,
-        help=f"API keys and per-language engine settings (default: {DEFAULT_ENV_FILE}).",
+        help=f"API key file (default: {DEFAULT_ENV_FILE}).",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
@@ -129,15 +138,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--alignment-model",
         help=(
-            "Forced aligner: cohere (2B, default), parakeet (legacy, language-specific), "
-            "nemotron (experimental), or checkpoint ID."
+            "Forced aligner. speech-syntax and ja-classic require cohere (2B, default). "
+            "With llm or keep-lines, also accepts parakeet, nemotron or a checkpoint ID."
         ),
     )
     parser.add_argument(
         "--repair",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Apply product timing repairs for the selected aligner (default: on).",
+        help="Apply timing repairs with llm or keep-lines (default: on).",
     )
     parser.add_argument(
         "--gemini-thinking-level",
@@ -161,29 +170,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--response-format",
         choices=sorted(RESPONSE_FORMATS),
-        help="Override the Gemini response format.",
+        help="Gemini uses plain_text with speech-syntax and llm, json_lines otherwise.",
     )
     parser.add_argument(
         "--segmentation",
-        choices=sorted(SEGMENTATION_MODES),
-        metavar="{direct,gemma,integrated}",
+        choices=SEGMENTATION_MODES,
         help=(
-            "Override SEGMENTWRIGHT_JA_SEGMENTATION or SEGMENTWRIGHT_EN_SEGMENTATION. "
-            "Gemini defaults to direct (keep lines). "
-            "Scribe and --transcript default to gemma (Ollama). "
-            "integrated requires Japanese. resegmentation is an alias for gemma."
+            "speech-syntax (default) uses speech and syntax for Japanese and English on CUDA. "
+            "llm uses a local model via Ollama. keep-lines aligns the supplied lines. "
+            "ja-classic uses the classic Japanese editor on CUDA."
         ),
     )
     parser.add_argument(
-        "--integrated-model-dir",
+        "--ja-classic-model-dir",
         type=Path,
-        help="Use a verified local Japanese model bundle instead of the cache.",
+        help="Use a verified local Japanese model bundle with --segmentation ja-classic.",
     )
     parser.add_argument(
         "--speaker-markers",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Prefix both SRT lines with '- ' for confirmed two-speaker cues (integrated only).",
+        help="Mark two-speaker SRT cues with '- ' in speech-syntax and ja-classic.",
     )
     parser.add_argument(
         "--transcript",
@@ -205,12 +212,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--resegmentation-model",
         "--ollama-model",
         default=None,
-        help="Local Ollama model used when --segmentation gemma is active.",
+        help="Local Ollama model for --segmentation llm.",
     )
     parser.add_argument(
         "--resegmentation-ollama-url",
         default=None,
-        help="Ollama base URL used when --segmentation gemma is active.",
+        help="Ollama base URL for --segmentation llm.",
     )
     parser.add_argument(
         "--resegmentation-prompt",
@@ -292,9 +299,8 @@ def build_config(args: argparse.Namespace) -> AppConfig:
     )
     transcript_path = expand_path(args.transcript) if args.transcript else None
     language = args.language or DEFAULT_LANGUAGE
-    if args.transcribe_only and args.integrated_model_dir:
-        raise ValueError("--integrated-model-dir cannot be used with --transcribe-only")
-    # An imported transcript can supply the language. Resolve its engine in the pipeline.
+    if args.transcribe_only and args.ja_classic_model_dir:
+        raise ValueError("--ja-classic-model-dir cannot be used with --transcribe-only")
     config = AppConfig(
         input_path=input_path,
         output_path=expand_path(args.output),
@@ -311,8 +317,10 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         gemini_temperature=args.gemini_temperature,
         prompt_file=expand_path(args.prompt_file) if args.prompt_file else None,
         prompt_text=args.prompt_text,
-        segmentation="direct" if args.transcribe_only else args.segmentation,
-        integrated_model_dir=args.integrated_model_dir,
+        segmentation=None if args.transcribe_only else args.segmentation or DEFAULT_SEGMENTATION,
+        integrated_model_dir=expand_path(args.ja_classic_model_dir)
+        if args.ja_classic_model_dir
+        else None,
         speaker_markers=args.speaker_markers,
         explicit_ollama_options=args.ollama_auto_pull
         or any(
@@ -373,9 +381,9 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         overwrite=args.overwrite,
         verbose=args.verbose,
     )
-    if not transcript_path or args.language:
-        config = resolve_segmentation(config)
-    plain = config.segmentation == "gemma"
+    # For imported transcripts the pipeline validates again after loading the language.
+    config = resolve_segmentation(config)
+    plain = config.segmentation in ("speech-syntax", "llm")
     return replace(
         config,
         prompt_preset=args.prompt_preset

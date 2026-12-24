@@ -14,7 +14,9 @@ from tempfile import TemporaryDirectory
 
 from ..config import AppConfig
 from ..models import VERSION, require_model, verify_external
+from ..speech_syntax import LAYOUTS
 from ..vad.base import VadSegment
+from .import_repair import reading_rate
 from .ja_progress import IntegratedProgress
 
 EDITOR = "K+3H+J2"
@@ -169,14 +171,23 @@ def run_worker(
         return predictions
 
 
-def display_rows(pred: dict, text: str) -> list[tuple[str, int, int]]:
+def display_rows(
+    pred: dict,
+    text: str,
+    *,
+    mode: str = "ja-classic",
+    language: str = "ja",
+) -> list[tuple[str, int, int]]:
     """Check the complete mapping before writing subtitles or reporting speakers."""
+    rate = reading_rate(mode, language)
+    width = LAYOUTS[language][0] if mode == "speech-syntax" else 16
     rows = []
     pos = previous_end = 0
     cuts, breaks = [], []
     for cue, clock in zip(pred["cues"], pred["clock"], strict=True):
         i, j, p, a, b = clock
         lines = cue["lines"]
+        expected = [text[i:p], text[p:j]] if p else [text[i:j]]
         if (
             [cue[k] for k in ("i", "j", "p", "start_ms", "end_ms")] != clock
             or ("display_marker" in cue and type(cue["display_marker"]) is not bool)
@@ -184,44 +195,52 @@ def display_rows(pred: dict, text: str) -> list[tuple[str, int, int]]:
             or i != pos
             or not (i < j <= len(text))
             or (p and not i < p < j)
-            or lines != ([text[i:p], text[p:j]] if p else [text[i:j]])
-            or any(not (1 <= len(x) <= 16) for x in lines)
+            or lines != expected
+            or any(not (1 <= len(x) <= width) for x in lines)
             or a < previous_end
             or b > pred["limit"]
             or b - a < 500
-            or (j - i) * 1000 > 14 * (b - a)
+            or (mode == "speech-syntax" and b - a > 7000)
+            or (j - i) * 1000 > rate * (b - a)
         ):
-            raise ValueError(f"Invalid integrated cue at character {pos}")
+            raise ValueError(f"Invalid {mode} cue at character {pos}")
         if p:
             breaks.append(p)
         cuts.append(j)
         rows.append(("\n".join(lines), a, b))
         pos, previous_end = j, b
     if pos != len(text) or cuts[:-1] != pred["cuts"] or breaks != pred["lines"]:
-        raise ValueError("Integrated output does not cover the source transcript exactly")
+        raise ValueError(f"{mode} output does not cover the source transcript exactly")
     return rows
 
 
-def export_pair(output: Path, text: str, speaker: Path, payload: dict) -> None:
-    """Stage both siblings before publishing. Restore the sidecar on an SRT rename error."""
-    if speaker.parent != output.parent or speaker == output:
-        raise ValueError("Expected two distinct files in the same directory")
-    with TemporaryDirectory(prefix=".ja-", dir=output.parent) as folder:
-        stage = Path(folder)
-        srt, meta, saved = stage / "srt", stage / "meta", stage / "previous"
+def export_subtitles(
+    output: Path, text: str, *, speaker_report: tuple[Path, dict] | None = None
+) -> None:
+    """Stage each file on its destination filesystem. Publish the SRT last."""
+    with TemporaryDirectory(prefix=".segmentwright-", dir=output.parent) as folder:
+        srt = Path(folder) / "srt"
         srt.write_text(text, encoding="utf-8")
-        meta.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
-        )
-        previous = speaker.exists() or speaker.is_symlink()
-        if previous:
-            shutil.copy2(speaker, saved, follow_symlinks=False)
-        meta.replace(speaker)
-        try:
+        if speaker_report is None:
             srt.replace(output)
-        except BaseException:
+            return
+        speaker, payload = speaker_report
+        if speaker == output:
+            raise ValueError("Expected distinct subtitle and diagnostic paths")
+        with TemporaryDirectory(prefix=".segmentwright-", dir=speaker.parent) as report_dir:
+            meta, saved = Path(report_dir) / "meta", Path(report_dir) / "previous"
+            meta.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
+            )
+            previous = speaker.exists() or speaker.is_symlink()
             if previous:
-                saved.replace(speaker)
-            else:
-                speaker.unlink(missing_ok=True)
-            raise
+                shutil.copy2(speaker, saved, follow_symlinks=False)
+            meta.replace(speaker)
+            try:
+                srt.replace(output)
+            except BaseException:
+                if previous:
+                    saved.replace(speaker)
+                else:
+                    speaker.unlink(missing_ok=True)
+                raise
