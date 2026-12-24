@@ -4,7 +4,7 @@
 
 - The new default `speech-syntax` editor uses public audio and syntax models for Japanese and English with every transcript source. It needs CUDA and the [speech and syntax setup](docs/SPEECH_SYNTAX.md).
 - Subtitle jobs now write only the SRT by default. For speaker diagnostics with `speech-syntax` or `ja-classic`, pass `--artifacts DIR` and read `DIR/speakers.json`. Existing `.speakers.json` files alongside subtitles are left untouched. SRT dialogue markers still work without diagnostics.
-- **Breaking change** — Use `--segmentation keep-lines` in place of `direct`, `llm` in place of `gemma` or `resegmentation`, and `ja-classic` in place of `integrated`. Rename `--integrated-model-dir` to `--ja-classic-model-dir` for the Japanese-only editor.
+- Use `--segmentation keep-lines` in place of `direct`, `llm` in place of `gemma` or `resegmentation`, and `ja-classic` in place of `integrated`. Rename `--integrated-model-dir` to `--ja-classic-model-dir` for the Japanese-only editor.
 - Saved Japanese and English segmentation settings in environment variables and API key files no longer select an engine. Gemini now requests plain text by default for `speech-syntax` and `llm`. Transcription-only exports retain their previous defaults.
 - Gemini cache entries use the new engine names. A job with an older cache may submit a fresh request. Use `--transcript FILE` to reuse saved text without another transcription charge.
 
