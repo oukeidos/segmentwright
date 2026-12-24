@@ -6,12 +6,13 @@ import re
 from dataclasses import asdict
 
 from ..chunking import ChunkPlannerConfig, plan_chunks
+from ..languages import LANGUAGES
 from .defaults import DEFAULT_SAMPLE_RATE as SAMPLE_RATE
 from .local.runtime import atomic_json
 
 
-def transcript_cache(config, key, previous_profile):
-    """Allow results from before progress reporting, with the same inference settings."""
+def transcript_cache(config, key, *previous_profiles):
+    """Allow older cache entries that used identical inference settings."""
     folder = config.cache_dir / f"{config.preset}_transcripts"
 
     def path(k):
@@ -20,15 +21,24 @@ def transcript_cache(config, key, previous_profile):
 
     cache = path(key)
     if config.cache_enabled and not cache.is_file():
-        previous = dict(key, runtime_profile=previous_profile)
-        prior = path(previous)
-        if prior.is_file():
-            return prior, previous
+        for previous_profile in previous_profiles:
+            previous = dict(key, runtime_profile=previous_profile)
+            prior = path(previous)
+            if prior.is_file():
+                return prior, previous
     return cache, key
 
 
-def clean(text):
-    return "\n".join(s.strip() for s in re.split(r"(?<=[.!?。！？])\s*|\n+", text) if s.strip())
+def clean(text, language="ja"):
+    # Keep the original JA/EN line contract. New profiles only split where
+    # joining the two lines reconstructs the source separator exactly.
+    if language in ("ja", "en"):
+        pattern = r"(?<=[.!?。！？])\s*|\n+"
+    elif LANGUAGES[language].spaced:
+        pattern = r"(?<=[.!?。！？]) (?=\S)|\n+"
+    else:
+        pattern = r"(?<=[.!?。！？])(?=\S)|\n+"
+    return "\n".join(s.strip() for s in re.split(pattern, text) if s.strip())
 
 
 def plan_recording(config, samples, source_id, speech, validate_bounds):
@@ -77,13 +87,13 @@ def plan_recording(config, samples, source_id, speech, validate_bounds):
     return planner, forced_count, bounds
 
 
-def transcript_chunks(bounds, texts, source):
+def transcript_chunks(bounds, texts, source, *, language="ja"):
     return [
         dict(
             id=f"chunk_{i}",
             start=a / SAMPLE_RATE,
             end=b / SAMPLE_RATE,
-            text=clean(text),
+            text=clean(text, language),
             source=source,
         )
         for i, ((a, b), text) in enumerate(zip(bounds, texts, strict=True), 1)

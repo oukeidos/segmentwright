@@ -39,7 +39,7 @@ def _inputs(root: Path, source: Path, requests: list[dict], language: str) -> di
             key = str(index)
             length, offset = request["duration_ms"], request["offset_ms"]
             raw = request["text"]
-            if not raw.strip() or length < max(500, LAYOUTS[language][1] * len(raw)):
+            if not raw.strip() or length < 500:
                 raise ValueError(f"Insufficient time or empty transcript for {request['id']}")
             stream.setpos(offset * 16)
             data = stream.readframes(length * 16)
@@ -191,6 +191,8 @@ def run(
                     key, request = jobs[job]
                     data = json.loads((root / "result" / f"{key}.json").read_bytes())
                     result[request["id"]] = prediction(request, lang, data)
+                    if relaxation := result[request["id"]].get("reading_time_relaxation"):
+                        log.write(json.dumps({"chunk": key, **relaxation}).encode() + b"\n")
                     progress(len(result))
                 # Report jobs in completion order but deliver subtitles in source order.
                 return {item["id"]: result[item["id"]] for item in requests}

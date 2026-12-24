@@ -15,7 +15,7 @@ from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 # -I isolates the interpreter from user paths, including the script directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract import SAMPLE_RATE, validate_bounds  # noqa: E402
-from recovery import Transcript, repair  # noqa: E402
+from recovery import LANGUAGES, Transcript, repair  # noqa: E402
 
 # Import only the standard-library helper, then restore the isolated model path.
 if __package__:
@@ -59,7 +59,7 @@ def run(request):
             raise ValueError("Expected 16 kHz mono audio")
         bounds, language, size = request["bounds"], request["language"], request["batch_size"]
     validate_bounds(bounds, len(pcm))
-    if language not in ("en", "ja") or type(size) is not int or size < 1:
+    if language not in LANGUAGES or type(size) is not int or size < 1:
         raise ValueError("Invalid Cohere request")
 
     def decode(indices, retry=False):

@@ -4,7 +4,12 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
-from .transcript import ENGLISH_NO_SPEECH_SENTINEL, JAPANESE_NO_SPEECH_SENTINEL
+from .languages import LANGUAGES
+from .transcript import (
+    ENGLISH_NO_SPEECH_SENTINEL,
+    JAPANESE_NO_SPEECH_SENTINEL,
+    NO_SPEECH_BY_LANGUAGE,
+)
 
 JAPANESE_SUBTITLE_LINES_PROMPT = (
     "Transcribe all spoken Japanese into subtitle-style transcript lines, including brief "
@@ -25,25 +30,34 @@ JAPANESE_PLAIN_TRANSCRIPT_PROMPT = (
     "Do not output any other text in that no-speech case."
 )
 
-ENGLISH_SUBTITLE_LINES_PROMPT = (
-    "Transcribe all spoken English into subtitle-style transcript lines, including brief "
-    "narration, voice-over, and bridge speech between dialogue turns. Start a new line when the "
-    "speaker changes or may have changed. Also split long utterances at English punctuation and "
-    "natural clause boundaries, especially after periods, commas, question marks, exclamation "
-    "marks, or clear phrase endings. Keep each line short enough for video subtitles while "
-    'preserving the spoken wording. Return only JSON with a "lines" array; each item must contain '
-    'exactly one transcript line in "text". Do not add timestamps, translations, explanations, '
-    "markdown, speaker labels, or extra fields. If there is no spoken English, return exactly "
-    '{"lines":[]}.'
-)
 
-ENGLISH_PLAIN_TRANSCRIPT_PROMPT = (
-    "Transcribe all spoken English, including brief narration, voice-over, and bridge speech "
-    "between dialogue turns. Output only the English transcription. Do not add timestamps, "
-    "translations, explanations, markdown, speaker labels, or labels. If there is no spoken "
-    f"English to transcribe, output exactly this single line: {ENGLISH_NO_SPEECH_SENTINEL}. "
-    "Do not output any other text in that no-speech case."
-)
+def _lines(name: str) -> str:
+    return (
+        f"Transcribe all spoken {name} into subtitle-style transcript lines, including brief "
+        "narration, voice-over, and bridge speech between dialogue turns. Start a new line when "
+        f"the speaker changes or may have changed. Also split long utterances at {name} "
+        "punctuation and natural clause boundaries, especially after periods, commas, question "
+        "marks, exclamation marks, or clear phrase endings. Keep each line short enough for "
+        "video subtitles while preserving the spoken wording. "
+        'Return only JSON with a "lines" array; each item must contain '
+        'exactly one transcript line in "text". Do not add timestamps, translations, explanations, '
+        f"markdown, speaker labels, or extra fields. If there is no spoken {name}, return exactly "
+        '{"lines":[]}.'
+    )
+
+
+def _plain(name: str, sentinel: str) -> str:
+    return (
+        f"Transcribe all spoken {name}, including brief narration, voice-over, and bridge speech "
+        f"between dialogue turns. Output only the {name} transcription. Do not add timestamps, "
+        "translations, explanations, markdown, speaker labels, or labels. If there is no spoken "
+        f"{name} to transcribe, output exactly this single line: {sentinel}. "
+        "Do not output any other text in that no-speech case."
+    )
+
+
+ENGLISH_SUBTITLE_LINES_PROMPT = _lines("English")
+ENGLISH_PLAIN_TRANSCRIPT_PROMPT = _plain("English", ENGLISH_NO_SPEECH_SENTINEL)
 
 SUBTITLE_LINES_PROMPT = JAPANESE_SUBTITLE_LINES_PROMPT
 PLAIN_TRANSCRIPT_PROMPT = JAPANESE_PLAIN_TRANSCRIPT_PROMPT
@@ -58,9 +72,13 @@ LANGUAGE_PROMPT_PRESETS = {
         SUBTITLE_LINES_PROMPT_PRESET: JAPANESE_SUBTITLE_LINES_PROMPT,
         PLAIN_TRANSCRIPT_PROMPT_PRESET: JAPANESE_PLAIN_TRANSCRIPT_PROMPT,
     },
-    "en": {
-        SUBTITLE_LINES_PROMPT_PRESET: ENGLISH_SUBTITLE_LINES_PROMPT,
-        PLAIN_TRANSCRIPT_PROMPT_PRESET: ENGLISH_PLAIN_TRANSCRIPT_PROMPT,
+    **{
+        code: {
+            SUBTITLE_LINES_PROMPT_PRESET: _lines(profile.name),
+            PLAIN_TRANSCRIPT_PROMPT_PRESET: _plain(profile.name, NO_SPEECH_BY_LANGUAGE[code]),
+        }
+        for code, profile in LANGUAGES.items()
+        if code != "ja"
     },
 }
 

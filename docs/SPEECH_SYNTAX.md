@@ -1,7 +1,7 @@
 # Speech and syntax editor
 
 [`speech-syntax`](../README.md#segmentation-and-alignment) is the default subtitle
-editor for English and Japanese. It works with Gemini, every supported Scribe
+editor for [ten languages](../README.md#source-languages). It works with Gemini, a compatible Scribe
 source and saved transcript JSON. The editor uses public models. You can set it
 up without a GitHub login, the private Japanese bundle or Ollama.
 
@@ -34,7 +34,7 @@ packages and model files. For a transcription-only job, see
 
 ### 1. Install the main environment
 
-Use the `ja` extra for **both languages**. It pins the main text runtime.
+Use the `ja` extra for **all ten languages**. It pins the main text runtime.
 Pick one of these two setups in a fresh checkout.
 
 **CUDA**
@@ -123,29 +123,38 @@ esac
 uv venv --allow-existing --python 3.12 "$parser_dir"
 uv pip install --python "$parser_dir/bin/python" \
   --torch-backend "$backend" -r requirements-speech-text.txt
-.venv/bin/python -m segmentwright.speech_syntax.text_models
+.venv/bin/python -m segmentwright.speech_syntax.text_models --all
 ```
 
 The [text model manifest](../src/segmentwright/speech_syntax/text_models.py)
-pins Kaname's multilingual punctuation model, the UDMono English and Japanese packs,
+pins Kaname's multilingual punctuation model, language-specific UDMono packs,
 and the XLM-R large encoder. The installer fetches missing files and verifies SHA-256
 digests. A mismatched file stops installation. Keep the model directory
 structure intact so that UDMono can resolve its encoder offline.
 
+For a smaller download, replace `--all` with one or more options such as
+`--language ko --language de`. With no selection the installer keeps the original
+Japanese and English default. Adding a language reuses the common encoder.
+The editor uses word spans, part-of-speech tags and dependency heads. It skips
+the optional lemma dictionaries. See [third-party notices](../THIRD_PARTY_NOTICES.md#speech-and-syntax-editor)
+for upstream model and training data terms.
+
 ### 4. Verify locally
 
+For a subset, use the same pack selection as above and loop over only the installed codes.
 These checks use the installed public files. They do not submit media to a
 transcription service. The checks verify model files, imports and device availability.
 Full model allocation and peak memory are tested only when you process audio.
 
 ```bash
-python -m segmentwright.speech_syntax.text_models --verify
+python -m segmentwright.speech_syntax.text_models --verify --all
 python - <<'PY'
 import os
 from segmentwright.speech_syntax import audio, text
 
 print(audio.runtime_paths())
-for language in ("en", "ja"):
+from segmentwright.languages import CODES
+for language in CODES:
     text.preflight(language, device=os.environ["DEVICE"])
     print(language, "ready")
 PY
@@ -157,8 +166,7 @@ command also checks the private `ja-classic` bundle.
 ## Generate and review subtitles
 
 For a local test, use a recording and its [version 1 transcript](../README.md#transcribe-once-and-reuse-the-text).
-The JSON supplies `language`. If it omits this field, pass `--language en` or
-`--language ja`.
+The JSON supplies `language`. If it omits this field, pass the corresponding `--language` code.
 
 ```bash
 segmentwright sample.wav sample.srt --transcript sample.json --device "$DEVICE"
@@ -189,19 +197,38 @@ When VAD matches the editor's device and model files, the editor reuses
 the ASR result for the same audio.
 
 The editor checks speech activity, speaker changes, punctuation probabilities
-and grammatical dependencies. It may move input line breaks. It joins English
-lines with a space and Japanese lines without a separator. Each cue uses one
-or two lines and lasts between 0.5 and 7 seconds.
+and grammatical dependencies. It can move input line breaks. It joins input
+lines with a space except in Japanese and Mandarin. It preserves spaces inside
+a line. Each cue uses one or two lines and lasts between 0.5 and 7 seconds.
 
-| Language | Maximum characters per line | Minimum display time per source character |
-| --- | ---: | ---: |
-| English | 42 | 50 ms |
-| Japanese | 16 | 100 ms |
+| Code | UDMono pack | Maximum characters per line | Target time per source character |
+| --- | --- | ---: | ---: |
+| ko | ko_kaist | 16 | 83 ms |
+| ja | ja_gsd | 16 | 100 ms |
+| zh | zh_gsdsimp | 16 | 100 ms |
+| en | en_ewt | 42 | 50 ms |
+| de | de_gsd | 42 | 50 ms |
+| fr | fr_gsd | 42 | 50 ms |
+| es | es_ancora | 42 | 50 ms |
+| it | it_parlamint | 42 | 50 ms |
+| pt | pt_bosque | 42 | 50 ms |
+| nl | nl_alpino | 42 | 50 ms |
 
-The width limit includes dialogue markers. Reading time counts source
-characters, including spaces. For an imported chunk with too little time, the
-editor can join it to a contiguous neighbor. If no feasible group exists, check
-the transcript times. Segmentwright stops without switching engines.
+These are source transcript profiles. The [language registry](../src/segmentwright/languages.py)
+defines spacing, line width, reading time and the parser pack. Width counts
+Unicode code points including speaker markers. Reading time counts source
+characters including spaces. The profiles use the existing Japanese and English
+settings and take guidance from published [line widths](https://partnerhelp.netflixstudios.com/hc/en-us/articles/215274938-What-is-the-maximum-number-of-characters-per-line-allowed-in-Timed-Text-assets),
+[Korean](https://partnerhelp.netflixstudios.com/hc/en-us/articles/216001127-Korean-Timed-Text-Style-Guide)
+and [Mandarin](https://partnerhelp.netflixstudios.com/hc/en-us/articles/215986007-Chinese-Simplified-Timed-Text-Style-Guide) examples.
+Specific delivery formats may have different requirements.
+
+If fast speech leaves too little time, the editor keeps the transcript and
+speaker decisions and tries the longest feasible reading time on the available
+paths for that chunk. Check warnings and the `reading_time_relaxation` field
+in `speech-syntax.json` with `--artifacts DIR`. Review dense chunks before use.
+A chunk shorter than 500 ms may require a contiguous neighbor. If even the
+minimum cue duration or line width cannot be satisfied, check the input timing.
 
 ### How the editor chooses a layout
 

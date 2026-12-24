@@ -1,27 +1,19 @@
 """If the initial graph cannot finish, reserve time for the complete remaining path."""
 
-from .profile import rate
+from .capacity import tail_schedule
+from .profile import profile
 
 
 def deadlines(r, mode):
-    D, n = (r.x.D, r.x.N)
     assert mode == "chain"
-    latest = [-1] * (n + 1)
-    latest[n] = D
-    for i in sorted(r.active, key=lambda j: -r.arr[j][2]):
-        _, left_index, h, _, _, _ = r.arr[i]
-        latest[left_index] = max(latest[left_index], latest[h] - max(500, rate * (h - left_index)))
-    if latest[0] < 0:
-        raise ValueError(
-            "No complete legal path within input duration under the initial line constraints"
-        )
-    return latest
+    screens = (r.arr[i][1:3] for i in r.active)
+    return tail_schedule(r.x.D, r.x.N, screens, profile(r.x.w).ms_per_char)
 
 
 def add(x, left_index, h, a, z, ts, last):
     if not hasattr(x, "dead30"):
         return []
-    m = max(500, rate * (h - left_index))
+    m = max(500, profile(x.w).ms_per_char * (h - left_index))
     goal = max(1000, m)
     cap = x.dead30[h]
     if last + m > cap:

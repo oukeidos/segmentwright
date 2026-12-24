@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from segmentwright.languages import CODES, LANGUAGES
 from segmentwright.scribe.openrouter import (
     AsrRequest,
     OpenRouterError,
@@ -129,7 +130,7 @@ def catalog(model="new/model", inputs=None, outputs=None):
     )
 
 
-@pytest.mark.parametrize("language", ["en", "ja"])
+@pytest.mark.parametrize("language", CODES)
 @pytest.mark.parametrize(
     "outputs,endpoint",
     [
@@ -158,6 +159,8 @@ def test_discovery_routes_unlisted_names_and_reuses_catalog(tmp_path, language, 
             return httpx.Response(200, json={"text": "hello"})
         assert "language" not in body
         assert body["messages"][0]["content"] == PLAIN_PROMPTS[language]
+        assert NO_SPEECH[language] in PLAIN_PROMPTS[language]
+        assert LANGUAGES[language].name in PLAIN_PROMPTS[language]
         audio_data = body["messages"][1]["content"][1]["input_audio"]["data"]
         assert base64.b64decode(audio_data) == b"audio"
         return httpx.Response(
@@ -265,7 +268,7 @@ def test_request_profile_changes_with_route_and_prompt(monkeypatch):
     assert first != chat.request_profile("new/model", "en", 10)
 
 
-@pytest.mark.parametrize("lang", ["en", "ja"])
+@pytest.mark.parametrize("lang", CODES)
 def test_mai_preset_contract_and_segment_lines(tmp_path, lang):
     model = "microsoft/mai-transcribe-2.5"
     audio = tmp_path / "a.wav"
@@ -276,6 +279,7 @@ def test_mai_preset_contract_and_segment_lines(tmp_path, lang):
             return catalog(model)
         body = json.loads(request.content)
         assert request.url.path.endswith("/audio/transcriptions")
+        assert body["language"] == lang
         assert "prompt" not in body and "messages" not in body
         assert body["response_format"] == "verbose_json"
         assert body["timestamp_granularities"] == ["segment"]
@@ -413,7 +417,7 @@ def test_scribe_preset_http_contract(tmp_path):
     assert t.transcribe(AsrRequest("1", audio, model, "en", 10, "scribe-v2")).text == "A \nB"
 
 
-@pytest.mark.parametrize("lang", ["en", "ja"])
+@pytest.mark.parametrize("lang", CODES)
 @pytest.mark.parametrize("lines", [[], ["  Hello,  world! ", " はい。\t", "Again…"]])
 def test_qwen_preset_preserves_json_lines_and_options(tmp_path, lang, lines, monkeypatch):
     from segmentwright.scribe.prompts import SUBTITLE_LINES_PROMPTS
@@ -433,6 +437,7 @@ def test_qwen_preset_preserves_json_lines_and_options(tmp_path, lang, lines, mon
         assert body["max_tokens"] == 8192
         assert body["provider"] == {"require_parameters": True}
         assert body["messages"][0]["content"] == SUBTITLE_LINES_PROMPTS[lang]
+        assert LANGUAGES[lang].name in body["messages"][0]["content"]
         assert "array of strings" in body["messages"][0]["content"]
         assert body["messages"][1]["content"][0]["text"] == (
             "Strictly follow the transcription instruction."
@@ -540,7 +545,7 @@ def test_no_words_exception_is_model_and_error_specific(tmp_path, model, status,
         assert message in str(error.value)
 
 
-@pytest.mark.parametrize("lang", ["en", "ja"])
+@pytest.mark.parametrize("lang", CODES)
 def test_astra_uses_evaluated_json_request(tmp_path, lang):
     from segmentwright.scribe.prompts import SUBTITLE_LINES_PROMPTS
 
@@ -561,3 +566,24 @@ def test_astra_uses_evaluated_json_request(tmp_path, lang):
             }
         ],
     }
+
+
+def test_mai_lines_preserve_source_spacing():
+    from segmentwright.scribe.openrouter import segment_lines
+
+    data = {
+        "text": "L’arbre\u00a0! Oui,  demain.",
+        "segments": [{"speaker": 0, "text": "L’arbre !"}, {"speaker": 1, "text": "Oui, demain."}],
+    }
+    assert segment_lines(data, language="fr") == "L’arbre\u00a0!\nOui,  demain."
+
+
+@pytest.mark.parametrize("lang", CODES)
+@pytest.mark.parametrize("preset", ["scribe-v2", "qwen-audio-3.1-asr-flash"])
+def test_language_code_for_audio_endpoints(tmp_path, lang, preset):
+    from segmentwright.scribe.presets import PRESETS
+
+    audio = tmp_path / "sample.wav"
+    audio.write_bytes(b"fixture")
+    req = AsrRequest("1", audio, PRESETS[preset].model, lang, 10, preset)
+    assert build_payload(req)["language"] == lang

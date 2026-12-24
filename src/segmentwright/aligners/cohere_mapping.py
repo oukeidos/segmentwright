@@ -1,4 +1,4 @@
-"""Project Cohere's character-level alignment targets onto the original transcript."""
+"""Project Cohere's token or word timestamps onto the original transcript."""
 
 from collections.abc import Iterator
 from itertools import groupby
@@ -27,10 +27,36 @@ def _source_units(tokenizer, text: str) -> Iterator[tuple[str, int, int]]:
                     yield tokenizer.convert_tokens_to_string([piece]), start, end
 
 
-def cohere_bounds(processor, text: str, lang: str, words) -> list[tuple[int, int]]:
+def _source_words(processor, text: str) -> Iterator[tuple[str, int, int]]:
+    """Mirror the processor's normalized word split, retaining source offsets."""
+    from tokenizers import PreTokenizedString, pre_tokenizers
+
+    tokenizer = processor.tokenizer
+    source = PreTokenizedString(text)
+    source.normalize(tokenizer.backend_tokenizer.normalizer.normalize)
+    splitter = pre_tokenizers.Metaspace(
+        replacement=processor.word_start_token, prepend_scheme="never", split=True
+    )
+    splitter.pre_tokenize(source)
+    for piece, (start, end), _ in source.get_splits():
+        yield tokenizer.convert_tokens_to_string([piece]), start, end
+
+
+def cohere_bounds(
+    processor, text: str, lang: str, words, spaced: bool = False
+) -> list[tuple[int, int]]:
     """Keep one original range per timed unit, consuming untimed punctuation too."""
+    import regex
+
     targets = processor._alignment_targets(text, lang)[0]
-    units = _source_units(processor.tokenizer, text)
+    units = _source_words(processor, text) if spaced else _source_units(processor.tokenizer, text)
+    # A composed character can point only to the first source code point.
+    # Include the full original grapheme (e.g. a decomposed accent or Hangul).
+    partial = {
+        i: cluster.span()
+        for cluster in regex.finditer(r"\X", text)
+        for i in range(cluster.start() + 1, cluster.end())
+    }
     bounds = []
     for (target, labels), (unit, start, end) in zip(targets, units, strict=True):
         if target != unit:
@@ -40,8 +66,17 @@ def cohere_bounds(processor, text: str, lang: str, words) -> list[tuple[int, int
                 end,
             )
         if labels:
+            if start in partial:
+                start = partial[start][0]
+            if end in partial:
+                end = partial[end][1]
+            while start < end and text[start].isspace():
+                start += 1
+            if start == end:
+                raise CohereMappingError(f"Empty Cohere source span at offset {start}", end)
             if len(bounds) >= len(words) or words[len(bounds)][0] != unit:
-                raise CohereMappingError(f"Cohere timestamp mismatch at offsets {start}:{end}", end)
+                kind = "word" if spaced else "timestamp"
+                raise CohereMappingError(f"Cohere {kind} mismatch at offsets {start}:{end}", end)
             bounds.append((start, end))
     if len(bounds) != len(words):
         raise ValueError("Extra Cohere timestamps without source offsets")

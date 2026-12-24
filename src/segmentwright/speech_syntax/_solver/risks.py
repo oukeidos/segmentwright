@@ -3,7 +3,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from .profile import rate
+from .profile import profile
 
 
 class Signal(NamedTuple):
@@ -304,6 +304,7 @@ def inspect_path(x, idx, path, previous=None):
 
 def _valid(x, path, dim):
     width, height = map(int, dim.split("x"))
+    rate = profile(x.w).ms_per_char
     cur = last = 0
     for c in path:
         if not (cur == c.l < c.r <= x.N and last <= c.s < c.e <= x.D):

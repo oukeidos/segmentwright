@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .languages import CODES
 from .prompts import (
     PLAIN_TRANSCRIPT_PROMPT_PRESET,
     PROMPT_PRESETS,
@@ -33,7 +34,7 @@ DEFAULT_SEGMENTATION = "speech-syntax"
 SEGMENTATION_MODES = (DEFAULT_SEGMENTATION, "llm", "keep-lines", "ja-classic")
 EDITOR_MODES = frozenset({"speech-syntax", "ja-classic"})
 DEFAULT_LANGUAGE = "ja"
-SUPPORTED_LANGUAGES = {"ja", "en"}
+SUPPORTED_LANGUAGES = frozenset(CODES)
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 DEFAULT_JAPANESE_ALIGNMENT_MODEL = "nvidia/parakeet-tdt_ctc-0.6b-ja"
 DEFAULT_ENGLISH_ALIGNMENT_MODEL = "nvidia/parakeet-ctc-0.6b"
@@ -131,7 +132,9 @@ class AppConfig:
         return None
 
 
-def resolve_segmentation(config: AppConfig) -> AppConfig:
+def resolve_segmentation(
+    config: AppConfig, *, transcript_language_pending: bool = False
+) -> AppConfig:
     """Validate the selected editor using the effective transcript language."""
     mode = config.segmentation if config.segmentation is not None else DEFAULT_SEGMENTATION
     if config.speech_batch_size is not None:
@@ -148,6 +151,15 @@ def resolve_segmentation(config: AppConfig) -> AppConfig:
         # Kanaria always runs on CPU. Its parser rejects explicit CUDA.
         if scribe.preset != "kanaria" or config.device == "cpu":
             config = replace(config, scribe=replace(scribe, device=config.device))
+    if scribe is not None:
+        from .scribe.presets import asr_languages
+
+        if config.language != scribe.language:
+            raise ValueError("Transcript and ASR source languages must match")
+        if config.language not in asr_languages(scribe.preset):
+            raise ValueError(
+                f"{config.source} does not support --language {config.language}. See --list-asr."
+            )
     if config.transcribe_only:
         return replace(config, segmentation=None, requested_segmentation=None)
     if mode not in SEGMENTATION_MODES:
@@ -157,8 +169,10 @@ def resolve_segmentation(config: AppConfig) -> AppConfig:
     if mode == "ja-classic" and config.language != "ja":
         raise ValueError(
             "--segmentation ja-classic supports Japanese (ja) only. "
-            "Use speech-syntax, llm or keep-lines for English."
+            "Use speech-syntax, llm or keep-lines for other languages."
         )
+    if mode not in EDITOR_MODES and not transcript_language_pending:
+        resolve_alignment_model(config)
     if mode != "ja-classic" and config.integrated_model_dir is not None:
         raise ValueError("--ja-classic-model-dir requires --segmentation ja-classic")
     config = replace(
@@ -212,6 +226,14 @@ def default_alignment_model_for_language(language: str) -> str:
 
 
 def resolve_alignment_model(config: AppConfig) -> str:
+    if config.alignment_model not in (None, "cohere", COHERE_MODEL, "nemotron", NEMOTRON_MODEL):
+        if config.language not in LEGACY_ALIGNMENT_MODELS:
+            raise ValueError(
+                "Parakeet alignment supports ja and en only. Use --alignment-model cohere."
+            )
+        for language, model in LEGACY_ALIGNMENT_MODELS.items():
+            if config.alignment_model == model and config.language != language:
+                raise ValueError(f"That Parakeet checkpoint requires --language {language}")
     if config.alignment_model == "parakeet":
         return LEGACY_ALIGNMENT_MODELS[config.language]
     if config.alignment_model in (None, "cohere"):

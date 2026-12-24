@@ -245,3 +245,16 @@ def test_worker_failure_never_writes_output(tmp_path, monkeypatch, exception):
     with pytest.raises(type(exception)):
         run_pipeline(c)
     assert not c.output_path.exists() and not list(c.cache_dir.rglob("*.json"))
+
+
+@pytest.mark.parametrize(
+    "lang,token",
+    [("ko", "맑음"), ("zh", "藍天"), ("de", "Straße"), ("fr", "L’été"), ("pt", "ação")],
+)
+def test_retry_unicode_uses_language_word_policy(lang, token):
+    loop = (token + " ") * 10
+    assert peak(loop, lang) == 10
+    rows = [Transcript(token, True), Transcript(loop, True)]
+    repaired = repair(rows, lang, lambda ids: [Transcript("OK", True)])
+    assert repaired["texts"] == [token, "OK"]
+    assert not repaired["unresolved"]

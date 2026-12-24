@@ -29,8 +29,8 @@ def _append_turn(output: list, raw: str, start: int, doc, spans) -> None:
         _check_tree([word.head for word in sentence.words])
         base = len(output)
         for token, (left, right) in zip(sentence.tokens, offsets, strict=True):
-            if not 0 <= left < right <= len(raw) or (output and output[-1][0] > start + left):
-                raise ValueError("UDMono token exceeds its turn")
+            if not 0 <= left < right <= len(raw) or (output and output[-1][1] > start + left):
+                raise ValueError("UDMono surface tokens overlap or exceed their turn")
             # Expanded forms can change spelling. In that case every word
             # points to the shared surface token, without inventing offsets.
             split = token.is_mwt and "".join(w.form for w in token.words) == raw[left:right]
@@ -135,6 +135,9 @@ def _parse_turns(turns, pipeline):
     # autocast on recent GPUs and switch the shared adapter twice per turn.
     parser, aligner = pipeline.parser()
     parser.float().eval()
+    # Some older caches include the optional training lemma dictionary.
+    # We use word forms, UPOS and dependencies, never the corrected lemmas.
+    parser.lexicon = None
     parsed = parser.predict_sentences(sentences, aligner, pipeline.batch_size)
     if len(parsed) != len(sentences):
         raise ValueError("Incomplete UDMono sentence batch")

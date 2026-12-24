@@ -74,13 +74,19 @@ def run_worker(
 
 def prediction(request: dict, language: str, data: dict) -> dict:
     """Validate a complete relative timeline. Keep dialogue prefixes display-only."""
+    from ._solver.unicode import units
+
     if language not in LAYOUTS:
         raise ValueError(f"Unsupported speech language: {language}")
-    width, ms_per_character = LAYOUTS[language]
+    width, standard = LAYOUTS[language]
+    ms_per_character = data.get("ms_per_character", standard)
+    if type(ms_per_character) is not int or not 0 < ms_per_character <= standard:
+        raise ValueError("Invalid speech reading time")
     source = request["text"]
     limit = request["duration_ms"]
     if type(limit) is not int or limit <= 0 or not source.strip():
         raise ValueError("Expected a nonempty timed transcript")
+    boundaries = {end for _, end in units(source)}
     turns = set(data["turn"])
     required = turns.union(data["split"])
     if any(type(i) is not int or not 0 < i < len(source) for i in required):
@@ -91,7 +97,12 @@ def prediction(request: dict, language: str, data: dict) -> dict:
         if len(row) != 5 or any(type(value) is not int for value in row):
             raise ValueError("Expected five integers in a speech editor row")
         i, j, start, end, p = row
-        if i != position or not i < j <= len(source) or (p and not i < p < j):
+        if (
+            i != position
+            or not i < j <= len(source)
+            or j not in boundaries
+            or (p and (not i < p < j or p not in boundaries))
+        ):
             raise ValueError(f"Invalid speech cue range at character {position}")
         minimum = max(500, (j - i) * ms_per_character)
         if start < previous_end or end > limit or not minimum <= end - start <= 7000:
@@ -125,4 +136,10 @@ def prediction(request: dict, language: str, data: dict) -> dict:
         position, previous_end = j, end
     if position != len(source) or required.difference(cuts, wraps):
         raise ValueError("Speech cues must cover all text and preserve required boundaries")
-    return dict(cuts=cuts[:-1], lines=wraps, clock=clock, cues=cues, limit=limit)
+    result = dict(cuts=cuts[:-1], lines=wraps, clock=clock, cues=cues, limit=limit)
+    if ms_per_character < standard:
+        result["reading_time_relaxation"] = {
+            "standard_ms_per_character": standard,
+            "applied_ms_per_character": ms_per_character,
+        }
+    return result

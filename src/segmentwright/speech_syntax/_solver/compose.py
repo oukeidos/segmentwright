@@ -15,6 +15,7 @@ from . import returns as neutral32
 from . import schedule as clock29
 from . import snapshots as pl
 from .display_inputs import dl, sd
+from .profile import profile, set_reading_time
 
 
 def split(x):
@@ -116,6 +117,8 @@ def render(w, dim, root, raw, primary):
     from . import reserve as reserve30
     from . import retain_groups as pack28
 
+    # This historical snapshot key contains no display layout. All widths
+    # and reading rates reuse the same acoustic decisions.
     anchor = root / "anchor/16x2"
     d = root / "result" / dim
     assert not (d / "layout/03" / w).exists()
@@ -124,7 +127,6 @@ def render(w, dim, root, raw, primary):
     pl.STD = anchor.parent
     neutral32.install()
     neutral33.install()
-    display41.install()
     lexical = input41.lexical_cost
     input41.lexical_cost = lambda t, p: bool(lexical(t, p))
     input41.generic(lay.boot21.g, [])
@@ -137,8 +139,23 @@ def render(w, dim, root, raw, primary):
     pack28.install("pack", lay, sd, lay.boot21, diag)
     reserve30.install("chain", diag)
     recheck(lay, diag, bool(moves))
-    policy43.install(engine, w, ledger, frozenset())
-    meta = lay.render(w, "03", root=d, dim=dim, dest=d)
+    # A later round may add a mandatory split, leaving less time for its
+    # neighbors. Replay only the screen search from the frozen sound tables.
+    hooks = lay.after, lay.decide, lay.Screen.until
+    while True:
+        policy43.install(engine, w, ledger, frozenset())
+        try:
+            meta = lay.render(w, "03", root=d, dim=dim, dest=d)
+            break
+        except display41.ReadingTimeShortfall as exc:
+            if exc.ms_per_char >= profile(w).ms_per_char:
+                raise
+            set_reading_time(w, exc.ms_per_char)
+            diag.clear()
+            ledger.clear()
+        finally:
+            lay.after, lay.decide, lay.Screen.until = hooks
+    meta["ms_per_character"] = profile(w).ms_per_char
     sd.store(d / "diagnostics" / (w + ".json"), dict(meta=meta, diag=diag, moves=moves))
     sd.store(d / "audits" / (w + ".json"), dict(ledger=ledger, steps=log))
 

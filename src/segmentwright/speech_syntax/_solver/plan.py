@@ -2,7 +2,7 @@ from collections import defaultdict
 
 from .clocks import Plan, ReservePlan
 from .cue import C
-from .profile import layout
+from .profile import profile
 
 INF = 1 << 57
 
@@ -20,6 +20,7 @@ def indexed(r):
 
 def newplan(r, pins, active, groups):
     x = r.x
+    layout = profile(x.w)
     price = [0] * (x.N + 1)
     gap = price.copy()
     flags = price.copy()

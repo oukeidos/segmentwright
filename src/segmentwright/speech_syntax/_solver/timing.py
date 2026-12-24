@@ -1,4 +1,4 @@
-from .profile import rate
+from .profile import profile
 
 
 def release(x, support):
@@ -20,7 +20,7 @@ def release(x, support):
 def times(r, edge, prev):
     _, left_index, h, _, a, z = edge
     D = r.x.D
-    m = max(500, rate * (h - left_index))
+    m = max(500, profile(r.x.w).ms_per_char * (h - left_index))
     goal = max(1000, m)
     head = max(0, a - 120)
     future = int(r.tim[h])

@@ -33,6 +33,7 @@ def config(tmp_path, *flags):
 
 
 def test_released_profiles():
+    assert granite.profile(before_languages=True) == "bd939135d5f49b80ecbb"
     assert granite.profile(before_progress=True) == "e00b357b7a7faa342ff3"
     assert haas.profile(before_progress=True) == "cdb7e3659c134b212c47"
     assert granite.profile(scribe_071=True) == "fb4c39baaee7520e9094"

@@ -6,6 +6,8 @@ import regex
 
 G = regex.compile("\\X")
 BOUNDARY = regex.compile("\\b", regex.WORD)
+NO_BREAK = regex.compile(r"[\p{Line_Break=Glue}\p{Line_Break=Word_Joiner}]")
+SPACED_STOP = regex.compile(r"(?<!\s)\s+[!?:;]")
 TERMINAL = regex.compile("\\p{Sentence_Terminal}")
 CONT = regex.compile("\\p{Sentence_Break=SContinue}")
 CONNECT = regex.compile(
@@ -52,16 +54,37 @@ def identity(t):
 
 @lru_cache(256)
 def boundaries(t):
+    """Shared candidate boundaries for punctuation, speech and subtitle layout."""
     words = {v.start() for v in BOUNDARY.finditer(t)}
+    # French spacing may use ordinary spaces in a transcript. Keep the stop
+    # with its left word while leaving opening marks and dialogue dashes alone.
+    before_stop, after_stop = set(), set()
+    for match in SPACED_STOP.finditer(t):
+        before_stop.add(match.start())
+        after_stop.add(match.end())
     return frozenset(
         (
             i
             for _, i in units(t)
             if i < len(t)
             and i in words
+            and i not in before_stop
+            # A suspended compound ends in a dash attached to its left word.
+            # Preserve that unit when the next word follows whitespace.
+            and not (
+                ud.category(t[i]) == "Pd"
+                and i + 1 < len(t)
+                and t[i + 1].isspace()
+                and not t[i - 1].isspace()
+            )
+            and not (NO_BREAK.fullmatch(t[i - 1]) or NO_BREAK.fullmatch(t[i]))
             and (ud.category(t[i]) not in ("Pe", "Po", "Pf", "Mn", "Mc", "Me"))
             and (ud.category(t[i - 1]) not in ("Ps", "Pi"))
-            and (not (ud.category(t[i - 1]).startswith("P") and (i == 1 or t[i - 2].isspace())))
+            and not (
+                ud.category(t[i - 1]).startswith("P")
+                and i not in after_stop
+                and (i == 1 or (t[i - 2].isspace() and not NO_BREAK.fullmatch(t[i - 2])))
+            )
             and (not t[i - 1].isspace())
             and (not (interior(t, i) or interior(t, i - 1)))
         )

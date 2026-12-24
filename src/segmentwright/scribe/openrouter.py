@@ -203,7 +203,7 @@ class OpenRouterTranscriber:
                             if not isinstance(text, str):
                                 raise OpenRouterError("Preset requires text in the response")
                         else:
-                            text = segment_lines(data)
+                            text = segment_lines(data, language=request.language)
                     else:
                         text = extract_response_text(data)
                 return AsrResult(
@@ -362,7 +362,7 @@ def speaker_word_lines(data: dict[str, Any]) -> str:
     return text
 
 
-def segment_lines(data: dict[str, Any]) -> str:
+def segment_lines(data: dict[str, Any], *, language: str = "ja") -> str:
     segments = data.get("segments")
     full_text = data.get("text")
     if not isinstance(segments, list) or not isinstance(full_text, str):
@@ -380,7 +380,19 @@ def segment_lines(data: dict[str, Any]) -> str:
     result = "\n".join(lines)
     if "".join(result.split()) != "".join(full_text.split()):
         raise OpenRouterError("Segment text differs from the full transcript")
-    return result
+    if language in ("ja", "en"):
+        return result  # Preserve the existing server-segment-lines-v1 contract.
+    # Providers may normalize whitespace differently in segment and transcript
+    # fields. Map each segment back to the original text, preserving internal
+    # spaces and non-breaking spaces.
+    positions = [i for i, char in enumerate(full_text) if not char.isspace()]
+    cursor = 0
+    original = []
+    for line in lines:
+        end = cursor + len("".join(line.split()))
+        original.append(full_text[positions[cursor] : positions[end - 1] + 1])
+        cursor = end
+    return "\n".join(original)
 
 
 def extract_response_text(data: dict[str, Any]) -> str:

@@ -33,9 +33,21 @@ def _lock(device: str) -> str:
     return "cohere-cpu.lock" if resolve_device(device) == "cpu" else "cohere.lock"
 
 
-def profile(*, device="cuda", legacy_worker=False, legacy_recovery=False, before_progress=False):
+def profile(
+    *,
+    device="cuda",
+    legacy_worker=False,
+    legacy_recovery=False,
+    before_progress=False,
+    before_languages=False,
+):
     dependencies = ["worker.py", "contract.py", "recovery.py", _lock(device), "model.json"]
     hashes = [digest(PACKAGE / p) for p in dependencies]
+    if before_languages or before_progress or legacy_worker:
+        # Only worker and recovery changed for new languages. The old JA/EN
+        # settings and all environment dependencies remain identical.
+        hashes[0] = "016a327f973bdf4af8f85b5f64cb3fd7f675cdcddfc1792875f5e0ca73687890"
+        hashes[2] = "dad27530157f32cc35bbda2e0c0651ee6587227dda705605b6536449149c3f00"
     if before_progress:
         hashes[0] = "1bff0092482170d9392cc4ee93a15520e9723617b5aba5d47ad41447c0b57e7e"
     if legacy_worker or legacy_recovery:
@@ -95,7 +107,11 @@ def select_installation(device: str) -> tuple[Path, str]:
         raise RuntimeError(f"Cohere is not installed. Run: {hint}")
     data = json.loads(active.read_text())
     directory = (root() / "installs" / data["id"]).resolve()
-    allowed = {profile(device=build), profile(device=build, before_progress=True)}
+    allowed = {
+        profile(device=build),
+        profile(device=build, before_languages=True),
+        profile(device=build, before_progress=True),
+    }
     if build == "cuda":
         allowed.update((profile(legacy_worker=True), profile(legacy_recovery=True)))
     if directory.parent != (root() / "installs").resolve() or data["profile"] not in allowed:

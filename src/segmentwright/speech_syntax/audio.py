@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ..languages import LANGUAGES
 from ..models import verify_external
 from ..worker_progress import forward
 from .progress import IntegratedProgress, phase
@@ -41,7 +42,7 @@ def prepare(
     Pass the result of runtime_paths when these dependencies have already been
     verified in the current job. Model outputs and logs stay in the job directory.
     """
-    if language not in ("en", "ja"):
+    if language not in LANGUAGES:
         raise ValueError(f"Unsupported speech language: {language}")
     if device not in ("cpu", "cuda"):
         raise ValueError(f"Unsupported audio device: {device}")

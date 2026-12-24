@@ -46,11 +46,13 @@ class TimestampBackend:
 
     def check_runtime(self):
         python, env = self._runtime()
-        modules = ["torch", "soundfile"]
+        modules = ["torch", "soundfile", "regex"]
         if self.name == "cohere":
             modules.append("transformers.models.cohere_asr_v2")
         else:
-            modules.extend(["fugashi", "nemotron_fa_ultra"])
+            modules.append("nemotron_fa_ultra")
+        if self.language == "ja" and (self.repair or self.name == "nemotron"):
+            modules.append("fugashi")
         check = (
             "import importlib.util as u, sys; "
             "sys.exit(any(u.find_spec(m) is None for m in sys.argv[1:]))"

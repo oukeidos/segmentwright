@@ -126,8 +126,8 @@ def build_parser() -> argparse.ArgumentParser:
         choices=sorted(SUPPORTED_LANGUAGES),
         default=None,
         help=(
-            "Source speech language. Defaults to Japanese for built-in transcription; "
-            "with --transcript, defaults to the transcript file language."
+            "Source speech language (zh = Mandarin Chinese). See --list-asr for preset support. "
+            "Defaults to the transcript language when available, otherwise Japanese."
         ),
     )
     parser.add_argument(
@@ -139,7 +139,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--alignment-model",
         help=(
             "Forced aligner. speech-syntax and ja-classic require cohere (2B, default). "
-            "With llm or keep-lines, also accepts parakeet, nemotron or a checkpoint ID."
+            "With llm or keep-lines, also accepts nemotron, parakeet or a Parakeet "
+            "checkpoint ID (Parakeet is ja/en only)."
         ),
     )
     parser.add_argument(
@@ -176,7 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--segmentation",
         choices=SEGMENTATION_MODES,
         help=(
-            "speech-syntax (default) edits Japanese and English on CUDA or CPU. "
+            "speech-syntax (default) edits all supported languages on CUDA or CPU. "
             "llm uses a local model via Ollama. keep-lines aligns the supplied lines. "
             "ja-classic uses the classic Japanese editor on CUDA."
         ),
@@ -395,8 +396,10 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         overwrite=args.overwrite,
         verbose=args.verbose,
     )
-    # For imported transcripts the pipeline validates again after loading the language.
-    config = resolve_segmentation(config)
+    # Only the pipeline knows the imported language when --language is omitted.
+    config = resolve_segmentation(
+        config, transcript_language_pending=transcript_path is not None and args.language is None
+    )
     plain = config.segmentation in ("speech-syntax", "llm")
     return replace(
         config,

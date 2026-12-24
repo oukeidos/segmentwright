@@ -13,7 +13,7 @@ def line(x, left_index, r):
     value = 350000 + round(2500 * (width - 11) ** 2) + round(110000 * max(0, 4 - width)) + x.term[r]
     if r - left_index == 1 and (not {r, left_index} & x.turns):
         value += 850000
-    if r not in x.turns and r < x.N and (x.cut(r) >= 2):
+    if r not in x.turns and r < x.N and (r not in x.legal or x.cut(r) >= 2):
         value += 1150000
     return value
 

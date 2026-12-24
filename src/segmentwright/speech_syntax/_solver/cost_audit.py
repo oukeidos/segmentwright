@@ -1,10 +1,10 @@
 from . import display_checks as bc
-from .profile import rate
+from .profile import profile
 
 
 def timing(x, c, a, z, ts, prior, short, extra):
     left_index, r, s, e, b = c
-    m = max(500, rate * (r - left_index))
+    m = max(500, profile(x.w).ms_per_char * (r - left_index))
     goal = max(1000, m)
     head = max(0, a - 120)
     future = ts[r] if r < x.N else x.D
@@ -90,7 +90,7 @@ def breakdown(x, arm, meta, k, ts, support, static):
 
 def available(x, c, a, z, ts, prior, short, extra):
     left_index, r, s, e, b = c
-    m = max(500, rate * (r - left_index))
+    m = max(500, profile(x.w).ms_per_char * (r - left_index))
     goal = max(1000, m)
     head = max(0, a - 120)
     future = ts[r] if r < x.N else x.D

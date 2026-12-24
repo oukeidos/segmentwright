@@ -39,9 +39,20 @@ def digest(path: Path) -> str:
 _EARLIER_WORKER = "4f3948ee8c58702ec2c6545292328e4200105a67cd47a8089c8572e015102989"
 
 
-def profile(*, scribe_071: bool = False, before_progress: bool = False) -> str:
+_PRE_LANGUAGE_WORKER = "90e1434a8b7e80cc8a1667bd4d04d8eb221770fcb33c83c76d9ac7b792c8484e"
+_PRE_LANGUAGE_UNITS = "2e3d7c5c8abef84cf56dd5a6d1d0499c6924f6c276f91cf01500ff88a5a526f6"
+
+
+def profile(
+    *, scribe_071: bool = False, before_progress: bool = False, before_languages: bool = False
+) -> str:
     files = sorted(p for p in PACKAGE.iterdir() if p.suffix in {".py", ".lock"})
     hashes = {p.name: digest(p) for p in files}
+    if before_languages or before_progress or scribe_071:
+        hashes["worker_granite.py"] = _PRE_LANGUAGE_WORKER
+        hashes["worker_units.py"] = _PRE_LANGUAGE_UNITS
+        hashes["runtime.py"] = "26ce7a0b9e1262bdcf4a8a5b1bc42471caf848dd45d89df3429ffff3457bf136"
+        hashes["pipeline.py"] = "5afa52e660ba0ab236d906904003321a5811c9c8b46bb37d2631afeb3e91b487"
     if before_progress or scribe_071:
         hashes["worker_granite.py"] = _EARLIER_WORKER
         hashes["runtime.py"] = "b2ac6c954d06085f535f4c1fe3215396d9c3a2b9510c67a8c577437cb2197ac8"
@@ -143,6 +154,7 @@ def load_installation(root: Path | None = None) -> dict:
     current = profile()
     if data.get("profile") not in (
         current,
+        profile(before_languages=True),
         profile(before_progress=True),
         profile(scribe_071=True),
     ):
@@ -158,8 +170,17 @@ def load_installation(root: Path | None = None) -> dict:
         raise RuntimeError("Granite manifest identity mismatch")
     for name in ("worker_granite.py", "worker_probe.py", "worker_units.py", "worker_beam.py"):
         expected = digest(PACKAGE / name)
-        if name == "worker_granite.py" and data["profile"] != current:
-            expected = _EARLIER_WORKER
+        if data["profile"] != current:
+            # Keep verifying the original filenames and contents in the isolated
+            # install. Jobs execute the current package's worker under that Python.
+            if name == "worker_granite.py":
+                expected = (
+                    _PRE_LANGUAGE_WORKER
+                    if data["profile"] == profile(before_languages=True)
+                    else _EARLIER_WORKER
+                )
+            if name == "worker_units.py":
+                expected = _PRE_LANGUAGE_UNITS
         if digest(directory / name) != expected:
             raise RuntimeError(f"Granite worker integrity check failed: {name}")
     if not (directory / "granite" / "bin/python").is_file():
@@ -339,6 +360,11 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     try:
         result = install() if args.command == "install" else doctor()
+        from ..presets import asr_language_hint, asr_languages
+
+        result.update(
+            languages=asr_languages("granite"), language_hint=asr_language_hint("granite")
+        )
         print(json.dumps(result, indent=2))
         return 0
     except (Exception, KeyboardInterrupt) as exc:

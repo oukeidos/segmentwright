@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from segmentwright.speech_syntax import runner
+from segmentwright.speech_syntax._solver.unicode import units
 from segmentwright.speech_syntax.worker import Answers
 
 
@@ -52,6 +53,10 @@ def test_chunk_outside_recording(tmp_path):
     [
         ("en", "Bright clouds drift slowly over the hills."),
         ("ja", "春の雲が山の上をゆっくり流れています。"),
+        ("ko", "봄의 빛이 파란 바다를 비춥니다. 좁은 길에는 꽃들이 피었습니다."),
+        ("zh", "看这一片云，蓝色的光落在牆上。再看第 2 行 A12。"),
+        ("de", "Wasserstoffspeicheranlageninstandhaltungsprotokoll"),
+        ("fr", "L’été revient. Un petit bateau passe sous le pont. " * 2),
     ],
 )
 def test_search_workers(tmp_path, monkeypatch, language, sample):
@@ -66,7 +71,7 @@ def test_search_workers(tmp_path, monkeypatch, language, sample):
         for i in range(2)
     ]
 
-    expected = "cpu" if language == "en" else "cuda"
+    expected = "cuda" if language == "ja" else "cpu"
 
     def audio(front, lang, paths, *, device, batch_size, progress):
         assert device == expected and batch_size == 2
@@ -137,5 +142,16 @@ for key in ("1", "2"):
     assert result["chunk-0"] == result["chunk-1"]
     cues = result["chunk-0"]["cues"]
     assert "".join(line for cue in cues for line in cue["lines"]) == sample
+    assert {cue["j"] for cue in cues} | {cue["p"] for cue in cues} <= {
+        0,
+        *(end for _, end in units(sample)),
+    }
+    if language == "fr":
+        assert result["chunk-0"]["reading_time_relaxation"] == {
+            "standard_ms_per_character": runner.LAYOUTS["fr"][1],
+            "applied_ms_per_character": 5000 // len(sample),
+        }
+    else:
+        assert "reading_time_relaxation" not in result["chunk-0"]
     assert 0 <= cues[0]["start_ms"] < cues[-1]["end_ms"] <= 5000
     assert all(not cue["display_marker"] for cue in cues)

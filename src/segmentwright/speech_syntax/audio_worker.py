@@ -12,6 +12,7 @@ import numpy as np
 
 from ..aligners.cohere_mapping import cohere_bounds
 from ..config import DEFAULT_MAX_CHUNK_SEC
+from ..languages import LANGUAGES
 from ..worker_progress import emit
 
 SAMPLE_RATE = 16_000
@@ -57,35 +58,6 @@ def _slices(part: dict, preset: dict):
         raise ValueError("Missing transcript slice")
 
 
-def _english_bounds(processor, text, words):
-    """Follow the processor's word splitter while retaining original codepoint offsets."""
-    from tokenizers import PreTokenizedString, pre_tokenizers
-
-    source = PreTokenizedString(text)
-    tokenizer = processor.tokenizer
-    source.normalize(tokenizer.backend_tokenizer.normalizer.normalize)
-    splitter = pre_tokenizers.Metaspace(
-        replacement=processor.word_start_token, prepend_scheme="never", split=True
-    )
-    splitter.pre_tokenize(source)
-    targets = processor._alignment_targets(text, "en")[0]
-    bounds = []
-    for (piece, (i, j), _), (target, labels) in zip(source.get_splits(), targets, strict=True):
-        if not labels:
-            continue
-        while i < j and text[i].isspace():
-            i += 1
-        if (
-            i == j
-            or tokenizer.convert_tokens_to_string([piece]) != target
-            or len(bounds) >= len(words)
-            or target != words[len(bounds)][0]
-        ):
-            raise ValueError(f"Cohere word mismatch at offsets {i}:{j}")
-        bounds.append((i, j))
-    return bounds
-
-
 def _timestamps(model, processor, samples, text, language):
     """Bound GPU usage to one encoder chunk, then align the entire supplied text."""
     import torch
@@ -124,10 +96,7 @@ def _timestamps(model, processor, samples, text, language):
     if result["unaligned_words"]:
         raise ValueError(f"Unaligned Cohere words: {len(result['unaligned_words'])}")
     words = [(item["text"], *item["timestamp"]) for item in result["chunks"]]
-    if language == "en":
-        bounds = _english_bounds(processor, text, words)
-    else:
-        bounds = cohere_bounds(processor, text, language, words)
+    bounds = cohere_bounds(processor, text, language, words, LANGUAGES[language].spaced)
     return zip(bounds, words, strict=True)
 
 
@@ -140,8 +109,17 @@ def _align(model, processor, samples, part, preset, language):
             last = min(end, start + round(b * 1000))
             if not (0 <= i < j <= len(text) and start <= first < last):
                 raise ValueError("Cohere alignment outside source bounds")
-            rows.append([i + offset, j + offset, first, last, token])
-    if not rows and any(c.isalnum() for c in preset["text"]):
+            left, right = i + offset, j + offset
+            if rows and left < rows[-1][1]:
+                # Normalization can expand one source glyph into several
+                # adjacent targets. A speaker boundary cannot fall inside it.
+                a0, b0, onset, release, word = rows[-1]
+                if left < a0 or first < onset:
+                    raise ValueError("Unordered Cohere alignment")
+                rows[-1] = [a0, max(b0, right), onset, max(release, last), word + token]
+            else:
+                rows.append([left, right, first, last, token])
+    if not rows and preset["text"].strip():
         raise ValueError("No timestamps for transcript")
     return rows
 

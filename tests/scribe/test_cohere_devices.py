@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from segmentwright.languages import CODES
 from segmentwright.scribe.cohere import contract, pipeline, recovery, runtime
 from segmentwright.scribe.config import build_config, build_parser
 from segmentwright.vad import VadResult
@@ -231,3 +232,42 @@ def test_cpu_integrity_failure_points_to_the_right_install(tmp_path, monkeypatch
     activate("cpu", "active-cpu.json", runtime.profile(device="cpu"))
     with pytest.raises(RuntimeError, match=r"integrity check failed.*--device cpu"):
         runtime.load_installation("cpu")
+
+
+@pytest.mark.parametrize("language", CODES)
+def test_worker_language_reaches_decoding_alignment_and_retry(cpu_worker, language):
+    import numpy as np
+
+    run, _, _, model, processor = cpu_worker
+    sys.modules["soundfile"].read.return_value = np.zeros(16000), 16000
+    processor.decode.side_effect = [["go " * 12], ["ok"]]
+    result = run(
+        dict(
+            device="cpu",
+            model_path="model",
+            audio="test.wav",
+            bounds=[[0, 16000]],
+            language=language,
+            batch_size=1,
+        )
+    )
+    assert result["texts"] == ["ok"]
+    for fn in (processor.apply_transcription_request, processor.align_word_timestamps):
+        assert [call.kwargs["language"] for call in fn.call_args_list] == [language, language]
+    assert model.generate.call_args_list[1].kwargs["no_repeat_ngram_size"] == 4
+
+
+@pytest.mark.parametrize(
+    ("device", "signature"),
+    [
+        ("cuda", "15e6b249b1cd5a7686af8acdb8b0dc494e095cb1f6765d3161644a3bf9e9c71d"),
+        ("cpu", "d74013a7f5b412396b06b0b880d4d2768487540cc06401f083e3f42f63e48ce8"),
+    ],
+)
+def test_existing_installation_before_language_expansion(tmp_path, monkeypatch, device, signature):
+    monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(tmp_path))
+    monkeypatch.setattr(runtime, "verify", lambda path, build: None)
+    assert runtime.profile(device=device, before_languages=True) == signature
+    marker = "active-cpu.json" if device == "cpu" else "active.json"
+    directory = activate("existing", marker, signature)
+    assert runtime.load_installation(device) == directory

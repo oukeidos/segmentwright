@@ -1,5 +1,7 @@
-"""Local English and Japanese speech and syntax editor."""
+"""Shared local speech and syntax editor."""
+
+from ..languages import LANGUAGES
 
 # Each pair gives maximum displayed characters per line, including dialogue
 # markers, and minimum milliseconds per original character, including spaces.
-LAYOUTS = {"ja": (16, 100), "en": (42, 50)}
+LAYOUTS = {code: (p.width, p.ms_per_character) for code, p in LANGUAGES.items()}

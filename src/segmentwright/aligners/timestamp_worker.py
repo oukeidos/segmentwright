@@ -6,16 +6,28 @@ import os
 import sys
 import traceback
 import unicodedata
+from pathlib import Path
 
 import soundfile as sf
 import torch
 from boundary_repair import repair_boundary
 from cohere_mapping import CohereMappingError, cohere_bounds
 
+# The optional aligner interpreter need not have Segmentwright installed.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+try:
+    from segmentwright.languages import LANGUAGES
+finally:
+    sys.path.pop(0)
+
 
 def segments(lines, lang):
-    if lang == "en":
+    if LANGUAGES[lang].spaced:
         return [w for line in lines for w in line.split()]
+    if lang != "ja":
+        import regex
+
+        return [unit for line in lines for unit in regex.findall(r"\X", line) if unit.strip()]
     import fugashi
 
     tag = fugashi.Tagger()
@@ -98,33 +110,29 @@ class Cohere:
             (w["text"], w["timestamp"][0] + offset, w["timestamp"][1] + offset)
             for w in result["chunks"]
         ]
-        if lang == "en":
-            spans, groups = project(lines, words)
-        else:
-            bounds = cohere_bounds(self.proc, text, lang, words)
-            spans = []
-            groups = []
-            pos = 0
-            for line in lines:
-                group = [
-                    word
-                    for (a, b), word in zip(bounds, words, strict=True)
-                    if a < pos + len(line) and b > pos
-                ]
-                groups.append(group)
-                spans.append(
-                    [min(w[1] for w in group), max(w[2] for w in group)] if group else [None, None]
-                )
-                pos += len(line) + 1
+        bounds = cohere_bounds(self.proc, text, lang, words, spaced=LANGUAGES[lang].spaced)
+        spans = []
+        groups = []
+        pos = 0
+        for line in lines:
+            group = [
+                word
+                for (a, b), word in zip(bounds, words, strict=True)
+                if a < pos + len(line) and b > pos
+            ]
+            groups.append(group)
+            spans.append(
+                [min(w[1] for w in group), max(w[2] for w in group)] if group else [None, None]
+            )
+            pos += len(line) + 1
         return spans, words, groups
 
 
 class Nemotron:
     def __init__(self, path, device):
-        import fugashi
         from nemotron_fa_ultra import NemotronForcedAligner
 
-        self.tag = fugashi.Tagger()
+        self.tag = None
         self.model = NemotronForcedAligner.from_pretrained(
             path,
             device=device,
@@ -136,6 +144,10 @@ class Nemotron:
         return self.model.sp.decode([i for i in ids if i != self.model.blank])
 
     def align(self, x, lines, lang, offset):
+        if lang == "ja" and self.tag is None:
+            import fugashi
+
+            self.tag = fugashi.Tagger()
         words = [w for w in segments(lines, lang) if norm(w)]
         inputs = [
             (

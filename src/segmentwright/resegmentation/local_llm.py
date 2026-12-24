@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib import request
 
+from ..languages import LANGUAGES
 from .projection import ResegmentationSuggestion
 
 RESEGMENTATION_PROMPTS = {
@@ -81,7 +82,7 @@ Input:
 {text}
 
 Output:
-"""
+""",
 }
 RESEGMENTATION_PROMPT_PRESETS = frozenset(RESEGMENTATION_PROMPTS)
 DEFAULT_RESEGMENTATION_PROMPT_PRESET = "medium"
@@ -100,6 +101,7 @@ class OllamaSegmentationConfig:
     ollama_url: str
     prompt_preset: str = DEFAULT_RESEGMENTATION_PROMPT_PRESET
     timeout_sec: float = 300.0
+    language: str | None = None
 
 
 def call_ollama_resegmentation(
@@ -143,9 +145,16 @@ def build_ollama_resegmentation_payload(
     text: str,
     config: OllamaSegmentationConfig,
 ) -> dict[str, Any]:
+    prompt = build_resegmentation_prompt(text, config.prompt_preset)
+    if config.language:
+        name = LANGUAGES[config.language].name
+        prompt = (
+            f"The source language is {name}. Keep the original wording, script, spaces "
+            "and punctuation. Only add line breaks. Do not translate.\n\n" + prompt
+        )
     payload = {
         "model": config.model,
-        "prompt": build_resegmentation_prompt(text, config.prompt_preset),
+        "prompt": prompt,
         "stream": False,
         "think": False,
         "keep_alive": "10m",

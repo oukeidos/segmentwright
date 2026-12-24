@@ -4,21 +4,32 @@ from __future__ import annotations
 
 import json
 import sys
-import unicodedata
 from collections import defaultdict
 from itertools import batched
 from pathlib import Path
 from typing import NamedTuple
 
-import regex
+if __package__:
+    from ._solver.unicode import CONT, TERMINAL, View, interior, terminal
+    from ._solver.unicode import boundaries as boundaries
+else:
+    # The text model runs in an isolated interpreter. Use the same Unicode
+    # boundary policy as the layout worker, including nonbreaking characters.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from segmentwright.speech_syntax._solver.unicode import (
+            CONT,
+            TERMINAL,
+            View,
+            interior,
+            terminal,
+        )
+        from segmentwright.speech_syntax._solver.unicode import (
+            boundaries as boundaries,
+        )
+    finally:
+        sys.path.pop(0)
 
-_GRAPHEME = regex.compile(r"\X")
-_WORD_BREAK = regex.compile(r"\b", regex.WORD)
-_TERMINAL = regex.compile(r"\p{Sentence_Terminal}")
-_CONTINUATION = regex.compile(r"\p{Sentence_Break=SContinue}")
-_CONNECTOR = regex.compile(
-    r"[\p{Word_Break=Single_Quote}\p{Word_Break=MidLetter}\p{Word_Break=MidNumLet}\p{Pd}]"
-)
 # Fixed inference budgets. Reserve room for the two sequence markers.
 _CONTEXT = 64
 _TOKEN_LIMIT = 250 - 2
@@ -31,59 +42,19 @@ class Markers(NamedTuple):
     pad: int
 
 
-def interior(text: str, i: int) -> bool:
-    """Keep connectors and punctuation inside words and numeric expressions."""
-    if not 0 < i < len(text) - 1:
-        return False
-    left, right = text[i - 1], text[i + 1]
-    if not (left.isalnum() and right.isalnum()):
-        return False
-    return bool(_CONNECTOR.fullmatch(text[i])) or (
-        unicodedata.category(text[i]) == "Po" and left.isnumeric() and right.isnumeric()
-    )
-
-
-def terminal(text: str, i: int) -> bool:
-    return bool(_TERMINAL.fullmatch(text[i])) and not interior(text, i)
-
-
-def boundaries(text: str) -> frozenset[int]:
-    """Word boundaries outside graphemes, openers and intra-word connectors."""
-    candidates = {match.start() for match in _WORD_BREAK.finditer(text)}
-    valid = set()
-    for match in _GRAPHEME.finditer(text):
-        i = match.end()
-        if i == len(text) or i not in candidates or text[i - 1].isspace():
-            continue
-        previous = unicodedata.category(text[i - 1])
-        if previous in {"Ps", "Pi"} or unicodedata.category(text[i]) in {
-            "Pe",
-            "Po",
-            "Pf",
-            "Mn",
-            "Mc",
-            "Me",
-        }:
-            continue
-        if previous.startswith("P") and (i == 1 or text[i - 2].isspace()):
-            continue
-        if not (interior(text, i - 1) or interior(text, i)):
-            valid.add(i)
-    return frozenset(valid)
-
-
 def _view(text: str) -> tuple[str, list[int], dict[int, int]]:
     """Lowercase without length changes. Keep an offset for every removed stop."""
     clean = []
     offsets = [0]
     for i, char in enumerate(text):
-        stop = _TERMINAL.fullmatch(char) or _CONTINUATION.fullmatch(char)
+        stop = TERMINAL.fullmatch(char) or CONT.fullmatch(char)
         if not stop or interior(text, i):
             lower = char.lower()
             clean.append(lower if len(lower) == 1 else char)
         offsets.append(len(clean))
-    # Several source positions can map to one token end. Use the rightmost.
-    positions = {offsets[i]: i for i in sorted(boundaries(text)) if 0 < offsets[i] < len(clean)}
+    # Use the same canonical position per lexical gap as the acoustic graph.
+    # Punctuation can otherwise give a single gap two different offsets.
+    positions = {offsets[i]: i for i in View(text).slots.values() if 0 < offsets[i] < len(clean)}
     return "".join(clean), offsets, positions
 
 

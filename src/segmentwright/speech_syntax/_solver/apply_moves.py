@@ -3,12 +3,17 @@ from copy import copy
 from . import display as lay
 from .movement import scan
 
+# These local evidence bounds belong to acoustic reassignment. They stay
+# fixed across line widths, reading rates and per-chunk timing retries.
+_MAX_SPAN = 16
+_MIN_SUPPORT_MS_PER_CHARACTER = 100
+
 
 def candidate(x, s, p, a, b, obs):
     if not x.scores[p]["inside"]:
         return
     i, j = (s["start"], s["end"])
-    if not (0 < i < p < j < x.N and i in x.legal and (j in x.legal) and (j - i <= 16)):
+    if not (0 < i < p < j < x.N and i in x.legal and j in x.legal and j - i <= _MAX_SPAN):
         return
     if set(range(i + 1, j)) & (x.turns | x.same20 | x.split21):
         return
@@ -72,7 +77,7 @@ def candidate(x, s, p, a, b, obs):
     if not coh:
         return
     start = max(o["a"] for o in right)
-    if b - start < 100 * (p - i):
+    if b - start < _MIN_SUPPORT_MS_PER_CHARACTER * (p - i):
         return
     return dict(
         method="terminal",

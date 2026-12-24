@@ -326,7 +326,7 @@ the wheel in any package or image.
 
 ## Speech and syntax editor
 
-The English and Japanese default editor uses separately installed weights.
+The multilingual default editor uses separately installed weights.
 See the [setup guide](docs/SPEECH_SYNTAX.md) and the
 [file manifest](src/segmentwright/speech_syntax/text_models.py) for revisions
 and checksums. The source distribution and wheel contain no model weights.
@@ -334,8 +334,14 @@ and checksums. The source distribution and wheel contain no model weights.
 | Component | Upstream terms and notices |
 | --- | --- |
 | [Kaname punctuation restoration](https://huggingface.co/kanameaijp/punct-restore-multilingual-small/tree/19c1e7bc6f57f7634ea172dc0d3f3dec4d5c3330) | MIT. The installer keeps the upstream LICENSE and NOTICE. |
-| [UDMono](https://huggingface.co/TurkuNLP/udmono-models#licenses) | The authors release their models under Apache-2.0. Their model card lists CC BY-SA 4.0 for both training treebanks, [English EWT](https://universaldependencies.org/treebanks/en_ewt/) and [Japanese GSD](https://universaldependencies.org/treebanks/ja_gsd/). Review the authors’ guidance on commercial use. |
+| [UDMono](https://huggingface.co/TurkuNLP/udmono-models#licenses) | The authors release the models under Apache-2.0. Review the model card's guidance for your jurisdiction and use. Source treebanks have separate licenses, listed below. |
 | [XLM-R large](https://huggingface.co/FacebookAI/xlm-roberta-large) | MIT. The UDMono packs share this encoder. |
+
+The installer fetches published model files directly from the authors. Training
+corpora are separate. The pinned catalog identifies these source treebanks.
+
+- [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) covers [Spanish AnCora](https://universaldependencies.org/treebanks/es_ancora/).
+- [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) covers [Korean KAIST](https://universaldependencies.org/treebanks/ko_kaist/), [Japanese GSD](https://universaldependencies.org/treebanks/ja_gsd/), [Chinese GSDSimp](https://universaldependencies.org/treebanks/zh_gsdsimp/), [English EWT](https://universaldependencies.org/treebanks/en_ewt/), [German GSD](https://universaldependencies.org/treebanks/de_gsd/), [French GSD](https://universaldependencies.org/treebanks/fr_gsd/), [Italian ParlaMint](https://universaldependencies.org/treebanks/it_parlamint/), [Portuguese Bosque](https://universaldependencies.org/treebanks/pt_bosque/) and [Dutch Alpino](https://universaldependencies.org/treebanks/nl_alpino/).
 
 The [UDMono Python worker](https://pypi.org/project/udmono/) has its own
 [runtime requirements](requirements-speech-text.txt). The Python layout solver uses Numba,

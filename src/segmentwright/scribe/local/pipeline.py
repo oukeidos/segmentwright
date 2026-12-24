@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -12,18 +11,15 @@ from ...cache import hash_file
 from ...chunking import ChunkPlannerConfig, plan_chunks
 from ...media import normalize_to_wav, probe_duration, require_ffmpeg
 from ...vad import FireRedVadBackend
+from ..local_dp import clean
 from ..progress import TranscriptionProgress, cache_hit, detail
 from ..result import ScribeResult
 from ..transcript_chunks import validate_transcript_chunks_payload, write_transcript_chunks
 from .runtime import POLICY, atomic_json, execute, home, load_installation, supported
 
 
-def format_chunks(result: dict) -> list[dict]:
-    chunks = []
-    for chunk in result["chunks"]:
-        lines = re.split(r"(?<=[.!?。！？])\s*|\n+", chunk["text"])
-        chunks.append({**chunk, "text": "\n".join(line.strip() for line in lines if line.strip())})
-    return chunks
+def format_chunks(result: dict, language: str = "ja") -> list[dict]:
+    return [{**chunk, "text": clean(chunk["text"], language)} for chunk in result["chunks"]]
 
 
 def validate_coverage(chunks: list[dict], duration: float) -> None:
@@ -112,7 +108,7 @@ def run(config) -> ScribeResult:
             timeout=config.timeout_sec or 3600,
         )
         result = json.loads(output.read_text())
-        chunks = format_chunks(result)
+        chunks = format_chunks(result, config.language)
         audit = result["audit"]
         validate_transcript_chunks_payload(
             {"version": 1, "language": config.language, "chunks": chunks},

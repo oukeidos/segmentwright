@@ -100,6 +100,13 @@ def test_spans_keep_original_text_and_part_clock(monkeypatch, language, unit, ga
         list(worker._slices(part, dict(preset, text=unit + "!" + unit)))
 
 
+def test_missing_timestamps_for_punctuation_only(monkeypatch):
+    monkeypatch.setattr(worker, "_timestamps", lambda *args: [])
+    part = {"pcm": "placeholder", "ms": 1000}
+    with pytest.raises(ValueError, match="No timestamps for transcript"):
+        worker._align(None, None, np.zeros(16_000), part, {"text": "…"}, "zh")
+
+
 def test_english_offsets_before_normalization():
     tokens = pytest.importorskip("tokenizers")
     tokenizer = SimpleNamespace(
@@ -113,9 +120,9 @@ def test_english_offsets_before_normalization():
     )
     text = "ﬁsh ! ｇo"
     words = [("fish", 0, 1), ("go", 2, 3)]
-    assert worker._english_bounds(processor, text, words) == [(0, 3), (6, 8)]
+    assert worker.cohere_bounds(processor, text, "en", words, spaced=True) == [(0, 3), (6, 8)]
     with pytest.raises(ValueError, match="word mismatch"):
-        worker._english_bounds(processor, text, words[::-1])
+        worker.cohere_bounds(processor, text, "en", words[::-1], spaced=True)
 
 
 @pytest.mark.parametrize("device", ["cuda", "cpu"])

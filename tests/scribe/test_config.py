@@ -179,3 +179,35 @@ def test_qwen_preset_resolves_model(tmp_path):
     config = build_config(make_args(tmp_path, model=None, preset="qwen-3.8-omni-flash"))
     assert config.model == "qwen/qwen3.8-omni-flash"
     assert config.preset == "qwen-3.8-omni-flash"
+
+
+@pytest.mark.parametrize(
+    "preset,languages",
+    [
+        ("kanaria", {"ja"}),
+        ("haas-ja", {"ja"}),
+        ("granite", {"ja", "en", "de", "fr", "es", "it", "pt"}),
+        ("cohere", {"ja", "en", "ko", "zh", "de", "fr", "es", "it", "pt", "nl"}),
+    ],
+)
+def test_local_language_preflight(tmp_path, preset, languages):
+    from segmentwright.languages import CODES
+    from segmentwright.scribe.presets import asr_languages
+
+    assert set(asr_languages(preset)) == languages
+    audio = tmp_path / "source.wav"
+    audio.touch()
+    for code in CODES:
+        args = build_parser().parse_args(
+            [str(audio), str(tmp_path / "out.json"), "--preset", preset, "--language", code]
+        )
+        if code in languages:
+            assert build_config(args).language == code
+        else:
+            with pytest.raises(ConfigError, match=rf"{preset} .*--language .*--preset cohere"):
+                build_config(args)
+
+
+def test_granite_cpu_rejected_at_preflight(tmp_path):
+    with pytest.raises(ConfigError, match="granite requires CUDA"):
+        build_config(make_args(tmp_path, preset="granite", device="cpu"))

@@ -7,14 +7,15 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-JAPANESE_NO_SPEECH_SENTINEL = "((NO_SPOKEN_JAPANESE_TO_TRANSCRIBE))"
-ENGLISH_NO_SPEECH_SENTINEL = "((NO_SPOKEN_ENGLISH_TO_TRANSCRIBE))"
-NO_SPEECH_SENTINELS = frozenset(
-    {
-        JAPANESE_NO_SPEECH_SENTINEL,
-        ENGLISH_NO_SPEECH_SENTINEL,
-    }
-)
+from .languages import LANGUAGES
+
+NO_SPEECH_BY_LANGUAGE = {
+    code: f"((NO_SPOKEN_{profile.name.upper().replace(' ', '_')}_TO_TRANSCRIBE))"
+    for code, profile in LANGUAGES.items()
+}
+JAPANESE_NO_SPEECH_SENTINEL = NO_SPEECH_BY_LANGUAGE["ja"]
+ENGLISH_NO_SPEECH_SENTINEL = NO_SPEECH_BY_LANGUAGE["en"]
+NO_SPEECH_SENTINELS = frozenset(NO_SPEECH_BY_LANGUAGE.values())
 
 
 class TranscriptParseError(ValueError):

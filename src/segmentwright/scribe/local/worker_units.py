@@ -1,5 +1,25 @@
 import re
+import sys
 import unicodedata
+from pathlib import Path
+
+if __package__:
+    from ...languages import LANGUAGES, join_text
+else:
+    # The worker runs from this package under the isolated installation's Python.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from languages import LANGUAGES, join_text
+    finally:
+        sys.path.pop(0)
+
+
+def join_units(units, lang):
+    return join_text((u["text"] for u in units), lang).strip()
+
+
+def spaced(lang):
+    return LANGUAGES[lang].spaced
 
 
 def lexical(c):
@@ -41,7 +61,7 @@ def units_from_ids(ids, decode, lang, offset, frame_sec=0.08):
     units = []
     spans = (
         [(m.start(), m.end()) for m in re.finditer(r"\S+", full)]
-        if lang == "en"
+        if spaced(lang)
         else [(p["lo"], p["hi"]) for p in parts]
     )
     for lo, hi in spans:

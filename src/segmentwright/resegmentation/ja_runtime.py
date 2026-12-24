@@ -16,7 +16,7 @@ from ..config import AppConfig
 from ..models import VERSION, require_model, verify_external
 from ..speech_syntax import LAYOUTS
 from ..vad.base import VadSegment
-from .import_repair import reading_rate
+from .import_repair import reading_rate, required_ms
 from .ja_progress import IntegratedProgress
 
 EDITOR = "K+3H+J2"
@@ -179,7 +179,7 @@ def display_rows(
     language: str = "ja",
 ) -> list[tuple[str, int, int]]:
     """Check the complete mapping before writing subtitles or reporting speakers."""
-    rate = reading_rate(mode, language)
+    rate = reading_rate(mode, language, pred.get("reading_time_relaxation"))
     width = LAYOUTS[language][0] if mode == "speech-syntax" else 16
     rows = []
     pos = previous_end = 0
@@ -199,9 +199,8 @@ def display_rows(
             or any(not (1 <= len(x) <= width) for x in lines)
             or a < previous_end
             or b > pred["limit"]
-            or b - a < 500
+            or b - a < required_ms(j - i, rate)
             or (mode == "speech-syntax" and b - a > 7000)
-            or (j - i) * 1000 > rate * (b - a)
         ):
             raise ValueError(f"Invalid {mode} cue at character {pos}")
         if p:

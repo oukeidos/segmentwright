@@ -15,6 +15,17 @@ from contextlib import redirect_stdout
 from itertools import batched
 from pathlib import Path
 
+if __package__:
+    from ..languages import LANGUAGES, join_text
+else:
+    # The Scribe interpreter runs this script in isolated mode. Resolve only
+    # the standard-library language registry from the installed editor.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from segmentwright.languages import LANGUAGES, join_text
+    finally:
+        sys.path.pop(0)
+
 
 def _decode(worker, processor, model, audio, language, retry):
     # Use Scribe's verbatim generation and the same selective retry options.
@@ -44,10 +55,9 @@ def _decode(worker, processor, model, audio, language, retry):
             )
     if not all(groups):
         raise ValueError("Missing Cohere response for a re-listening window")
-    joiner = " " if language == "en" else ""
     return [
         worker.Transcript(
-            joiner.join(part.text for part in group if part.text),
+            join_text((part.text for part in group if part.text), language),
             all(part.eos for part in group),
             any(part.timing_error for part in group),
         )
@@ -112,7 +122,7 @@ def request(worker, processor, model, language, path, cuts, *, batch_size: int =
 
 def main() -> None:
     source, model_path, language, device, cap = sys.argv[1:]
-    if language not in ("ja", "en"):
+    if language not in LANGUAGES:
         raise ValueError("Unsupported Cohere language")
     if device not in ("cpu", "cuda"):
         raise ValueError(f"Unsupported Cohere device: {device}")

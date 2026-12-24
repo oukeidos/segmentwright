@@ -3,6 +3,8 @@
 from copy import deepcopy
 from dataclasses import dataclass
 
+from ..languages import CODES
+
 
 @dataclass(frozen=True)
 class Preset:
@@ -12,6 +14,7 @@ class Preset:
     request_options: dict
     output_mode: str = "segments"
     prompt_in_user_message: bool = False
+    languages: tuple[str, ...] = CODES
 
     def options(self) -> dict:
         return deepcopy(self.request_options)
@@ -20,7 +23,7 @@ class Preset:
 PRESETS = {
     "astra": Preset(
         model="openai/gpt-6.3-astra",
-        description="English and Japanese subtitle lines split at speaker and phrase boundaries",
+        description="Subtitle lines split at speaker and phrase boundaries",
         output_mode="json_string_lines",
         output_version="subtitle-string-lines-v1",
         request_options={"response_format": {"type": "json_object"}},
@@ -28,6 +31,7 @@ PRESETS = {
     ),
     "kanaria": Preset(
         model="Parakeet-Inc/kanaria",
+        languages=("ja",),
         description="Offline Japanese transcription on CPU with Kanaria Q8 (beta)",
         output_version="kanaria-transcript-v1",
         request_options={},
@@ -35,13 +39,14 @@ PRESETS = {
     ),
     "cohere": Preset(
         model="CohereLabs/cohere-transcribe-2.0",
-        description="Offline Cohere Transcribe 2.0 for English and Japanese (beta)",
+        description="Offline Cohere Transcribe 2.0 (beta)",
         output_version="cohere-transcript-v1",
         request_options={},
         output_mode="local",
     ),
     "haas-ja": Preset(
         model="third-intelligence/Haas-ja-v1.0",
+        languages=("ja",),
         description="Offline Japanese Haas transcription with Nemotron speaker-turn chunks (beta)",
         output_version="haas-ja-transcript-v1",
         request_options={},
@@ -49,6 +54,7 @@ PRESETS = {
     ),
     "granite": Preset(
         model="local/granite",
+        languages=("ja", "en", "de", "fr", "es", "it", "pt"),
         description="Offline Granite transcription with selective Granite gap repair (beta)",
         output_version="local-transcript-v1",
         request_options={},
@@ -111,3 +117,23 @@ PRESETS = {
         },
     ),
 }
+
+
+def asr_languages(preset: str | None) -> tuple[str, ...]:
+    """Accepted source codes. Cloud model support depends on the provider."""
+    if preset in (None, "openrouter", "gemini"):
+        return CODES
+    return PRESETS[preset].languages
+
+
+def asr_language_hint(preset: str | None) -> str:
+    """How the selected source language reaches the recognizer."""
+    if preset in (None, "openrouter"):
+        return "language code or prompt"
+    if preset == "gemini" or PRESETS[preset].output_mode == "json_string_lines":
+        return "language prompt"
+    if preset == "granite":
+        return "auto-detect"
+    if asr_languages(preset) == ("ja",):
+        return "Japanese only"
+    return "language code"

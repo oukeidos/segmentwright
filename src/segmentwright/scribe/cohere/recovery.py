@@ -1,8 +1,20 @@
 """One selective retry for long loops. Never edit normal repetitions in place."""
 
 import re
+import sys
 import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
+
+if __package__:
+    from ...languages import LANGUAGES
+else:
+    # The offline worker is launched with -I, without the main package installed.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from languages import LANGUAGES
+    finally:
+        sys.path.pop(0)
 
 
 @dataclass(frozen=True)
@@ -16,17 +28,19 @@ def units(text: str, language: str) -> list[str]:
     if language == "en":
         return re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", text.lower().replace("’", "'"))
     normalized = unicodedata.normalize("NFKC", text).lower()
+    if LANGUAGES[language].spaced:
+        return re.findall(r"[^\W_]+(?:'[^\W_]+)*", normalized.casefold().replace("’", "'"))
     return [
-        chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c
+        chr(ord(c) - 0x60) if language == "ja" and "ァ" <= c <= "ヶ" else c
         for c in normalized
         if unicodedata.category(c)[0] not in "PSZC"
     ]
 
 
 def peak(text: str, language: str) -> int:
-    normalized = (" " if language == "en" else "").join(units(text, language))
-    # Include the final separator when counting repeated English words.
-    if language == "en":
+    normalized = (" " if LANGUAGES[language].spaced else "").join(units(text, language))
+    # Include the final separator when counting repeated words.
+    if LANGUAGES[language].spaced:
         normalized += " "
     return max(
         (len(m[0]) // len(m[1]) for m in re.finditer(r"(.{1,12}?)\1{2,}", normalized)),
@@ -36,7 +50,9 @@ def peak(text: str, language: str) -> int:
 
 def overlap(left, right, language):
     for n in range(min(40, len(left), len(right)), 0, -1):
-        if left[-n:] == right[:n] and (n >= 2 or (language == "en" and len(right[0]) >= 5)):
+        if left[-n:] == right[:n] and (
+            n >= 2 or (LANGUAGES[language].spaced and len(right[0]) >= 5)
+        ):
             return n
     return 0
 
@@ -44,7 +60,7 @@ def overlap(left, right, language):
 def internal(words, language):
     """Detect adjacent repeated phrases for diagnostics."""
     for i in range(len(words)):
-        for n in range(2 if language == "en" else 4, min(30, (len(words) - i) // 2) + 1):
+        for n in range(2 if LANGUAGES[language].spaced else 4, min(30, (len(words) - i) // 2) + 1):
             phrase = words[i : i + n]
             if phrase == words[i + n : i + 2 * n]:
                 return True
@@ -72,7 +88,7 @@ def retry_warnings(rows: list[Transcript], index: int, retry: Transcript, langua
         if after > before:
             warnings.append(f"{side}_overlap_{after}")
     repeated = internal(new, language)
-    if repeated and (language == "ja" or not internal(old, language)):
+    if repeated and (not LANGUAGES[language].spaced or not internal(old, language)):
         warnings.append("internal_repeat")
     return warnings
 

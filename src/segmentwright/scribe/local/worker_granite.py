@@ -16,7 +16,7 @@ import soundfile as sf
 import torch
 from transformers import AutoModelForCTC, AutoProcessor
 from worker_beam import decode
-from worker_units import units_from_ids
+from worker_units import join_units, spaced, units_from_ids
 
 # Import only the standard-library helper, then restore the isolated model path.
 if __package__:
@@ -64,7 +64,7 @@ def retry_units(ids, decode, lang, offset):
             pending = j
     if last != len(full) or "\ufffd" in full:
         return full, [], "invalid_unicode"
-    if lang == "en":
+    if spaced(lang):
         words = []
         for m in re.finditer(r"\S+", full):
             touched = [u for u in units if u["lo"] < m.end() and u["hi"] > m.start()]
@@ -245,7 +245,7 @@ def run(job):
                 and clean(c["right"]).startswith(clean(selected[-1]["text"]))
             ):
                 selected.pop()
-            text = (" " if lang == "en" else "").join(u["text"] for u in selected).strip()
+            text = join_units(selected, lang)
             s = clean(text)
             if not reason:
                 if not any(unicodedata.category(ch)[0] in "LN" for ch in s):
@@ -253,7 +253,7 @@ def run(job):
                 elif s in clean(c["left"] + c["right"]):
                     reason = "duplicate"
                 elif (
-                    lang == "en"
+                    spaced(lang)
                     and c["left"]
                     and c["right"]
                     and c["left"][-1].isalnum()
@@ -268,7 +268,7 @@ def run(job):
                     )
                 ):
                     reason = "partial_boundary_overlap"
-        text = (" " if lang == "en" else "").join(u["text"] for u in selected).strip()
+        text = join_units(selected, lang)
         if not reason:
             edits.setdefault(c["chunk_index"], []).append((c["insert_at"], c["id"], text))
         audit.append(

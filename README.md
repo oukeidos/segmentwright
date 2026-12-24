@@ -1,6 +1,6 @@
 # Segmentwright
 
-Create Japanese or English SRT subtitles from audio, video or an existing transcript.
+Create SRT subtitles in ten source languages from audio, video or an existing transcript.
 
 An accurate transcript doesn't always make good subtitles. Speech recognizers can split phrases in awkward places, combine different speakers’ lines, and provide rough timestamps or none at all.
 
@@ -16,9 +16,46 @@ https://github.com/user-attachments/assets/081f1f20-3717-4947-8734-1b1eebb48663
   <sub>Audio excerpt from <a href="https://www.youtube.com/watch?v=4kEzR6UpPFc&amp;t=112s">【WBC】大谷翔平の打順は何番？井端監督も必ず悩む”特別枠もう1人招集したいあの選手は？”高木豊が考える2026年WBCスタメンを発表！</a> by 高木 豊 Takagi Yutaka (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). Sourced via <a href="https://huggingface.co/datasets/espnet/yodas3.1">YODAS v3.1</a> (<a href="https://www.isca-archive.org/interspeech_2026/chen26d_interspeech.html">Chen et al., 2026</a>, dataset under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Converted to mono, resampled, amplified, faded out and subtitled.</sub>
 </p>
 
-The default [speech and syntax editor](docs/SPEECH_SYNTAX.md) uses publicly available models for both languages. It checks speaker changes and grammatical boundaries to decide which words belong on each line, when to change screens and how long to show each cue. By default, you get a single SRT file.
+The default [speech and syntax editor](docs/SPEECH_SYNTAX.md) uses publicly available models for all ten languages. It checks speaker changes and grammatical boundaries to decide which words belong on each line, when to change screens and how long to show each cue. By default, you get a single SRT file.
 
 [Installation](#installation) · [Usage](#usage) · [Segmentation and alignment](#segmentation-and-alignment) · [Tips](#tips)
+
+## Source languages
+
+Use `--language` to identify the speech in the recording. Segmentwright keeps
+subtitles in that language. Use `zh` for Mandarin Chinese. Script choice follows
+the transcript. The default is Japanese. When importing JSON, Segmentwright
+uses the language in the file. If you specify `--language`, it must match that
+language or supply a missing one.
+
+| Source | Code | Local transcription |
+| --- | --- | --- |
+| Korean | `ko` | Cohere |
+| Japanese | `ja` | Cohere, Granite, Haas-ja, Kanaria |
+| Mandarin Chinese | `zh` | Cohere |
+| English | `en` | Cohere, Granite |
+| German | `de` | Cohere, Granite |
+| French | `fr` | Cohere, Granite |
+| Spanish | `es` | Cohere, Granite |
+| Italian | `it` | Cohere, Granite |
+| Portuguese | `pt` | Cohere, Granite |
+| Dutch | `nl` | Cohere |
+
+The [default editor](docs/SPEECH_SYNTAX.md) needs the matching syntax pack
+even with saved transcripts. After setup, add one or more languages to an
+existing installation with the following commands.
+
+```bash
+python -m segmentwright.speech_syntax.text_models --language ko --language zh
+segmentwright recording.wav korean.srt --asr cohere --language ko
+```
+
+Run `segmentwright --list-asr` to see the accepted source codes and how each
+preset uses them. Granite detects the language itself, so select the actual
+source language for editing. Gemini and OpenRouter support depends on the
+provider and selected model. No fallback to another service occurs for an
+unsupported local language.
+
 
 ## Installation
 
@@ -32,9 +69,9 @@ source .venv/bin/activate
 segmentwright --list-asr
 ```
 
-The `ja` extra supplies shared dependencies for **both languages**. Keep it when resyncing the environment. Activate the environment again in each new shell. Before generating subtitles, set up the engine you plan to use.
+The `ja` extra supplies shared dependencies for **all ten languages**. Keep it when resyncing the environment. Activate the environment again in each new shell. Before generating subtitles, set up the engine you plan to use.
 
-- **Default for both languages** — Follow the [speech and syntax setup guide](docs/SPEECH_SYNTAX.md) to install and verify the public audio and text models. Use Linux x86_64 with a CUDA GPU supporting native bfloat16, or choose `--device cpu`. Install the full local Scribe Cohere worker even for a saved transcript. This engine works without Ollama or the private Japanese bundle.
+- **Default for every language** — Follow the [speech and syntax setup guide](docs/SPEECH_SYNTAX.md) to install and verify the public audio and text models. Use Linux x86_64 with a CUDA GPU supporting native bfloat16, or choose `--device cpu`. Install the full local Scribe Cohere worker even for a saved transcript. This engine works without Ollama or the private Japanese bundle.
 - **Standalone alignment or local LLM** — Set up the [standalone aligner](#standalone-alignment) for `keep-lines` or `llm`.
 - **Classic Japanese editor** — Follow the [Japanese installation guide](docs/JAPANESE.md#install-on-linux). Only this engine needs a private bundle.
 
@@ -97,7 +134,7 @@ segmentwright input.wav aligned.srt --transcript transcript.json
 
 ### Local transcription
 
-For local English or Japanese subtitles, follow the [speech and syntax setup](docs/SPEECH_SYNTAX.md). The default editor and Cohere use CUDA unless you request CPU inference.
+For local subtitles in any supported language, follow the [speech and syntax setup](docs/SPEECH_SYNTAX.md). The default editor and Cohere use CUDA unless you request CPU inference.
 
 ```bash
 segmentwright input.mp4 english.srt --language en --asr cohere
@@ -132,8 +169,8 @@ For CUDA transcription use `--asr cohere`, `--asr granite` or `--asr haas-ja` wi
 | `--asr scribe-v2` | Scribe v2 with line breaks at speaker changes. |
 | `--asr qwen-audio-3.1-asr-flash` | Plain ASR text, retaining empty chunks for no-speech responses. |
 | `--asr astra`, `--asr qwen-3.8-omni-flash` | Subtitle lines from an OpenRouter chat model. |
-| `--asr granite` | Local English or Japanese with selective gap repair. Requires CUDA. |
-| `--asr cohere` | Local English or Japanese with one retry for repeated speech. CUDA by default, CPU with `--device cpu`. |
+| `--asr granite` | Local automatic language detection with selective gap repair on CUDA. Supports `ja en de fr es it pt`. |
+| `--asr cohere` | Local transcription in all ten languages with one retry for repeated speech. CUDA by default, CPU with `--device cpu`. |
 | `--asr haas-ja` | Local Japanese with speaker detection. Requires CUDA. |
 | `--asr kanaria` | Local Japanese on CPU. |
 
@@ -182,7 +219,7 @@ uv pip install --python .venv/alignment-runtimes/cohere/bin/python -r requiremen
 
 For `llm`, also install [Ollama](https://ollama.com/) and run `ollama pull gemma4:12b`. Segmentwright can start the local server if needed. It only downloads an Ollama model on request.
 
-For `keep-lines` and `llm`, forced alignment finds where the supplied words occur in the recording. Cohere Transcribe 2.0 is the default for both languages. Timing repair checks suspect edges and can delay a premature start when speech resumes after a pause. Use `--no-repair` to skip those corrections. Model decoding and SRT stabilization still run.
+For `keep-lines` and `llm`, forced alignment finds where the supplied words occur in the recording. Cohere Transcribe 2.0 is the default for all ten languages. Timing repair checks suspect edges and can delay a premature start when speech resumes after a pause. Use `--no-repair` to skip those corrections. Model decoding and SRT stabilization still run.
 
 <details>
 <summary>Alignment backends, downloads and upgrades</summary>
@@ -191,8 +228,9 @@ For `keep-lines` and `llm`, forced alignment finds where the supplied words occu
 | --- | --- | --- | --- |
 | Japanese | `ja` | Cohere Transcribe 2.0 2B | `nvidia/parakeet-tdt_ctc-0.6b-ja` |
 | English | `en` | Cohere Transcribe 2.0 2B | `nvidia/parakeet-ctc-0.6b` |
+| Other supported languages | `ko zh de fr es it pt nl` | Cohere Transcribe 2.0 2B | Unavailable |
 
-Legacy Parakeet derives line times from CTC token spans. Cohere and the experimental Nemotron Ultra V2 aligner also estimate boundaries with a learned model. Select with `--alignment-model cohere`, `parakeet` or `nemotron`.
+Legacy Parakeet is limited to Japanese and English. It derives line times from CTC token spans. Cohere and the experimental Nemotron Ultra V2 aligner also estimate boundaries with a learned model. Select with `--alignment-model cohere`, `parakeet` or `nemotron`.
 
 For an existing Cohere worker, rerun only the install command with that worker's interpreter.
 The pinned [Transformers revision](https://github.com/huggingface/transformers/commit/7e9e270f4cc745639346a7a334924d672c1866fd)
@@ -268,9 +306,10 @@ The JSON keeps chunk times and line breaks. Export skips segmentation, alignment
 <summary>Transcript JSON format and chunk limits</summary>
 
 Use a saved Scribe v1 transcript or generate the same JSON format with another ASR tool.
-Both editors can join adjacent chunks when a chunk is too short for its text. The
-original JSON is preserved. For `speech-syntax`, the editor joins supplied lines with
-a space in English and no separator in Japanese. It records merges in
+The original JSON is preserved. The default editor may merge a nonempty chunk
+shorter than 500 ms with a contiguous neighbor. It joins input lines without a
+separator for Japanese and Mandarin and with a space for the other languages.
+It records merges in
 `external_transcript/speech-syntax_merges.json` with `--artifacts DIR`. The classic
 Japanese editor has its own [reading limits](docs/JAPANESE.md#short-imported-chunks).
 
@@ -302,7 +341,7 @@ shorter chunks.
 | Field | Meaning |
 | --- | --- |
 | `version` | Format version. Use `1`. |
-| `language` | `ja` or `en`. |
+| `language` | A [source language code](#source-languages). |
 | `chunks` | Ordered transcript chunks. |
 | `start` | Chunk start time in media seconds. |
 | `end` | Chunk end time in media seconds. |
@@ -318,7 +357,7 @@ only the fields it needs.
 
 ### Choosing the engine
 
-The default is now `speech-syntax` for Japanese and English, with Gemini, any Scribe
+The default is now `speech-syntax` for all ten languages with Gemini, a compatible Scribe
 source or `--transcript`. Saved per-language engine settings in the environment and API
 key file are ignored. Keep your API keys in place. Use `--segmentation` for each job
 that needs a different engine. The previous engine names are no longer accepted.
@@ -425,7 +464,7 @@ alignment results from before the final onset check.
 | `--transcribe-only` | Export the selected ASR result as version 1 JSON for later use with `--transcript`. |
 | `--version` | Print the installed version and exit. |
 | `--env-file` | Read API keys from this file. Defaults to `~/.segmentwright/.env`. |
-| `--language` | Source speech language: `ja` or `en`. Default: `ja`, unless `--transcript` provides a language. |
+| `--language` | Use a [source language code](#source-languages). Defaults to `ja` unless the transcript provides a language. |
 | `--overwrite` | Replace an existing output file, and allow reuse of a non-empty explicit artifacts directory. |
 | `--verbose` | Show detailed Segmentwright and third-party model logs in the terminal. |
 | `--device` | Choose `cuda` (default for `speech-syntax` and Cohere) or `cpu`. The `auto` setting follows each engine’s default. `ja-classic` requires CUDA. |
@@ -499,7 +538,7 @@ The following choices apply to `llm` and `keep-lines`. Both editors use built-in
 | Flag | Description |
 | --- | --- |
 | `--repair` / `--no-repair` | Enable or skip timing correction (default on). Cohere and Nemotron verify suspect edges locally. Parakeet uses the token-gap guard. All three share the final onset check. Model decoding and SRT stabilization run in both modes. |
-| `--alignment-model` | `cohere` (default), `parakeet` (legacy, chosen by language), or `nemotron` (experimental). Full checkpoint IDs are accepted and custom legacy IDs use the Parakeet loader. |
+| `--alignment-model` | `cohere` (default), `parakeet` (legacy, ja/en only), or `nemotron` (experimental). Full checkpoint IDs are accepted and custom legacy IDs use the Parakeet loader. |
 
 ### VAD and Chunk Planning
 

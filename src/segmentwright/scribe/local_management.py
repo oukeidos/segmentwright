@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 
-from .presets import PRESETS
+from .presets import PRESETS, asr_language_hint, asr_languages
 
 LOCAL_PRESETS = sorted(k for k, v in PRESETS.items() if v.output_mode == "local")
 
@@ -50,7 +50,8 @@ def manage(command: str, preset: str, prog: str, *, device: str | None = None) -
             else:
                 from .haas import runtime
             action = runtime.install if command == "install" else runtime.doctor
-            result = action(**options)
+            result = action(**options) or {}
+            result.update(languages=asr_languages(preset), language_hint=asr_language_hint(preset))
         print(json.dumps(result, indent=2))
         return 0
     except (Exception, KeyboardInterrupt) as exc:

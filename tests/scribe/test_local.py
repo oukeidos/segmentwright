@@ -298,3 +298,31 @@ def test_granite_management_and_removed_name(monkeypatch, capsys):
         build_parser().parse_args(["input.wav", "out.json", "--preset", "local"])
     assert error.value.code == 2
     assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("lang", ["de", "fr", "es", "it", "pt"])
+def test_granite_keeps_contractions_and_accents_together(lang):
+    from segmentwright.scribe.local.worker_units import join_units
+
+    def decode(ids):
+        return "".join({1: "L’", 2: "é", 3: "té", 4: " à", 5: " Köln"}[i] for i in ids)
+
+    full, units, error = units_from_ids([1, 2, 3, 4, 5], decode, lang, 0)
+    assert error is None and join_units(units, lang) == full
+    assert [u["text"] for u in units] == ["L’été", "à", "Köln"]
+
+
+@pytest.mark.parametrize(
+    "language,text",
+    [
+        ("de", "Wert 3.14. Ende."),
+        ("fr", "Un\u00a0! Deux.\u00a0Voilà."),
+        ("ko", "하나.  둘. 셋."),
+        ("zh", "测试。OK？ OK! 3.2。"),
+    ],
+)
+def test_local_format_does_not_introduce_or_remove_spaces(language, text):
+    from segmentwright.languages import join_text
+    from segmentwright.scribe.local_dp import clean
+
+    assert join_text(clean(text, language).splitlines(), language) == text

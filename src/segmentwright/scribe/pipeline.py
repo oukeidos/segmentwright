@@ -12,7 +12,7 @@ from ..media import normalize_to_wav, probe_duration, require_ffmpeg, split_wav
 from ..model_download import ensure_vad_directory
 from ..vad import FireRedVadBackend
 from .cache import TranscriptCache, TranscriptCacheKey
-from .config import AppConfig, resolve_openrouter_api_key, validate_config
+from .config import AppConfig, resolve_openrouter_api_key, validate_asr, validate_config
 from .openrouter import AsrRequest, OpenRouterTranscriber
 from .progress import detail
 from .result import ScribeResult
@@ -62,6 +62,7 @@ def _run_with_artifacts(config: AppConfig) -> None:
 
 
 def transcribe(config: AppConfig) -> ScribeResult:
+    validate_asr(config)
     if config.preset == "kanaria":
         from .kanaria.pipeline import run as run_kanaria
 

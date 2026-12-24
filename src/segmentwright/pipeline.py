@@ -1067,6 +1067,17 @@ def write_alignment_and_srt_artifacts(
         report = None
         if speaker_path is not None:
             info = editor_runtime(config).engine_info()
+            if config.segmentation == "speech-syntax":
+                from .languages import LANGUAGES
+
+                profile = LANGUAGES[config.language]
+                info = dict(
+                    info,
+                    language=profile.code,
+                    udmono_pack=profile.pack,
+                    width=profile.width,
+                    ms_per_character=profile.ms_per_character,
+                )
             stem = "integrated" if config.segmentation == "ja-classic" else "speech-syntax"
             write_json(
                 config.artifacts_dir / f"{stem}.json",
@@ -1469,6 +1480,13 @@ def segment_and_align(
                 limit=round(c.duration_sec * 1000),
             )
         )
+        if relaxation := pred.get("reading_time_relaxation"):
+            reporter.warning(
+                f"{c.chunk_id}: fast speech. Reduced reading time from "
+                f"{relaxation['standard_ms_per_character']} to "
+                f"{relaxation['applied_ms_per_character']} ms per character. "
+                "Review this chunk for readability."
+            )
         spans = [
             LineSpan(line, (offset + a) / 1000, (offset + b) / 1000, [])
             for line, a, b in ja_runtime.display_rows(
@@ -2464,6 +2482,7 @@ def resegment_transcript_for_chunk(
         model=config.resegmentation_model,
         ollama_url=config.resegmentation_ollama_url,
         prompt_preset=config.resegmentation_prompt,
+        language=config.language,
     )
     max_attempts = config.resegmentation_max_retries + 1
     for attempt_index in range(1, max_attempts + 1):
@@ -3010,6 +3029,14 @@ def write_run_summary_artifact(
     error: BaseException | None = None,
     failed_stage: str | None = None,
 ) -> None:
+    try:
+        model = resolve_alignment_model(config)
+        backend = alignment_backend(config)
+    except ValueError:
+        if status != "failed":
+            raise
+        # Import can fail before the transcript language and aligner are resolved.
+        model = backend = None
     payload: dict[str, Any] = {
         "schema": "segmentwright.run_summary.v1",
         "status": status,
@@ -3023,8 +3050,8 @@ def write_run_summary_artifact(
         "gemini_model": config.gemini_model if config.source == "gemini" else None,
         "asr": config.source,
         "asr_model": config.scribe.model if config.scribe else None,
-        "alignment_model": resolve_alignment_model(config),
-        "alignment_backend": alignment_backend(config),
+        "alignment_model": model,
+        "alignment_backend": backend,
         "repair": config.repair,
         "cue_count": cue_count,
         "warning_count": reporter.warning_count,

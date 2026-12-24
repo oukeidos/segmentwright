@@ -13,16 +13,22 @@ from .config import (
     AppConfig,
 )
 from .scribe import config as scribe
-from .scribe.presets import PRESETS
+from .scribe.presets import PRESETS, asr_language_hint, asr_languages
 from .vad import VadResult
 
 
 class ListASR(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
-        print("gemini             Gemini (default, --gemini-model MODEL)")
-        print("openrouter         OpenRouter (--openrouter-model ID, default MAI without preset)")
-        for name, preset in PRESETS.items():
-            print(f"{name:<26} {preset.description}")
+        descriptions = {
+            "gemini": "Gemini (default, --gemini-model MODEL)",
+            "openrouter": "OpenRouter (--openrouter-model ID, default MAI without preset)",
+            **{name: preset.description for name, preset in PRESETS.items()},
+        }
+        for name, description in descriptions.items():
+            codes = " ".join(asr_languages(name))
+            print(f"{name:<26} {description}")
+            print(f"{'':26} {codes} ({asr_language_hint(name)})")
+        print("zh means Mandarin. Cloud support depends on the provider and model.")
         parser.exit()
 
 

@@ -57,7 +57,13 @@ def run(config) -> ScribeResult:
         timing="audio_chunk_boundaries",
     )
     key = dict(**metadata, bounds=bounds, planner=asdict(planner), language=config.language)
-    cache, key = transcript_cache(config, key, runtime.profile(device=build, before_progress=True))
+    previous = ()
+    if config.language in ("ja", "en"):
+        previous = (
+            runtime.profile(device=build, before_languages=True),
+            runtime.profile(device=build, before_progress=True),
+        )
+    cache, key = transcript_cache(config, key, *previous)
     fingerprint = cache.stem
     hit = config.cache_enabled and cache.is_file()
     if hit:
@@ -92,7 +98,7 @@ def run(config) -> ScribeResult:
             f"Cohere warning: repetition or limit in chunks {result['unresolved']}",
             file=sys.stderr,
         )
-    chunks = transcript_chunks(bounds, result["texts"], "cohere-local")
+    chunks = transcript_chunks(bounds, result["texts"], "cohere-local", language=config.language)
     empty = [c["id"] for c in chunks if not c["text"]]
     if empty:
         print(f"Cohere warning: empty chunks {empty}", file=sys.stderr)

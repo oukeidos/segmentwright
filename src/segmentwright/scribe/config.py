@@ -27,7 +27,7 @@ from .defaults import (
     DEFAULT_OPENROUTER_BASE_URL,
     DEFAULT_REQUEST_RETRIES,
 )
-from .presets import PRESETS
+from .presets import PRESETS, asr_language_hint, asr_languages
 
 
 class ConfigError(ValueError):
@@ -74,6 +74,8 @@ class ListPresetsAction(argparse.Action):
         print("PRESET             MODEL                        DESCRIPTION")
         for name, preset in PRESETS.items():
             print(f"{name:<18} {preset.model:<28} {preset.description}")
+            print(f"  {', '.join(asr_languages(name))} ({asr_language_hint(name)})")
+        print("Cloud language support depends on the provider. New cloud languages are unverified.")
         parser.exit()
 
 
@@ -117,7 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--language",
         choices=sorted(SUPPORTED_LANGUAGES),
         default=DEFAULT_LANGUAGE,
-        help="Language hint sent to the ASR model.",
+        help="Source language. Granite auto-detects speech and uses this for word handling.",
     )
     selection = optional.add_mutually_exclusive_group()
     selection.add_argument("--preset", choices=sorted(PRESETS), help="Model optimization preset.")
@@ -332,10 +334,29 @@ def default_artifacts_dir(input_path: Path, now: datetime | None = None) -> Path
     )
 
 
-def validate_config(config: AppConfig) -> None:
+def validate_asr(config: AppConfig) -> None:
     if config.language not in SUPPORTED_LANGUAGES:
         supported = ", ".join(sorted(SUPPORTED_LANGUAGES))
         raise ConfigError(f"Invalid language {config.language!r}; expected one of: {supported}")
+    if config.preset is not None and config.preset not in PRESETS:
+        raise ConfigError(f"Unknown preset: {config.preset}")
+    supported = asr_languages(config.preset)
+    if config.language not in supported:
+        if len(supported) == 1:
+            reason = f"requires --language {supported[0]}"
+        else:
+            reason = (
+                f"does not support --language {config.language}. Supported: {', '.join(supported)}"
+            )
+        raise ConfigError(f"--preset {config.preset} {reason}. Try --preset cohere instead.")
+    if config.preset in ("granite", "haas-ja") and config.device == "cpu":
+        raise ConfigError(f"--preset {config.preset} requires CUDA; use --device auto or cuda")
+    if config.preset == "kanaria" and config.device == "cuda":
+        raise ConfigError("--preset kanaria requires --device auto or cpu")
+
+
+def validate_config(config: AppConfig) -> None:
+    validate_asr(config)
     if not config.model.strip():
         raise ConfigError("--model must not be empty")
     if not config.openrouter_api_key_env.strip():
@@ -358,10 +379,6 @@ def validate_config(config: AppConfig) -> None:
     if config.artifacts_dir.exists() and config.artifacts_dir.is_file():
         raise ConfigError(f"Artifacts path is an existing file: {config.artifacts_dir}")
     if config.preset == "kanaria":
-        if config.language != "ja":
-            raise ConfigError("--preset kanaria requires --language ja")
-        if config.device == "cuda":
-            raise ConfigError("--preset kanaria requires --device auto or cpu")
         if config.max_chunk_sec < 0.09:
             raise ConfigError("Kanaria requires max-chunk-sec >= 0.09")
         if not 0 < config.target_chunk_sec <= config.max_chunk_sec <= 60:
@@ -376,10 +393,6 @@ def validate_config(config: AppConfig) -> None:
         if not 0 < config.min_retry_split_sec <= config.max_chunk_sec:
             raise ConfigError("Invalid Cohere minimum chunk length")
     if config.preset == "haas-ja":
-        if config.language != "ja":
-            raise ConfigError("--preset haas-ja requires --language ja")
-        if config.device == "cpu":
-            raise ConfigError("--preset haas-ja requires CUDA; use --device auto or cuda")
         if not 0 < config.target_chunk_sec <= config.max_chunk_sec <= 29.5:
             raise ConfigError("Haas requires 0 < target-chunk-sec <= max-chunk-sec <= 29.5")
         if config.haas_batch_size < 1:

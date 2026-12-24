@@ -1,10 +1,18 @@
 from . import review as evidence20
 from . import split_graph as split21
 from .alternatives import Research20
+from .capacity import fallback
 
 
 class Screen(Research20):
     def build(self):
+        # Overlong words need identical grapheme-safe emergency cuts during
+        # initial layout and later reconstruction in the syntax worker.
+        extra = fallback(self.x.text, self.points, self.w, self.x.scores)
+        if extra:
+            self.points = sorted(set(self.points) | extra)
+            self.cuts.update({p: 3 for p in extra})
+        self.extra_display_points = extra
         if self.x.split21:
             return split21.build(self)
         return super().build()
