@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ..worker_progress import emit
+
 
 class Answers:
     """Recognize each distinct slice at most once within this chunk."""
@@ -26,6 +28,7 @@ class Answers:
         cuts = [tuple(cut) for cut in cuts]
         missing = list(dict.fromkeys(cut for cut in cuts if cut not in self.answers))
         if missing:
+            emit("checks", len(self.answers), len(self.answers) + len(missing))
             request = json.dumps([str(self.wave), missing])
             self.process.stdin.write(request.encode() + b"\n")
             self.process.stdin.flush()
@@ -62,9 +65,11 @@ def _observe(
         command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as process:
         try:
-            for key in manifest["keys"]:
+            keys = manifest["keys"]
+            for index, key in enumerate(keys, 1):
                 wave = Path.cwd() / "raw/front/speech" / key / "voice.wav"
                 observe.hear(key, Answers(process, wave))
+                emit("observe", index, len(keys))
         finally:
             process.stdin.close()
         if process.wait():

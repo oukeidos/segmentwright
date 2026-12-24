@@ -1,11 +1,30 @@
 """Shared sample-exact FireRed planning and punctuation for independent local chunks."""
 
+import hashlib
+import json
 import re
 from dataclasses import asdict
 
 from ..chunking import ChunkPlannerConfig, plan_chunks
 from .defaults import DEFAULT_SAMPLE_RATE as SAMPLE_RATE
 from .local.runtime import atomic_json
+
+
+def transcript_cache(config, key, previous_profile):
+    """Allow results from before progress reporting, with the same inference settings."""
+    folder = config.cache_dir / f"{config.preset}_transcripts"
+
+    def path(k):
+        fingerprint = hashlib.sha256(json.dumps(k, sort_keys=True).encode()).hexdigest()
+        return folder / f"{fingerprint}.json"
+
+    cache = path(key)
+    if config.cache_enabled and not cache.is_file():
+        previous = dict(key, runtime_profile=previous_profile)
+        prior = path(previous)
+        if prior.is_file():
+            return prior, previous
+    return cache, key
 
 
 def clean(text):

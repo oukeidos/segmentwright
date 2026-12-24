@@ -1,6 +1,5 @@
 """Japanese transcription via an isolated, CPU-only Kanaria worker."""
 
-import hashlib
 import json
 import sys
 import wave
@@ -10,7 +9,8 @@ from ...cache import hash_file
 from ...media import normalize_to_wav, require_ffmpeg
 from ...vad import FireRedVadBackend
 from ..local.runtime import atomic_json
-from ..local_dp import plan_recording, transcript_chunks
+from ..local_dp import plan_recording, transcript_cache, transcript_chunks
+from ..progress import cache_hit, detail
 from ..result import ScribeResult
 from ..transcript_chunks import write_transcript_chunks
 from . import runtime
@@ -19,13 +19,16 @@ from .worker import SAMPLE_RATE, validate_bounds
 
 def run(config) -> ScribeResult:
     require_ffmpeg()
+    detail("Kanaria", "checking installed models...")
     directory = runtime.load_installation()
     output = config.artifacts_dir
     audio = output / "source.wav"
+    detail("Kanaria", "preparing audio...")
     normalize_to_wav(config.input_path, audio)
     with wave.open(str(audio), "rb") as source:
         samples = source.getnframes()
     source_id = hash_file(audio)
+    detail("Kanaria", "detecting speech and planning chunks...")
     vad = FireRedVadBackend(model_dir=directory / "vad", device="cpu")
     try:
         speech = vad.detect(audio)
@@ -50,16 +53,17 @@ def run(config) -> ScribeResult:
         timing="audio_chunk_boundaries",
     )
     key = dict(**metadata, language=config.language, bounds=bounds, planner=asdict(planner))
-    fingerprint = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
-    cache = config.cache_dir / "kanaria_transcripts" / f"{fingerprint}.json"
+    cache, key = transcript_cache(config, key, runtime.profile(before_progress=True))
+    fingerprint = cache.stem
     hit = config.cache_enabled and cache.is_file()
     if hit:
         cached = json.loads(cache.read_text(encoding="utf-8"))
         if cached.get("key") != key:
             raise ValueError("Kanaria cache key mismatch")
         result = cached["result"]
+        metadata["runtime_profile"] = key["runtime_profile"]
+        cache_hit("Kanaria", len(bounds))
     else:
-        print(f"Kanaria: transcribing {len(bounds)} chunks on CPU...", file=sys.stderr)
         job = dict(audio=str(audio), bounds=bounds, language=config.language)
         result = runtime.invoke(directory, job, output, config.timeout_sec or 3600)
     texts = result.get("texts") if isinstance(result, dict) else None

@@ -12,6 +12,7 @@ from pathlib import Path
 from ...media import require_ffmpeg
 from ...model_download import FIRERED_VAD_HASHES as VAD_HASHES
 from ..local.runtime import MODELS, atomic_json, digest, execute, home, supported
+from ..progress import TranscriptionProgress
 from ..weight_install import install_weights
 
 PACKAGE = Path(__file__).parent
@@ -32,9 +33,11 @@ def _lock(device: str) -> str:
     return "cohere-cpu.lock" if resolve_device(device) == "cpu" else "cohere.lock"
 
 
-def profile(*, device="cuda", legacy_worker=False, legacy_recovery=False):
+def profile(*, device="cuda", legacy_worker=False, legacy_recovery=False, before_progress=False):
     dependencies = ["worker.py", "contract.py", "recovery.py", _lock(device), "model.json"]
     hashes = [digest(PACKAGE / p) for p in dependencies]
+    if before_progress:
+        hashes[0] = "1bff0092482170d9392cc4ee93a15520e9723617b5aba5d47ad41447c0b57e7e"
     if legacy_worker or legacy_recovery:
         # Older CUDA environments use the current package's worker and recovery
         # code. Their dependency lock, contract and model must still match.
@@ -92,7 +95,7 @@ def select_installation(device: str) -> tuple[Path, str]:
         raise RuntimeError(f"Cohere is not installed. Run: {hint}")
     data = json.loads(active.read_text())
     directory = (root() / "installs" / data["id"]).resolve()
-    allowed = {profile(device=build)}
+    allowed = {profile(device=build), profile(device=build, before_progress=True)}
     if build == "cuda":
         allowed.update((profile(legacy_worker=True), profile(legacy_recovery=True)))
     if directory.parent != (root() / "installs").resolve() or data["profile"] not in allowed:
@@ -120,6 +123,9 @@ def invoke(directory, job, output, timeout):
         ],
         log=output / "cohere.log",
         timeout=timeout,
+        progress=TranscriptionProgress("Cohere", job["bounds"])
+        if "bounds" in job and not job.get("probe")
+        else None,
     )
     return json.loads(result.read_text())
 

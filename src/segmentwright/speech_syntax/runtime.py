@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from ..scribe.cohere.runtime import load_installation
 from . import LAYOUTS, audio, text, text_models
+from .progress import IntegratedProgress as IntegratedProgress
 
 if TYPE_CHECKING:
     from ..config import AppConfig
@@ -22,16 +23,22 @@ def engine_info() -> dict:
     }
 
 
-def runtime_paths(config: AppConfig) -> dict[str, str]:
+def runtime_paths(
+    config: AppConfig, *, detail: Callable[[str], None] | None = None
+) -> dict[str, str]:
     """Check all local runtimes before transcription. The pipeline adds the WAV path."""
     if config.language not in LAYOUTS:
         raise ValueError(f"Unsupported speech language: {config.language}")
     if importlib.util.find_spec("numba") is None:
         raise RuntimeError("Speech layout requires Numba. Install the ja extra.")
     device = "cuda" if config.device == "auto" else config.device
+    if detail:
+        detail(f"Checking Cohere runtime ({device})...")
     host = load_installation(device=device)
+    if detail:
+        detail("Checking audio models and libraries...")
     models = audio.runtime_paths(config.firered_vad_model_dir)
-    text.preflight(config.language, device=device)
+    text.preflight(config.language, device=device, detail=detail)
     return {
         "language": config.language,
         "device": device,

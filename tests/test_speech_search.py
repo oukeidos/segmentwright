@@ -14,7 +14,11 @@ from segmentwright.speech_syntax import runner
 from segmentwright.speech_syntax.worker import Answers
 
 
-def test_cohere_queries_deduplicate_and_validate(tmp_path):
+def test_cohere_queries_deduplicate_and_validate(tmp_path, monkeypatch):
+    updates = []
+    monkeypatch.setattr(
+        "segmentwright.speech_syntax.worker.emit", lambda *event: updates.append(event)
+    )
     process = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(b'["ok"]\n[]\n'))
     cache = Answers(process, tmp_path / "test.wav")
     cut = (20, 430)
@@ -22,6 +26,7 @@ def test_cohere_queries_deduplicate_and_validate(tmp_path):
     assert json.loads(process.stdin.getvalue())[1] == [list(cut)]
     with pytest.raises(ValueError):
         cache.ask([(500, 1300)])
+    assert updates == [("checks", 0, 1), ("checks", 1, 2)]
 
 
 def _silence(path, ms):
@@ -63,8 +68,9 @@ def test_search_workers(tmp_path, monkeypatch, language, sample):
 
     expected = "cpu" if language == "en" else "cuda"
 
-    def audio(front, lang, paths, *, device, batch_size):
+    def audio(front, lang, paths, *, device, batch_size, progress):
         assert device == expected and batch_size == 2
+        assert progress is None
         assert lang == language
         scale = len(sample)
         rows = [

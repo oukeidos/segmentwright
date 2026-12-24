@@ -33,9 +33,11 @@ def config(tmp_path, *flags):
 
 
 def test_released_profiles():
+    assert granite.profile(before_progress=True) == "e00b357b7a7faa342ff3"
+    assert haas.profile(before_progress=True) == "cdb7e3659c134b212c47"
     assert granite.profile(scribe_071=True) == "fb4c39baaee7520e9094"
-    assert haas.profile(legacy_install=False) == "461b922fa95a64fd3b0a"
-    assert haas.profile(legacy_install=True) == "2da743e54c7d1c1ed042"
+    assert haas.profile(legacy_install=False, before_progress=True) == "461b922fa95a64fd3b0a"
+    assert haas.profile(legacy_install=True, before_progress=True) == "2da743e54c7d1c1ed042"
 
 
 def test_gemini_unchanged(tmp_path):
@@ -226,7 +228,7 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
     if engine == "speech-syntax":
         monkeypatch.setattr(pipeline.ja_runtime, "runtime_paths", unexpected)
         monkeypatch.setattr(pipeline.ja_runtime, "run_worker", unexpected)
-        monkeypatch.setattr(runtime, "runtime_paths", lambda cfg: {"language": cfg.language})
+        monkeypatch.setattr(runtime, "runtime_paths", lambda cfg, **kw: {"language": cfg.language})
         monkeypatch.setattr(runtime, "run_worker", predictions)
     else:
         monkeypatch.setattr(runtime, "runtime_paths", unexpected)

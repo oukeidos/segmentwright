@@ -14,6 +14,7 @@ from ...chunking import ChunkPlannerConfig, plan_chunks
 from ...media import normalize_to_wav, require_ffmpeg
 from ...vad import FireRedVadBackend
 from ..local.runtime import atomic_json, execute, home, supported
+from ..progress import TranscriptionProgress, cache_hit, detail
 from ..result import ScribeResult
 from ..transcript_chunks import validate_transcript_chunks_payload, write_transcript_chunks
 from .contract import SAMPLE_RATE, validate_bounds
@@ -35,12 +36,14 @@ def run(config) -> ScribeResult:
     if not 0 < config.target_chunk_sec <= config.max_chunk_sec <= 29.5:
         raise ValueError("Haas chunk durations must satisfy 0 < target <= maximum <=29.5")
     require_ffmpeg()
+    detail("Haas", "checking installed models...")
     installation = load_installation()
     for path in (config.input_path, config.output_path, config.artifacts_dir, config.cache_dir):
         resolved = path.resolve()
         if resolved.is_relative_to(home()) or home().is_relative_to(resolved):
             raise ValueError("Job paths must not overlap the local runtime directory")
     audio = config.artifacts_dir / "source.wav"
+    detail("Haas", "preparing audio...")
     normalize_to_wav(config.input_path, audio)
     with wave.open(str(audio)) as stream:
         if stream.getframerate() != SAMPLE_RATE or stream.getnchannels() != 1:
@@ -49,7 +52,7 @@ def run(config) -> ScribeResult:
     duration = samples / SAMPLE_RATE
     source_id = hash_file(audio)
     vad = FireRedVadBackend(model_dir=Path(installation["vad_path"]), device="cuda")
-    print("Haas: planning FireRedVAD chunks...", file=sys.stderr)
+    detail("Haas", "detecting speech and planning chunks...")
     try:
         speech = vad.detect(audio)
     finally:
@@ -61,6 +64,7 @@ def run(config) -> ScribeResult:
         min_chunk_sec=0,
     )
     if config.haas_speaker_split:
+        detail("Haas", "checking speakers for chunk boundaries...")
         policy = POLICY
         directory = Path(installation["directory"])
         request = config.artifacts_dir / "speaker-request.json"
@@ -136,6 +140,7 @@ def run(config) -> ScribeResult:
             raise ValueError("Haas cache key mismatch")
         texts = validate_texts(cached.get("texts"), len(bounds))
         stats = {"cache_hit": True}
+        cache_hit("Haas", len(bounds))
     else:
         directory = Path(installation["directory"])
         request = config.artifacts_dir / "haas-request.json"
@@ -149,19 +154,16 @@ def run(config) -> ScribeResult:
                 "batch_size": config.haas_batch_size,
             },
         )
-        print(
-            f"Haas: transcribing {len(bounds)} chunks (batch {config.haas_batch_size})...",
-            file=sys.stderr,
-        )
         execute(
             [
                 str(directory / "runtime/.venv/bin/python"),
                 "-I",
-                str(directory / "worker.py"),
+                str(Path(__file__).with_name("worker.py")),
                 str(request),
                 str(result),
             ],
             log=config.artifacts_dir / "haas.log",
+            progress=TranscriptionProgress("Haas", bounds),
             timeout=config.timeout_sec or 3600,
         )
         stats = json.loads(result.read_text())

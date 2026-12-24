@@ -177,7 +177,8 @@ class ConsoleReporter:
             )
         )
         detail_suffix = f" ({details})" if details else ""
-        self._write(f"[{self._current_stage_index}] {name}: {status}{detail_suffix}")
+        timing = f" [{format_duration(elapsed)}]" if elapsed >= 1 else ""
+        self._write(f"[{self._current_stage_index}] {name}: {status}{detail_suffix}{timing}")
         self.current_stage = None
         self._current_stage_start = None
 

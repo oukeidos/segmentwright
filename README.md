@@ -104,6 +104,12 @@ segmentwright input.mp4 english.srt --language en --asr cohere
 segmentwright input.mp4 japanese.srt --language ja --asr cohere --device cpu
 ```
 
+Progress appears on standard error by default. Each local preset reports model loading, the
+active chunk or batch, and each completed chunk with its audio time range and elapsed time.
+Cohere and Haas process chunks in batches, so several completion lines can appear together.
+Retries keep the original chunk number. A cache hit skips decoding and reports the number of
+reused chunks. The default editor then reports eight steps from alignment through final validation.
+
 For Japanese CPU transcription with the [standalone aligner](#standalone-alignment), install the Kanaria worker.
 
 ```bash

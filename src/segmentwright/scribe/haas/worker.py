@@ -9,6 +9,41 @@ sys.path.insert(0, str(Path(__file__).parent))
 from contract import MAX_SAMPLES, SAMPLE_RATE, validate_bounds  # noqa: E402
 
 
+def transcribe(model, parts, batch, decode):
+    """Observe NeMo's own batches without splitting or rerunning its decoder."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from worker_progress import emit
+    finally:
+        sys.path.pop(0)
+
+    original = model.transcribe_generator
+    total = len(parts)
+
+    def observe(*args, **kwargs):
+        completed = 0
+        iterator = original(*args, **kwargs)
+        while True:
+            if completed < total:
+                end = min(completed + batch, total)
+                emit("batch" if end > completed + 1 else "start", end, total)
+            try:
+                result = next(iterator)
+            except StopIteration:
+                return
+            yield result
+            # The pinned no-vocabulary path returns one hypothesis per input.
+            for _ in result:
+                completed += 1
+                emit("decoded", completed, total)
+
+    model.transcribe_generator = observe
+    try:
+        return decode(model, parts, batch_size=batch)
+    finally:
+        model.transcribe_generator = original
+
+
 def run(job):
     import haas_asr
     import numpy as np
@@ -39,7 +74,10 @@ def run(job):
     torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
     try:
-        texts = haas_asr.transcribe(model, parts, batch_size=batch)
+        if job.get("probe"):
+            texts = haas_asr.transcribe(model, parts, batch_size=batch)
+        else:
+            texts = transcribe(model, parts, batch, haas_asr.transcribe)
         torch.cuda.synchronize()
     except torch.cuda.OutOfMemoryError as exc:
         raise RuntimeError(

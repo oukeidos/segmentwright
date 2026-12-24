@@ -33,10 +33,17 @@ def bundle_files() -> list[Path]:
     return sorted(p for p in PACKAGE.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
 
 
-def profile(*, legacy_install: bool | None = None) -> str:
+_EARLIER_WORKER = "eab27821858c152a362bdba78602500731e246992b8e02f77b9f469fc40aee7f"
+
+
+def profile(*, legacy_install: bool | None = None, before_progress: bool = False) -> str:
     import hashlib
 
     hashes = {str(p.relative_to(PACKAGE)): digest(p) for p in bundle_files()}
+    if before_progress:
+        hashes["worker.py"] = _EARLIER_WORKER
+        hashes["pipeline.py"] = "78e5e4764b177b830b882dca2ce5023bb2b27bdb19b6c4cab9fb1e94d40ca8ae"
+        hashes["runtime.py"] = "ed9f8362257f56c63042a98ff454b537a668d6f76ec7ab3c5ee034c19c3e0786"
     if legacy_install is None:
         for name in ("chunking.py", "vad/firered.py"):
             hashes[name] = digest(PACKAGE.parents[1] / name)
@@ -63,11 +70,10 @@ def load_installation() -> dict:
         raise RuntimeError(f"Haas runtime is not installed. Run: {INSTALL_HINT}")
     data = json.loads(active.read_text())
     # The released Scribe profiles also covered the former chunking/VAD module paths.
-    if data.get("profile") not in (
-        profile(),
-        profile(legacy_install=False),
-        profile(legacy_install=True),
-    ):
+    current = profile()
+    if data.get("profile") != current and data.get("profile") not in {
+        profile(legacy_install=release, before_progress=True) for release in (None, False, True)
+    }:
         raise RuntimeError(f"Haas runtime is outdated. Run: {INSTALL_HINT}")
     directory = Path(data["directory"])
     if not directory.resolve().is_relative_to((root() / "installs").resolve()):
@@ -80,6 +86,9 @@ def load_installation() -> dict:
         raise RuntimeError("Haas manifest identity mismatch")
     if not (directory / "runtime/.venv/bin/python").is_file():
         raise RuntimeError(f"Missing Haas worker environment. Run: {INSTALL_HINT}")
+    worker = digest(PACKAGE / "worker.py") if data["profile"] == current else _EARLIER_WORKER
+    if result["files"].get("worker.py") != worker:
+        raise RuntimeError("Haas worker identity mismatch")
     for name, expected in result["files"].items():
         path = directory / name
         if not path.resolve().is_relative_to(directory.resolve()) or digest(path) != expected:

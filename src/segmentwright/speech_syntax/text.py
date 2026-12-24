@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from . import text_models as models
@@ -107,7 +108,13 @@ def dependencies(
     )
 
 
-def preflight(language: str, *, device: str = "cuda") -> None:
+def preflight(
+    language: str, *, device: str = "cuda", detail: Callable[[str], None] | None = None
+) -> None:
     """Verify both checkpoints, runtimes and devices without loading weights twice."""
+    if detail:
+        detail(f"Checking UDMono ({language}, {device})...")
     dependencies({}, {}, language, device=device)
+    if detail:
+        detail(f"Checking Kaname ({device})...")
     punctuation({}, language, device=device)

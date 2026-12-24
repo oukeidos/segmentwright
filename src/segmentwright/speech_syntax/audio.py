@@ -9,6 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ..models import verify_external
+from ..worker_progress import forward
+from .progress import IntegratedProgress, phase
 
 
 def runtime_paths(vad_dir: Path | None = None) -> dict[str, Path]:
@@ -32,6 +34,7 @@ def prepare(
     vad_dir: Path | None = None,
     device: str = "cuda",
     batch_size: int | None = None,
+    progress: IntegratedProgress | None = None,
 ) -> None:
     """Read the input manifest and write token times, channel activity and MOSS windows.
 
@@ -64,24 +67,28 @@ def prepare(
         for name in ("cohere", "nemotron", "moss"):
             library = paths["moss_lib" if name == "moss" else "cohere_lib"]
             env["PYTHONPATH"] = os.pathsep.join((str(library), str(Path(__file__).parents[2])))
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    "-m",
-                    "segmentwright.speech_syntax.audio_worker",
-                    name,
-                    paths[name],
-                    root,
-                    language,
-                    device,
-                    "" if batch_size is None else str(batch_size),
-                ],
-                env=env,
-                cwd=tmp,
-                stdin=subprocess.DEVNULL,
-                stdout=stream,
-                stderr=subprocess.STDOUT,
-            )
-            if result.returncode:
-                raise RuntimeError(f"{name} audio worker exited {result.returncode}. See {log}.")
+            with phase(progress, name) as receive, forward(env, receive) as fds:
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        "-m",
+                        "segmentwright.speech_syntax.audio_worker",
+                        name,
+                        paths[name],
+                        root,
+                        language,
+                        device,
+                        "" if batch_size is None else str(batch_size),
+                    ],
+                    env=env,
+                    pass_fds=fds,
+                    cwd=tmp,
+                    stdin=subprocess.DEVNULL,
+                    stdout=stream,
+                    stderr=subprocess.STDOUT,
+                )
+                if result.returncode:
+                    raise RuntimeError(
+                        f"{name} audio worker exited {result.returncode}. See {log}."
+                    )

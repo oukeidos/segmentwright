@@ -18,6 +18,16 @@ from transformers import AutoModelForCTC, AutoProcessor
 from worker_beam import decode
 from worker_units import units_from_ids
 
+# Import only the standard-library helper, then restore the isolated model path.
+if __package__:
+    from ...worker_progress import emit
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from worker_progress import emit
+    finally:
+        sys.path.pop(0)
+
 
 def clean(s):
     return re.sub(r"\s+", "", s)
@@ -116,6 +126,7 @@ def run(job):
     chunks, candidates = [], []
     started = time.monotonic()
     for i, (a, b) in enumerate(job["bounds"]):
+        emit("start", i + 1, len(job["bounds"]))
         text, ids = decode_core(audio, sr, proc, model, a, b, 10)
         greedy, units, error = units_from_ids(
             ids,
@@ -132,6 +143,7 @@ def run(job):
                 "source": "local",
             }
         )
+        emit("decoded", i + 1, len(job["bounds"]))
         occupied = np.zeros(len(ids), dtype=bool)
         for u in units:
             for ua, ub in u["lexical_support"]:
@@ -181,7 +193,8 @@ def run(job):
     lang = job["language"]
     edits = {}
     audit = []
-    for c in candidates:
+    for index, c in enumerate(candidates, 1):
+        emit("gap", index, len(candidates))
         reason = None
         selected = []
         full = ""
@@ -278,6 +291,7 @@ def run(job):
         if not any(start < chunk["end"] and end > chunk["start"] for start, end in job["speech"]):
             continue
         a, b = job["bounds"][i]
+        emit("retry", i + 1, len(job["bounds"]))
         retry, _ = decode_core(audio, sr, proc, model, a, b, 0)
         accepted = gap_counts[i] >= 2 and sum(ch.isalnum() for ch in retry) >= 6
         if accepted:

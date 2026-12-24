@@ -218,7 +218,7 @@ def test_default_english_editor_uses_chunk_clock_and_word_spaces(tmp_path, monke
         data = dict(t=[[0, len(request["text"]), 150, 1900, 0]], turn=[], split=[])
         return {"x": runtime.prediction(request, paths["language"], data)}
 
-    monkeypatch.setattr(runtime, "runtime_paths", lambda _: {})
+    monkeypatch.setattr(runtime, "runtime_paths", lambda _, **kw: {})
     monkeypatch.setattr(runtime, "run_worker", predict)
     monkeypatch.setattr(pipeline, "run_preflight_checks", lambda _: None)
     monkeypatch.setattr(pipeline, "normalize_to_wav", lambda src, dst: dst.touch())
@@ -341,7 +341,7 @@ def test_import_to_srt_with_optional_speaker_report(
     monkeypatch.setattr(pipeline, "probe_duration", lambda *_: 2.0)
     monkeypatch.setattr(pipeline, "run_vad_stage", lambda **kw: VadResult(2.0, [], {}))
     editor = pipeline.editor_runtime(config(tmp_path, "--segmentation", engine))
-    monkeypatch.setattr(editor, "runtime_paths", lambda cfg: {"language": cfg.language})
+    monkeypatch.setattr(editor, "runtime_paths", lambda cfg, **kw: {"language": cfg.language})
 
     def run_worker(paths, chunks, log, progress):
         assert len(chunks) == 1 and chunks[0]["text"] == "はいそう"
@@ -458,7 +458,7 @@ def test_builtin_transcript_uses_selected_editor(tmp_path, monkeypatch, engine):
     )
     monkeypatch.setattr(pipeline, "GeminiTranscriber", gemini)
     editor = pipeline.editor_runtime(config(tmp_path, "--segmentation", engine))
-    monkeypatch.setattr(editor, "runtime_paths", lambda cfg: {"language": cfg.language})
+    monkeypatch.setattr(editor, "runtime_paths", lambda cfg, **kw: {"language": cfg.language})
 
     def run_worker(paths, chunks, log, progress):
         assert len(chunks) == 1 and chunks[0]["text"] == "はいそう"

@@ -12,6 +12,7 @@ from ...cache import hash_file
 from ...chunking import ChunkPlannerConfig, plan_chunks
 from ...media import normalize_to_wav, probe_duration, require_ffmpeg
 from ...vad import FireRedVadBackend
+from ..progress import TranscriptionProgress, cache_hit, detail
 from ..result import ScribeResult
 from ..transcript_chunks import validate_transcript_chunks_payload, write_transcript_chunks
 from .runtime import POLICY, atomic_json, execute, home, load_installation, supported
@@ -38,6 +39,7 @@ def run(config) -> ScribeResult:
     require_ffmpeg()
     if config.device == "cpu":
         raise ValueError("--preset granite requires CUDA; use --device auto or cuda.")
+    detail("Granite", "checking installed models...")
     installation = load_installation()
     # Never allow job cleanup/output writes to collide with managed installations.
     root = home()
@@ -48,6 +50,7 @@ def run(config) -> ScribeResult:
                 "Input, output, artifacts and cache must not overlap the local runtime directory."
             )
     audio = config.artifacts_dir / "source.wav"
+    detail("Granite", "preparing audio...")
     normalize_to_wav(config.input_path, audio)
     duration = probe_duration(audio)
     source_id = hash_file(audio)
@@ -66,11 +69,12 @@ def run(config) -> ScribeResult:
             raise ValueError("Local cache key mismatch.")
         chunks = cached["chunks"]
         audit = cached["audit"]
+        cache_hit("Granite", len(chunks))
     else:
         vad = FireRedVadBackend(
             model_dir=Path(installation["models"]["vad"]["path"]) / "VAD", device="cpu"
         )
-        print("Granite: detecting speech...", file=sys.stderr)
+        detail("Granite", "detecting speech and planning chunks...")
         try:
             vad_result = vad.detect(audio)
             segments = vad_result.speech_segments
@@ -99,11 +103,12 @@ def run(config) -> ScribeResult:
             [
                 str(directory / "granite/bin/python"),
                 "-I",
-                str(directory / "worker_granite.py"),
+                str(Path(__file__).with_name("worker_granite.py")),
                 str(request),
                 str(output),
             ],
             log=config.artifacts_dir / "granite.log",
+            progress=TranscriptionProgress("Granite", job["bounds"]),
             timeout=config.timeout_sec or 3600,
         )
         result = json.loads(output.read_text())

@@ -14,6 +14,8 @@ import sys
 import uuid
 from pathlib import Path
 
+from ...worker_progress import Receiver, forward
+
 POLICY = "granite-vad20-gap-empty-v1"
 MODELS = {
     "granite": (
@@ -34,9 +36,16 @@ def digest(path: Path) -> str:
     return h.hexdigest()
 
 
-def profile(*, scribe_071: bool = False) -> str:
+_EARLIER_WORKER = "4f3948ee8c58702ec2c6545292328e4200105a67cd47a8089c8572e015102989"
+
+
+def profile(*, scribe_071: bool = False, before_progress: bool = False) -> str:
     files = sorted(p for p in PACKAGE.iterdir() if p.suffix in {".py", ".lock"})
     hashes = {p.name: digest(p) for p in files}
+    if before_progress or scribe_071:
+        hashes["worker_granite.py"] = _EARLIER_WORKER
+        hashes["runtime.py"] = "b2ac6c954d06085f535f4c1fe3215396d9c3a2b9510c67a8c577437cb2197ac8"
+        hashes["pipeline.py"] = "5167e55f41335fa35a6fa65123ce83d4ebbc79ebbcf216eaa78eb69153eef1d5"
     if scribe_071:
         hashes["runtime.py"] = "2f35127d377ebd8c9174d4305687307cd513a54c61928162beec4df487835101"
         hashes["pipeline.py"] = "0019920784ef135a8fa9c1e969c31aaa6e51d1e5158ca6f755d1a21c7dae2b80"
@@ -90,14 +99,23 @@ def clean_environment(*, offline: bool = True) -> dict[str, str]:
     return env
 
 
-def execute(command: list[str], *, log: Path, timeout: float = 3600, offline: bool = True) -> None:
+def execute(
+    command: list[str],
+    *,
+    log: Path,
+    timeout: float = 3600,
+    offline: bool = True,
+    progress: Receiver | None = None,
+) -> None:
     """Bound a process group and reap it on cancellation, timeout, or failure."""
-    with log.open("w", encoding="utf-8") as stream:
+    env = clean_environment(offline=offline)
+    with log.open("w", encoding="utf-8") as stream, forward(env, progress) as pass_fds:
         process = subprocess.Popen(
             command,
             stdout=stream,
             stderr=subprocess.STDOUT,
-            env=clean_environment(offline=offline),
+            env=env,
+            pass_fds=pass_fds,
             start_new_session=True,
         )
         try:
@@ -122,7 +140,12 @@ def load_installation(root: Path | None = None) -> dict:
         raise RuntimeError(f"Granite is not installed. Run: {INSTALL_HINT}")
     data = json.loads(active.read_text())
     # Scribe 0.7.1 also hashed the orchestration modules, which moved in 0.4.
-    if data.get("profile") not in (profile(), profile(scribe_071=True)):
+    current = profile()
+    if data.get("profile") not in (
+        current,
+        profile(before_progress=True),
+        profile(scribe_071=True),
+    ):
         raise RuntimeError(f"Granite is outdated. Run: {INSTALL_HINT}")
     directory = Path(data["directory"])
     if not directory.resolve().is_relative_to(root / "installs"):
@@ -134,7 +157,10 @@ def load_installation(root: Path | None = None) -> dict:
     if result["profile"] != data["profile"]:
         raise RuntimeError("Granite manifest identity mismatch")
     for name in ("worker_granite.py", "worker_probe.py", "worker_units.py", "worker_beam.py"):
-        if digest(directory / name) != digest(PACKAGE / name):
+        expected = digest(PACKAGE / name)
+        if name == "worker_granite.py" and data["profile"] != current:
+            expected = _EARLIER_WORKER
+        if digest(directory / name) != expected:
             raise RuntimeError(f"Granite worker integrity check failed: {name}")
     if not (directory / "granite" / "bin/python").is_file():
         raise RuntimeError(f"Missing granite worker. Run: {INSTALL_HINT}")

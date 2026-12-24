@@ -1,6 +1,5 @@
 """Contiguous FireRed DP planning and one offline Cohere worker per cache miss."""
 
-import hashlib
 import json
 import sys
 import wave
@@ -10,7 +9,8 @@ from ...cache import hash_file
 from ...media import normalize_to_wav, require_ffmpeg
 from ...vad import FireRedVadBackend
 from ..local.runtime import atomic_json, supported
-from ..local_dp import plan_recording, transcript_chunks
+from ..local_dp import plan_recording, transcript_cache, transcript_chunks
+from ..progress import cache_hit, detail
 from ..result import ScribeResult
 from ..transcript_chunks import write_transcript_chunks
 from . import runtime
@@ -21,15 +21,18 @@ def run(config) -> ScribeResult:
     supported()
     require_ffmpeg()
     device = runtime.resolve_device(config.device)
+    detail("Cohere", "checking installed models...")
     directory, build = runtime.select_installation(device)
     output = config.artifacts_dir
     audio = output / "source.wav"
+    detail("Cohere", "preparing audio...")
     normalize_to_wav(config.input_path, audio)
     with wave.open(str(audio), "rb") as source:
         if source.getnchannels() != 1 or source.getframerate() != SAMPLE_RATE:
             raise ValueError("Expected mono 16 kHz input")
         samples = source.getnframes()
     source_id = hash_file(audio)
+    detail("Cohere", "detecting speech and planning chunks...")
     vad = FireRedVadBackend(model_dir=directory / "vad", device=device)
     try:
         speech = vad.detect(audio)
@@ -54,19 +57,17 @@ def run(config) -> ScribeResult:
         timing="audio_chunk_boundaries",
     )
     key = dict(**metadata, bounds=bounds, planner=asdict(planner), language=config.language)
-    fingerprint = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
-    cache = config.cache_dir / "cohere_transcripts" / f"{fingerprint}.json"
+    cache, key = transcript_cache(config, key, runtime.profile(device=build, before_progress=True))
+    fingerprint = cache.stem
     hit = config.cache_enabled and cache.is_file()
     if hit:
         cached = json.loads(cache.read_text())
         if cached.get("key") != key:
             raise ValueError("Cohere cache key mismatch")
         result = cached["result"]
+        metadata["runtime_profile"] = key["runtime_profile"]
+        cache_hit("Cohere", len(bounds))
     else:
-        print(
-            f"Cohere: transcribing {len(bounds)} chunks (batch {config.cohere_batch_size})...",
-            file=sys.stderr,
-        )
         job = dict(
             audio=str(audio),
             device=device,

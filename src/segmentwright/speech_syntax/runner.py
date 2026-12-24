@@ -11,11 +11,14 @@ import subprocess
 import sys
 import wave
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 
+from ..worker_progress import Receiver, forward
 from . import LAYOUTS, audio, text
+from .progress import IntegratedProgress, phase
 from .runtime import prediction
 
 
@@ -82,6 +85,7 @@ def run(
     lang = paths["language"]
     device = paths["device"]
     batch = paths["batch_size"]
+    status = progress if isinstance(progress, IntegratedProgress) else None
     with TemporaryDirectory(prefix="speech-syntax-") as tmp, log_path.open("ab") as log:
         root = Path(tmp).resolve()
         texts = _inputs(root, Path(paths["audio"]), requests, lang)
@@ -100,7 +104,7 @@ def run(
         if device == "cpu":
             env["CUDA_VISIBLE_DEVICES"] = ""
 
-        def execute(stage: str, key: str = "") -> None:
+        def execute(stage: str, key: str = "", *, receive: Receiver | None = None) -> None:
             args = [
                 sys.executable,
                 "-B",
@@ -117,14 +121,16 @@ def run(
                     worker_env = dict(env, OMP_NUM_THREADS=os.getenv("OMP_NUM_THREADS", "4"))
             log.write(f"Starting {stage} {key}\n".encode())
             log.flush()
-            result = subprocess.run(
-                args,
-                cwd=root,
-                env=worker_env,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-            )
+            with forward(worker_env, receive) as fds:
+                result = subprocess.run(
+                    args,
+                    cwd=root,
+                    env=worker_env,
+                    pass_fds=fds,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                )
             if result.returncode:
                 raise RuntimeError(
                     f"Speech editor {stage} failed for chunk {key or 'batch'}. See {log_path}"
@@ -136,6 +142,7 @@ def run(
                 lang,
                 device=device,
                 batch_size=int(batch) if batch else None,
+                progress=status,
                 paths={
                     k: Path(v)
                     for k, v in paths.items()
@@ -148,25 +155,42 @@ def run(
                 with audio_log.open("rb") as source:
                     shutil.copyfileobj(source, log)
             raise RuntimeError(f"Speech analysis failed. See {log_path}") from exc
-        for key, scores in text.punctuation(texts, lang, device=device).items():
-            _write(root / "scores/input" / f"{key}.json", scores)
-        execute("observe")
-
-        def layout(key: str) -> None:
-            execute("acoustics", key)
-            execute("display", key)
+        with phase(status, "kaname"):
+            for key, scores in text.punctuation(texts, lang, device=device).items():
+                _write(root / "scores/input" / f"{key}.json", scores)
+        with phase(status, "observe") as receive:
+            execute("observe", receive=receive)
 
         # Keep memory bounded when processing a feature-length source.
         with ThreadPoolExecutor(max_workers=min(3, len(texts))) as pool:
-            list(pool.map(layout, texts))
-            limits = _limits(root, texts, LAYOUTS[lang][0])
-            for key, words in text.dependencies(texts, limits, lang, device=device).items():
-                _write(root / "tokens" / f"{key}.json", words)
-            jobs = {key: pool.submit(execute, "syntax", key) for key in texts}
-            result = {}
-            for key, request in zip(texts, requests, strict=True):
-                jobs[key].result()
-                data = json.loads((root / "result" / f"{key}.json").read_bytes())
-                result[request["id"]] = prediction(request, lang, data)
-                progress(len(result))
-            return result
+            with phase(status, "layout") as receive:
+                counts = {"acoustics": 0, "display": 0}
+                lock = Lock()
+
+                def layout(key: str) -> None:
+                    for stage in ("acoustics", "display"):
+                        execute(stage, key)
+                        if receive:
+                            with lock:
+                                counts[stage] += 1
+                                receive(stage, counts[stage], len(texts))
+
+                list(pool.map(layout, texts))
+                limits = _limits(root, texts, LAYOUTS[lang][0])
+            with phase(status, "udmono"):
+                for key, words in text.dependencies(texts, limits, lang, device=device).items():
+                    _write(root / "tokens" / f"{key}.json", words)
+            with phase(status, "syntax"):
+                jobs = {
+                    pool.submit(execute, "syntax", key): (key, request)
+                    for key, request in zip(texts, requests, strict=True)
+                }
+                result = {}
+                for job in as_completed(jobs):
+                    job.result()
+                    key, request = jobs[job]
+                    data = json.loads((root / "result" / f"{key}.json").read_bytes())
+                    result[request["id"]] = prediction(request, lang, data)
+                    progress(len(result))
+                # Report jobs in completion order but deliver subtitles in source order.
+                return {item["id"]: result[item["id"]] for item in requests}

@@ -22,7 +22,7 @@ def test_runtime_checks_models_without_a_compiler(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime.audio, "runtime_paths", lambda vad: {"vad": vad})
     calls = []
     monkeypatch.setattr(
-        runtime.text, "preflight", lambda lang, device: calls.append((lang, device))
+        runtime.text, "preflight", lambda lang, device, detail: calls.append((lang, device))
     )
     assert runtime.runtime_paths(cfg) == {
         "language": "en",

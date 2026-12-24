@@ -141,10 +141,14 @@ def editor_runtime(config: AppConfig):
     raise ValueError(f"Expected a subtitle editor, got {config.segmentation!r}")
 
 
-def check_editor(config: AppConfig) -> dict[str, Any] | None:
+def check_editor(config: AppConfig, reporter: ConsoleReporter) -> dict[str, Any] | None:
     if config.transcribe_only or config.segmentation not in EDITOR_MODES:
         return None
-    return editor_runtime(config).runtime_paths(config)
+    runtime = editor_runtime(config)
+    if config.segmentation == "speech-syntax":
+        return runtime.runtime_paths(config, detail=reporter.detail)
+    reporter.detail(f"Checking {config.segmentation} models and runtimes...")
+    return runtime.runtime_paths(config)
 
 
 def engine_selection(config: AppConfig) -> str:
@@ -235,7 +239,7 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
     try:
         reporter.stage_start("Preflight", details=engine_selection(config))
         run_preflight_checks(config)
-        editor_paths = check_editor(config)
+        editor_paths = check_editor(config, reporter)
         reporter.stage_end("Preflight")
 
         normalized_wav = config.artifacts_dir / "source.wav"
@@ -482,7 +486,7 @@ def run_pipeline_from_transcript(
     try:
         reporter.stage_start("Preflight", details=engine_selection(config))
         run_preflight_checks(config)
-        editor_paths = check_editor(config)
+        editor_paths = check_editor(config, reporter)
         if (
             config.scribe
             and not config.scribe.local
@@ -512,6 +516,7 @@ def run_pipeline_from_transcript(
             normalized_wav = result.audio
             source_id = document.metadata["source_id"]
             duration_sec = result.duration_sec
+            reporter.source_duration_sec = duration_sec
             write_json(config.artifacts_dir / "token_usage.json", result.usage_report())
             reporter.stage_end("Transcribe", details=format_count(len(document.chunks), "chunk"))
             if config.transcribe_only:
@@ -586,6 +591,7 @@ def run_pipeline_from_transcript(
         if result and reusable_vad(result.vad, config):
             vad_result = result.vad
             vad_result.raw["reused_from_asr"] = True
+            reporter.detail("Reusing speech detection from transcription")
         else:
             vad_result = run_vad_stage(
                 config=config,
@@ -1425,9 +1431,6 @@ def segment_and_align(
     if shared:
         paths.update(language=config.language)
 
-    def report_chunk(current: int) -> None:
-        reporter.stage_progress(name, current, len(requests))
-
     event = dict(
         stage_id=f"{config.segmentation}:generation-{generation}",
         generation=generation,
@@ -1443,9 +1446,7 @@ def segment_and_align(
             paths,
             requests,
             config.artifacts_dir / "external_logs" / f"{config.segmentation}-{generation}.log",
-            ja_runtime.IntegratedProgress(reporter, name, len(requests))
-            if config.segmentation == "ja-classic"
-            else report_chunk,
+            runtime.IntegratedProgress(reporter, name, len(requests)),
         )
     finally:
         lifecycle.record(**event, event="stop")

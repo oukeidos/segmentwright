@@ -12,6 +12,7 @@ import numpy as np
 
 from ..aligners.cohere_mapping import cohere_bounds
 from ..config import DEFAULT_MAX_CHUNK_SEC
+from ..worker_progress import emit
 
 SAMPLE_RATE = 16_000
 SAMPLES_PER_MS = SAMPLE_RATE // 1000
@@ -240,7 +241,8 @@ def run(
             raise ValueError("Unknown audio worker")
 
     parts = json.loads((root / "parts.json").read_bytes())
-    for key, part in parts.items():
+    emit(name, 0, len(parts))
+    for index, (key, part) in enumerate(parts.items(), 1):
         if not key.isdecimal() or part["language"] != language:
             raise ValueError("Invalid input part identifier or language")
         source = root / "speech" / key / "voice.wav"
@@ -261,9 +263,10 @@ def run(
         else:
             windows = [
                 dict(item, j=i, start=item["start_sample"], end=item["end_sample"])
-                for i, item in enumerate(moss.analyze(str(source)))
+                for i, item in enumerate(moss.analyze(str(source), progress=emit))
             ]
             _save(output / "moss.json", windows)
+        emit(name, index, len(parts))
 
 
 if __name__ == "__main__":

@@ -150,9 +150,19 @@ def test_moss_loads_once_and_resets_each_part(monkeypatch, tmp_path, device, cap
         for key, seconds in [("1", 48), ("2", 1)]
     }
     (tmp_path / "parts.json").write_text(json.dumps(parts), encoding="utf-8")
+    updates = []
+    monkeypatch.setattr(audio_worker, "emit", lambda *event: updates.append(event))
     audio_worker.run("moss", tmp_path, tmp_path, "en", device, cap)
     assert len(loads) == 1
     assert batches == expected
+    assert updates[0:2] == [("moss", 0, 2), ("windows", 0, 3)]
+    assert updates[-5:] == [
+        ("windows", 3, 3),
+        ("moss", 1, 2),
+        ("windows", 0, 1),
+        ("windows", 1, 1),
+        ("moss", 2, 2),
+    ]
     for key, starts in [("1", [0, 192_000, 384_000]), ("2", [0])]:
         rows = json.loads((tmp_path / "gpu" / key / "moss.json").read_bytes())
         assert [row["start"] for row in rows] == starts

@@ -138,7 +138,8 @@ def test_device_separates_transcript_cache_and_drives_vad(tmp_path, monkeypatch)
     assert asr_devices == ["cuda", "cpu"]
 
 
-def test_cpu_worker_uses_fp32_without_cuda(monkeypatch):
+@pytest.fixture
+def cpu_worker(monkeypatch):
     # Run the standalone worker in isolation with no CUDA API available.
     monkeypatch.setattr(sys, "path", sys.path.copy())
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
@@ -164,6 +165,11 @@ def test_cpu_worker_uses_fp32_without_cuda(monkeypatch):
     processor.decode.return_value = ["test"]
     processor.align_word_timestamps.return_value = [dict(alignment_error=False, unaligned_words=[])]
     run = runpy.run_path(str(runtime.PACKAGE / "worker.py"))["run"]
+    return run, torch, transformers, model, processor
+
+
+def test_cpu_worker_uses_fp32_without_cuda(cpu_worker):
+    run, torch, transformers, model, _ = cpu_worker
     stats = run(dict(device="cpu", model_path="model", probe=True))
     transformers.AutoModelForSpeechSeq2Seq.from_pretrained.assert_called_once_with(
         "model", dtype=torch.float32, local_files_only=True
@@ -173,6 +179,38 @@ def test_cpu_worker_uses_fp32_without_cuda(monkeypatch):
     torch.cuda = SimpleNamespace(is_available=lambda: False)
     with pytest.raises(RuntimeError, match="native BF16"):
         run(dict(device="cuda", model_path="model", probe=True))
+
+
+def test_live_batch_progress_keeps_original_chunk_numbers_on_retry(cpu_worker, monkeypatch):
+    import numpy as np
+
+    run, _, _, model, processor = cpu_worker
+    events = []
+    monkeypatch.setitem(run.__globals__, "emit", lambda *event: events.append(event))
+    sys.modules["soundfile"].read.return_value = np.zeros(48000), 16000
+    model.generate.return_value.sequences.tolist.side_effect = [[[2], [2]], [[2]], [[2]]]
+    processor.decode.side_effect = [["first", "echo " * 12], ["last"], ["second"]]
+    timing = dict(alignment_error=False, unaligned_words=[])
+    processor.align_word_timestamps.side_effect = [[timing, timing], [timing], [timing]]
+    result = run(
+        dict(
+            device="cpu",
+            model_path="model",
+            audio="test.wav",
+            bounds=[[0, 16000], [16000, 32000], [32000, 48000]],
+            language="en",
+            batch_size=2,
+        )
+    )
+    assert result["texts"] == ["first", "second", "last"]
+    assert events == [
+        ("batch", 2, 3),
+        ("decoded", 1, 3),
+        ("decoded", 2, 3),
+        ("start", 3, 3),
+        ("decoded", 3, 3),
+        ("retry", 2, 3),
+    ]
 
 
 def test_management_device_options(monkeypatch):

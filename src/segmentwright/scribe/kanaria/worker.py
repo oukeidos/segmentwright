@@ -6,6 +6,16 @@ import time
 import wave
 from pathlib import Path
 
+# Import only the standard-library helper, then restore the isolated model path.
+if __package__:
+    from ...worker_progress import emit
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from worker_progress import emit
+    finally:
+        sys.path.pop(0)
+
 SAMPLE_RATE = 16_000
 MAX_SAMPLES = 60 * SAMPLE_RATE
 MIN_SAMPLES = 9 * 160  # Minimum encoder input is nine 10 ms feature frames.
@@ -123,7 +133,12 @@ def run(request):
         return dict(provider=model.encoder.get_providers(), onnxruntime=ort.__version__)
     if request["language"] != "ja":
         raise ValueError("Kanaria only supports Japanese")
-    texts = [model.transcribe(pcm) for pcm in read_chunks(request["audio"], request["bounds"])]
+    texts = []
+    bounds = request["bounds"]
+    for i, pcm in enumerate(read_chunks(request["audio"], bounds), 1):
+        emit("start", i, len(bounds))
+        texts.append(model.transcribe(pcm))
+        emit("decoded", i, len(bounds))
     return dict(
         texts=texts,
         stats=dict(

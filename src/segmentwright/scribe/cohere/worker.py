@@ -17,6 +17,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from contract import SAMPLE_RATE, validate_bounds  # noqa: E402
 from recovery import Transcript, repair  # noqa: E402
 
+# Import only the standard-library helper, then restore the isolated model path.
+if __package__:
+    from ...worker_progress import emit
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    try:
+        from worker_progress import emit
+    finally:
+        sys.path.pop(0)
+
 
 @torch.inference_mode()
 def run(request):
@@ -55,7 +65,13 @@ def run(request):
     def decode(indices, retry=False):
         options = dict(repetition_penalty=1.1, no_repeat_ngram_size=4) if retry else {}
         for start in range(0, len(indices), size):
-            group = [bounds[i] for i in indices[start : start + size]]
+            selected = indices[start : start + size]
+            group = [bounds[i] for i in selected]
+            if retry:
+                for i in selected:
+                    emit("retry", i + 1, len(bounds))
+            else:
+                emit("batch" if len(selected) > 1 else "start", selected[-1] + 1, len(bounds))
             batch = processor.apply_transcription_request(
                 [pcm[a:b] for a, b in group], language=language, transcript_mode="verbatim"
             ).to(model.device, dtype=model.dtype)
@@ -66,12 +82,16 @@ def run(request):
             timing = processor.align_word_timestamps(
                 texts, result.alignment_logits, batch["attention_mask"], language=language
             )
-            for text, z, seq in zip(texts, timing, result.sequences.tolist(), strict=True):
+            for i, text, z, seq in zip(
+                selected, texts, timing, result.sequences.tolist(), strict=True
+            ):
                 yield Transcript(
                     text,
                     model.generation_config.eos_token_id in seq,
                     bool(z["alignment_error"] or z["unaligned_words"]),
                 )
+                if not retry:
+                    emit("decoded", i + 1, len(bounds))
             del result, batch
 
     if cuda:

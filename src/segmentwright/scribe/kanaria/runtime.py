@@ -13,6 +13,7 @@ from pathlib import Path
 from ...media import require_ffmpeg
 from ...model_download import FIRERED_VAD_HASHES, locked_file
 from ..local.runtime import MODELS, atomic_json, digest, execute, home
+from ..progress import TranscriptionProgress
 
 PACKAGE = Path(__file__).parent
 MODEL = json.loads((PACKAGE / "model.json").read_text())
@@ -25,8 +26,10 @@ def root():
     return home() / "kanaria"
 
 
-def profile(*, previous=False):
+def profile(*, previous=False, before_progress=False):
     pins = [digest(PACKAGE / name) for name in ("model.json", "worker.py", "kanaria.lock")]
+    if before_progress:
+        pins[1] = "18762b1e1e8680a07041594669c24a1a54729bf3a1933eb522f5314bfefed7d9"
     if previous:
         # Compatible installations before the optional CPU thread argument.
         pins[1] = "285931207897ae9792cb37c319dedb099ac83a1947db67e83296fedc72a902eb"
@@ -53,6 +56,7 @@ def load_installation():
     if directory.parent != installs.resolve() or data["profile"] not in (
         profile(),
         profile(previous=True),
+        profile(before_progress=True),
     ):
         raise RuntimeError(f"Invalid or outdated Kanaria installation. Run: {INSTALL}")
     if not (directory / "env/bin/python").is_file():
@@ -75,6 +79,9 @@ def invoke(directory, job, output, timeout):
         ],
         log=output / "kanaria.log",
         timeout=timeout,
+        progress=TranscriptionProgress("Kanaria", job["bounds"])
+        if "bounds" in job and not job.get("probe")
+        else None,
     )
     return json.loads(result.read_text(encoding="utf-8"))
 

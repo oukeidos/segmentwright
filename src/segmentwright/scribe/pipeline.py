@@ -14,6 +14,7 @@ from ..vad import FireRedVadBackend
 from .cache import TranscriptCache, TranscriptCacheKey
 from .config import AppConfig, resolve_openrouter_api_key, validate_config
 from .openrouter import AsrRequest, OpenRouterTranscriber
+from .progress import detail
 from .result import ScribeResult
 from .transcript_chunks import validate_transcript_chunks_payload, write_transcript_chunks
 from .workdir import cleanup_stale_temp_workdirs, temporary_artifacts_dir
@@ -86,6 +87,7 @@ def transcribe(config: AppConfig) -> ScribeResult:
     write_json(config.artifacts_dir / "run_config.json", build_run_config(config))
 
     normalized_wav = config.artifacts_dir / "source.wav"
+    detail("OpenRouter", "preparing audio...")
     normalize_to_wav(config.input_path, normalized_wav)
     source_id = hash_file(normalized_wav)
     duration_sec = probe_duration(normalized_wav)
@@ -100,6 +102,7 @@ def transcribe(config: AppConfig) -> ScribeResult:
         },
     )
 
+    detail("OpenRouter", "detecting speech and planning chunks...")
     vad_backend = FireRedVadBackend(model_dir=model_dir, device=config.device)
     try:
         vad_result = vad_backend.detect(normalized_wav)
@@ -243,6 +246,7 @@ def transcribe_chunks(
                 "empty_text": text.strip() == "",
             }
         else:
+            detail("OpenRouter", f"transcribing chunk {index}/{len(chunks)}...")
             request = AsrRequest(
                 request_id=public_id,
                 audio_path=chunk.audio_path,
@@ -280,6 +284,8 @@ def transcribe_chunks(
         call_artifact["request"]["endpoint"] = route["endpoint"]
         call_artifact["request"]["request_profile"] = profile
         write_json(call_path, call_artifact)
+        action = "cache hit" if cached is not None else "transcribed"
+        detail("OpenRouter", f"chunk {index}/{len(chunks)} {action}")
         if calls is not None:
             calls.append(
                 {
