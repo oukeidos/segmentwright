@@ -6,10 +6,10 @@ An accurate transcript doesn't always make good subtitles. Speech recognizers ca
 
 Segmentwright separates transcription from subtitle layout and timing. Choose a recognizer for its text accuracy, then let Segmentwright split and align the subtitles locally against the recording.
 
-https://github.com/user-attachments/assets/081f1f20-3717-4947-8734-1b1eebb48663
+https://github.com/user-attachments/assets/20a19610-ba92-49d0-846f-fe860eecf832
 
 <p align="center">
-  <sub>The scrolling text is one manually reviewed Japanese paragraph with no timestamps. The subtitles below show Segmentwright’s original output, including line breaks and timing.</sub>
+  <sub>The scrolling text is a manually reviewed Japanese transcript without punctuation or timestamps. The subtitles below show Segmentwright’s original output, including line breaks and timing.</sub>
 </p>
 
 <p align="center">
