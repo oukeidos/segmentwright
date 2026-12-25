@@ -1,0 +1,92 @@
+"""Check timing replay separately from the subsequent search for better timings."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import segmentwright
+
+
+def test_replay_preserves_the_selected_assignment(tmp_path):
+    # The worker loads its language manifest at import.
+    (tmp_path / "chunks.json").write_text(json.dumps({"language": "es", "keys": ["1"]}))
+    root = Path(segmentwright.__file__).resolve().parents[1]
+    subprocess.run(
+        [sys.executable, "-B", str(Path(__file__).resolve())],
+        cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=str(root)),
+        check=True,
+    )
+
+
+def _exercise():
+    from segmentwright.speech_syntax._solver import retime_search as search
+    from segmentwright.speech_syntax._solver.observations import gz
+
+    original = [[100, 200], [300, 400]]
+    earlier = [[50, 150], [300, 400]]
+    later = [[150, 250], [300, 400]]
+
+    def offer(name, times):
+        return ({"id": name, "range": [0, 1]}, {0: times[0]})
+
+    chunk = SimpleNamespace(g={"M": original})
+    state = SimpleNamespace(c=chunk, opts=[offer("selected", later)], holes=[], claims={})
+    gz(search.units("1", "A"), {"times": later})
+    gz(search.trace("1", "A"), {"shift": {0: "selected"}})
+    gz(search.units("1", "S2"), {"times": later, "boundary": 1})
+
+    results = {}
+
+    def result(s, arm, times, moved, active, events, path, score, holes, info, stats):
+        results[arm] = (times, moved, [item["id"] for item in active], stats["paths"])
+        return {"times": times, "boundary": 1}
+
+    search.setup_events = lambda key: state
+    search.sources = search.missing = lambda *args: ([], [])
+    search.proposals = lambda *args: ([offer("extra", earlier)], [])
+    search.generate = search.narrow = lambda *args: []
+    search.p.scoretime = lambda *args: (0,)
+    search.result = result
+
+    # Rescoring favors an unselected original option and then the new proposal.
+    search.select = lambda s, es, times: ((times[0][0],), (), 1)
+    search.work("1")
+    assert results["S3R"] == (later, {0: "selected"}, ["selected"], 1)
+    assert results["P0"] == (earlier, {0: "extra"}, ["extra"], 3)
+
+    # A tie should preserve the original choice even when it is not first.
+    search.select = lambda *args: ((0,), (), 1)
+    search.work("1")
+    assert results["P0"] == (later, {0: "selected"}, ["selected"], 3)
+
+    # Check the entire reproduced result before optimizing any new proposal.
+    results.clear()
+    gz(search.units("1", "S2"), {"times": later, "boundary": 2})
+    with pytest.raises(RuntimeError, match="replay mismatch"):
+        search.work("1")
+    assert set(results) == {"S3R"}
+
+    # Equal timestamps alone do not identify which observation moved a character.
+    state.opts = [offer("other", later)]
+    with pytest.raises(ValueError, match="Missing"):
+        search._replay_assignment(state, "1")
+    state.opts = [offer("selected", earlier)]
+    with pytest.raises(ValueError, match="Missing"):
+        search._replay_assignment(state, "1")
+    state.opts = [offer("selected", later), offer("selected", later)]
+    with pytest.raises(ValueError, match="Ambiguous"):
+        search._replay_assignment(state, "1")
+
+    gz(search.units("1", "A"), {"times": original})
+    gz(search.trace("1", "A"), {"shift": {}})
+    assert search._replay_assignment(state, "1") == (original, {}, [])
+
+
+if __name__ == "__main__":
+    _exercise()

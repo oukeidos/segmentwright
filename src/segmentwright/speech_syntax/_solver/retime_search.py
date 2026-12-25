@@ -8,6 +8,24 @@ from .timeline import result, select
 from .timeline_files import clean, trace, units
 
 
+def _replay_assignment(s, k):
+    """Recover the exact timing choice used by timeline.frozen."""
+    times = readgz(units(k, "A"))["times"]
+    shift = readgz(trace(k, "A"))["shift"]
+    expected = {int(i): source for i, source in shift.items()}
+    match = None
+    for candidate in p.assignments(s.c, s.opts):
+        T, moved, _ = candidate
+        if moved != expected or clean(T) != times:
+            continue
+        if match is not None:
+            raise ValueError(f"Ambiguous timing assignment for chunk {k}")
+        match = candidate
+    if match is None:
+        raise ValueError(f"Missing timing assignment for chunk {k}")
+    return match
+
+
 def work(k):
     s = setup_events(k)
     c = s.c
@@ -16,10 +34,8 @@ def work(k):
     holes = p.union(s.holes + mis)
     new, review = proposals(s, clocks, holes)
     opts = sorted(s.opts + new, key=lambda x: x[0]["range"])
-    readgz(units(k, "A"))
-    readgz(trace(k, "A"))
 
-    def run(arm, ref=None):
+    def run(arm, assignments, ref=None):
         start = time.perf_counter()
         best = None
         bestkey = None
@@ -31,7 +47,7 @@ def work(k):
         oldholes = holes if retime else s.holes
         if ref:
             prior = quality(ref["times"], clocks, mis)
-        for T, moved, active in p.assignments(c, opts if retime else s.opts):
+        for T, moved, active in assignments:
             d = dict(choices=[x["id"] for x in active])
             log.append(d)
             if ref:
@@ -92,5 +108,8 @@ def work(k):
             )
         )
 
-    r = run("S3R")
-    run("P0", r)
+    # Boundary scoring changes after A. Only P0 may change the timing assignment.
+    replay = run("S3R", [_replay_assignment(s, k)])
+    if replay != readgz(units(k, "S2")):
+        raise RuntimeError(f"Timing replay mismatch for chunk {k}")
+    run("P0", p.assignments(c, opts), replay)

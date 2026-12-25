@@ -158,7 +158,6 @@ def derive(k):
         solve9.work(k, ["a"])
         select14.work(k)
         solve14.work(k)
-        assert env8.readgz(env14.units(k, "S3R")) == env8.readgz(env14.units(k, "S2"))
         project14.correct(k, "P0")
         clock15.work(k)
         c, _ = env8.fresh(k)
