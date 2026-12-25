@@ -34,6 +34,7 @@ from .config import (
 from .logging_utils import configure_logging
 from .pipeline import run_pipeline
 from .prompts import PLAIN_TRANSCRIPT_PROMPT_PRESET, PROMPT_PRESETS, SUBTITLE_LINES_PROMPT_PRESET
+from .subtitle_spec import SUBTITLE_STYLES
 from .workdir import cleanup_stale_temp_workdirs, temporary_artifacts_dir
 
 
@@ -107,6 +108,14 @@ def run_validated_pipeline(config: AppConfig) -> int:
 
 def add_layout_arguments(parser: argparse.ArgumentParser) -> None:
     layout = parser.add_argument_group("Speech-syntax subtitle layout")
+    layout.add_argument(
+        "--subtitle-style",
+        choices=SUBTITLE_STYLES,
+        help=(
+            "Use standard (default, up to two lines and 7 seconds) or compact "
+            "(one line, 20 or 48 characters, up to 4 seconds). Individual flags override the style."
+        ),
+    )
     layout.add_argument(
         "--max-chars-per-line",
         type=int,
@@ -422,6 +431,7 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         if args.ja_classic_model_dir
         else None,
         speaker_markers=args.speaker_markers,
+        subtitle_style=args.subtitle_style,
         max_chars_per_line=args.max_chars_per_line,
         max_lines=args.max_lines,
         max_cps=args.max_cps,

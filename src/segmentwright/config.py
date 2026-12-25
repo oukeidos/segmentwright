@@ -113,6 +113,7 @@ class AppConfig:
     max_cue_duration: float | None = None
     strict_cps: bool = False
     save_analysis: Path | None = None
+    subtitle_style: str | None = None
 
     @property
     def source(self) -> str:
@@ -223,6 +224,7 @@ _SPEECH_ARTIFACTS = (
 def _validate_layout(config: AppConfig, *, transcript_language_pending: bool) -> None:
     if config.transcribe_only or config.segmentation not in (None, "speech-syntax"):
         for option in (
+            "subtitle_style",
             "max_chars_per_line",
             "max_lines",
             "max_cps",

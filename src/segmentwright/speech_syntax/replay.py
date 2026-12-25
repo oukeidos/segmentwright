@@ -43,6 +43,7 @@ def render_file(analysis: Path, output: Path, *, args: Namespace) -> None:
             artifacts_explicit=args.artifacts is not None,
             artifacts_dir=artifacts,
             speaker_markers=args.speaker_markers,
+            subtitle_style=args.subtitle_style,
             max_chars_per_line=args.max_chars_per_line,
             max_lines=args.max_lines,
             max_cps=args.max_cps,

@@ -16,21 +16,22 @@ class Language:
     width: int
     ms_per_character: int
     pack: str
+    compact_width: int
 
 
-# Two-line source subtitle profiles. Width includes speaker markers.
+# Standard and compact source subtitle widths. Width includes speaker markers.
 # Reading time and display width are independent of the aligner's token units.
 _PROFILES = (
-    Language("ja", "Japanese", False, 16, 100, "ja_gsd"),
-    Language("en", "English", True, 42, 50, "en_ewt"),
-    Language("ko", "Korean", True, 16, 83, "ko_kaist"),
-    Language("zh", "Mandarin Chinese", False, 16, 100, "zh_gsdsimp"),
-    Language("de", "German", True, 42, 50, "de_gsd"),
-    Language("fr", "French", True, 42, 50, "fr_gsd"),
-    Language("es", "Spanish", True, 42, 50, "es_ancora"),
-    Language("it", "Italian", True, 42, 50, "it_parlamint"),
-    Language("pt", "Portuguese", True, 42, 50, "pt_bosque"),
-    Language("nl", "Dutch", True, 42, 50, "nl_alpino"),
+    Language("ja", "Japanese", False, 16, 100, "ja_gsd", compact_width=20),
+    Language("en", "English", True, 42, 50, "en_ewt", compact_width=48),
+    Language("ko", "Korean", True, 16, 83, "ko_kaist", compact_width=20),
+    Language("zh", "Mandarin Chinese", False, 16, 100, "zh_gsdsimp", compact_width=20),
+    Language("de", "German", True, 42, 50, "de_gsd", compact_width=48),
+    Language("fr", "French", True, 42, 50, "fr_gsd", compact_width=48),
+    Language("es", "Spanish", True, 42, 50, "es_ancora", compact_width=48),
+    Language("it", "Italian", True, 42, 50, "it_parlamint", compact_width=48),
+    Language("pt", "Portuguese", True, 42, 50, "pt_bosque", compact_width=48),
+    Language("nl", "Dutch", True, 42, 50, "nl_alpino", compact_width=48),
 )
 LANGUAGES = {language.code: language for language in _PROFILES}
 CODES = tuple(LANGUAGES)

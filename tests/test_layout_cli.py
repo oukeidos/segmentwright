@@ -9,6 +9,7 @@ import pytest
 
 from segmentwright import cli, subtitle_spec
 from segmentwright.config import resolve_segmentation, validate_config
+from segmentwright.languages import CODES
 
 pytestmark = pytest.mark.usefixtures("isolated_settings")
 
@@ -50,7 +51,14 @@ def test_layout_and_analysis_are_opt_in(tmp_path):
 
 @pytest.mark.parametrize("mode", ["keep-lines", "llm", "ja-classic", None])
 @pytest.mark.parametrize(
-    "flags", [["--strict-cps"], ["--max-lines", "1"], ["--save-analysis", "x"]]
+    "flags",
+    [
+        ["--strict-cps"],
+        ["--max-lines", "1"],
+        ["--save-analysis", "x"],
+        ["--subtitle-style", "standard"],
+        ["--subtitle-style", "compact"],
+    ],
 )
 def test_layout_requires_speech_syntax(tmp_path, mode, flags):
     selected = ["--segmentation", mode] if mode else ["--transcribe-only"]
@@ -140,11 +148,11 @@ def replay(tmp_path, monkeypatch):
     monkeypatch.setitem(
         sys.modules, "segmentwright.speech_syntax.replay", SimpleNamespace(render_file=render_file)
     )
-    monkeypatch.setattr(cli, "build_config", lambda _: pytest.fail("Unexpected media job"))
     return render_file
 
 
-def test_render_uses_only_saved_analysis_and_output_options(tmp_path, replay):
+def test_render_uses_only_saved_analysis_and_output_options(tmp_path, replay, monkeypatch):
+    monkeypatch.setattr(cli, "build_config", lambda _: pytest.fail("Unexpected media job"))
     argv = ["render", "~/saved", "~/out.srt"]
     assert cli.main(argv) == 0
     assert replay.call_args.args == (tmp_path / "saved", tmp_path / "out.srt")
@@ -205,3 +213,66 @@ def test_render_rejects_wrong_schema_before_starting_workers(tmp_path, monkeypat
     monkeypatch.setattr(replay, "render_saved", lambda *a: pytest.fail("Unexpected search"))
     assert cli.main(["render", str(archive), str(output), "--overwrite"]) == 1
     assert output.read_text() == "previous result"
+
+
+@pytest.mark.parametrize("language", CODES)
+def test_subtitle_styles_per_language(tmp_path, language):
+    def resolve(*flags):
+        config = job(tmp_path, "--language", language, *flags)
+        return subtitle_spec.resolve_spec(config.language, config)
+
+    east_asian = language in {"ko", "ja", "zh"}
+    ms = 83 if language == "ko" else 100 if east_asian else 50
+    standard = resolve()
+    assert standard == resolve("--subtitle-style", "standard")
+    assert standard == (16 if east_asian else 42, ms, 2, 500, 7000, False)
+    assert resolve("--subtitle-style", "compact") == (
+        20 if east_asian else 48,
+        ms,
+        1,
+        500,
+        4000,
+        False,
+    )
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_subtitle_flags_override_style_in_either_order(tmp_path, first, replay):
+    style = ["--subtitle-style", "compact"]
+    flags = [
+        "--max-lines",
+        "2",
+        "--max-chars-per-line",
+        "24",
+        "--min-cue-duration",
+        "0.6",
+        "--max-cue-duration",
+        "6.25",
+        "--max-cps",
+        "12.5",
+        "--strict-cps",
+    ]
+    argv = style + flags if first else flags + style
+    cfg = job(tmp_path, *argv)
+    assert cfg.subtitle_style == "compact"
+    assert cli.main(["render", "~/saved", "~/out.srt", *argv]) == 0
+    for options in (cfg, replay.call_args.kwargs["args"]):
+        assert subtitle_spec.resolve_spec("ja", options) == (24, 80, 2, 600, 6250, True)
+    assert subtitle_spec.resolve_spec("zh", job(tmp_path, *style, "--max-lines", "2")) == (
+        20,
+        100,
+        2,
+        500,
+        4000,
+        False,
+    )
+
+
+def test_compact_uses_its_own_maximum_duration(tmp_path):
+    with pytest.raises(ValueError, match="--min-cue-duration"):
+        job(tmp_path, "--min-cue-duration", "5", "--subtitle-style", "compact")
+    with pytest.raises(ValueError, match="--subtitle-style"):
+        subtitle_spec.resolve_spec("ja", SimpleNamespace(subtitle_style="unknown"))
+    for parser in (cli.build_parser(), cli.build_render_parser()):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["in", "out.srt", "--subtitle-style", "unknown"])

@@ -201,8 +201,8 @@ def test_saved_speech_renders_without_media_or_models(tmp_path, monkeypatch, cap
     archive = tmp_path / "saved" / "data.gz"
     output = tmp_path / "original.srt"
     flags = [
-        "--max-lines",
-        "1",
+        "--subtitle-style",
+        "compact",
         "--max-chars-per-line",
         "15",
         "--min-cue-duration",
@@ -264,10 +264,25 @@ def test_saved_speech_renders_without_media_or_models(tmp_path, monkeypatch, cap
         _, _, text = cue.splitlines()
         assert len(text) <= 15
 
+    compact_dir = tmp_path / "compact"
+    assert (
+        main([*cmd, "--overwrite", "--artifacts", str(compact_dir), "--subtitle-style", "compact"])
+        == 0
+    )
+    compact = json.loads((compact_dir / "speech-syntax.json").read_text())
+    engine = compact["engine"]
+    assert engine["subtitle_style"] == "compact"
+    assert (engine["width"], engine["max_lines"], engine["max_ms"]) == (48, 1, 4000)
+    for chunk in compact["chunks"]:
+        assert "".join(cue["lines"][0] for cue in chunk["cues"]) == sample
+        for cue in chunk["cues"]:
+            assert len(cue["lines"]) == 1 and len(cue["lines"][0]) <= 48
+            assert 500 <= cue["end_ms"] - cue["start_ms"] <= 4000
     diag = tmp_path / "diag"
     assert main([*cmd, "--overwrite", "--artifacts", str(diag)]) == 0
     assert output.read_bytes() != target.read_bytes()
     info = json.loads((diag / "speech-syntax.json").read_text())
+    assert info["engine"]["subtitle_style"] == "standard"
     assert info["engine"]["width"] == 42 and info["engine"]["max_lines"] == 2
     assert [c["offset_ms"] for c in info["chunks"]] == [0, 5000]
     assert (diag / "speakers.json").exists()

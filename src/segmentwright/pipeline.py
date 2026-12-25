@@ -59,7 +59,7 @@ from .retry import (
     plan_retry_split,
 )
 from .srt import SrtCue, build_final_assembly_report, format_srt, stabilize_cues
-from .subtitle_spec import resolve_spec
+from .subtitle_spec import resolve_spec, subtitle_style
 from .transcript import Transcript, TranscriptionResult, parse_plain_text_transcript
 from .transcript_chunks import (
     TranscriptChunkModel,
@@ -1130,6 +1130,7 @@ def export_editor(
                 info,
                 language=profile.code,
                 udmono_pack=profile.pack,
+                subtitle_style=subtitle_style(config),
                 width=layout.standard,
                 max_lines=layout.max_lines,
                 min_ms=layout.min_ms,
@@ -2795,6 +2796,9 @@ def build_run_config_report(
         "response_format": config.response_format,
         "segmentation": None if config.transcribe_only else config.segmentation,
         "requested_segmentation": config.requested_segmentation,
+        "subtitle_style": subtitle_style(config)
+        if config.segmentation == "speech-syntax" and not config.transcribe_only
+        else None,
         "subtitle_layout": resolve_spec(config.language, config)._asdict()
         if config.segmentation == "speech-syntax" and not config.transcribe_only
         else None,

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Choose `--subtitle-style standard` (the existing default) or `--subtitle-style compact` for single-line cues up to four seconds long. Both the initial job and `render` accept individual layout overrides.
 - Set line width, line count, reading speed and cue duration in `speech-syntax`. Use `--strict-cps` to enforce the reading speed limit.
 - Save a reusable analysis with `--save-analysis FILE`. Run `segmentwright render FILE OUTPUT.srt` to try new layouts on the CPU without the recording or another model run.
 

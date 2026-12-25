@@ -211,18 +211,26 @@ Gemini requests plain text for `speech-syntax` and `llm`, and JSON lines for `ke
 ### Reuse speech analysis for different subtitle layouts
 
 With the default `speech-syntax` editor, save the analysis once and generate a
-separate SRT for each layout. For example, to produce a standard version, a
-narrower two-line version and a single-line version of an English recording, run
+separate SRT for each layout. Choose a style with `--subtitle-style`.
+
+| Style | Lines per cue | Characters per line (ko, ja, zh) | Characters per line (other languages) | Cue duration |
+| --- | ---: | ---: | ---: | --- |
+| `standard` (default) | 1–2 | 16 | 42 | 0.5–7 s |
+| `compact` | 1 | 20 | 48 | 0.5–4 s |
+
+Both styles use the same reading speed target for each language. Compact
+keeps the subtitle on one line, so cues may change more often in fast dialogue.
 
 ```bash
 segmentwright talk.mp4 standard.srt --language en --asr cohere --save-analysis talk.sw.gz
-segmentwright render talk.sw.gz narrow.srt --max-chars-per-line 32 --max-lines 2
-segmentwright render talk.sw.gz single.srt --max-chars-per-line 36 --max-lines 1 --max-cps 18
+segmentwright render talk.sw.gz compact.srt --subtitle-style compact
+segmentwright render talk.sw.gz narrow.srt --subtitle-style compact --max-chars-per-line 36
 ```
 
-You can pass the same layout flags to the initial subtitle job. Each render
-starts from the saved source language's [defaults](docs/SPEECH_SYNTAX.md#layout-options),
-so repeat any custom settings you want to keep. The CPU recalculates line
+You can pass the same flags to the initial subtitle job. Individual [layout
+options](docs/SPEECH_SYNTAX.md#layout-options) override the style in any order.
+Each render defaults to `standard`, so repeat any style and custom settings
+you want to keep. The CPU recalculates line
 breaks, cue grouping and display times. It reuses the transcript, speaker
 decisions, timing evidence and syntax. Rendering needs the installed editor
 libraries but no media file, model weights, API key or GPU.
@@ -543,11 +551,12 @@ checks speaker changes. For a per-cue record of those decisions, use
 | --- | --- |
 | `--segmentation` | Choose `speech-syntax` (default), `llm`, `keep-lines` or `ja-classic` (Japanese only). |
 | `--save-analysis FILE` | Save reusable speech and syntax data along with a successful SRT job. Use [`segmentwright render`](#reuse-speech-analysis-for-different-subtitle-layouts) for subsequent layouts. |
+| `--subtitle-style` | Choose `standard` (default) or `compact` for single-line subtitles. |
 | `--max-chars-per-line N` | Maximum source characters per displayed line, including spaces and dialogue markers. |
-| `--max-lines N` | One or two lines per cue. Defaults to two. |
+| `--max-lines N` | Override the style's line limit with one or two lines per cue. |
 | `--max-cps CPS` | Target maximum source characters per second. Fast speech can trigger a warning and a faster rate for that chunk. |
 | `--strict-cps` | Stop if the reading rate cannot be met. |
-| `--min-cue-duration SEC`, `--max-cue-duration SEC` | Minimum and maximum cue duration in seconds. Defaults to 0.5 and 7. |
+| `--min-cue-duration SEC`, `--max-cue-duration SEC` | Override the style's minimum and maximum cue duration in seconds. |
 | `--ja-classic-model-dir` | Use a verified local Japanese bundle at this path with `--segmentation ja-classic`. |
 | `--speaker-markers`, `--no-speaker-markers` | Enable or disable two-speaker prefixes in the two editors’ SRT output. Enabled by default. |
 | `--resegmentation-model`, `--ollama-model` | Ollama model for local resegmentation. Default: `gemma4:12b`. |
@@ -558,7 +567,7 @@ checks speaker changes. For a per-cue record of those decisions, use
 | `--ollama-auto-pull` | Pull the configured Ollama model automatically if it is missing. |
 | `--ollama-start-timeout-sec` | Seconds to wait for an auto-started Ollama server. Default: `30`. |
 
-Analysis export and the six layout controls require `speech-syntax`. See
+Analysis export and the layout controls require `speech-syntax`. See
 [layout options](docs/SPEECH_SYNTAX.md#layout-options) for units and limits.
 
 With `--segmentation llm`, Segmentwright sends `think=false` and `num_ctx=4096` to Ollama. For

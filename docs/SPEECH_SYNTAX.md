@@ -205,7 +205,7 @@ and grammatical dependencies. It can move input line breaks. It joins input
 lines with a space except in Japanese and Mandarin. It preserves spaces inside
 a line. By default each cue uses one or two lines and lasts between 0.5 and 7 seconds.
 
-| Code | UDMono pack | Maximum characters per line | Target time per source character |
+| Code | UDMono pack | Standard characters per line (max) | Target time per source character |
 | --- | --- | ---: | ---: |
 | ko | ko_kaist | 16 | 83 ms |
 | ja | ja_gsd | 16 | 100 ms |
@@ -237,10 +237,23 @@ minimum cue duration or line width cannot be satisfied, check the input timing.
 ### Layout options
 
 Use these flags on the initial subtitle command or on `segmentwright render`.
-Each invocation takes unspecified values from the source language defaults above.
+The editor starts with the source language profile above and applies the selected
+style. Individual limits override that style regardless of argument order.
+Each render chooses its own style and limits, even when the original SRT used
+custom settings.
+
+- `standard` (default) allows two lines and 0.5–7 seconds per cue.
+- `compact` allows one line and 0.5–4 seconds per cue. The line can hold up
+  to 20 characters in Korean, Japanese and Mandarin or 48 in the other
+  supported languages. Each required speaker change starts a new cue.
+  This can produce frequent changes in fast exchanges.
+
+Both styles keep the source language's reading time target. The limits apply
+to the SRT text. A player can still wrap long lines to fit its display.
 
 | Option | Accepted values | Effect |
 | --- | --- | --- |
+| `--subtitle-style` | `standard` or `compact` | Set the starting width, line count and duration range. |
 | `--max-chars-per-line` | 1–255 | Count Unicode code points including spaces. Two-speaker layouts reserve space for the `- ` prefixes even if you hide them at export. |
 | `--max-lines` | 1 or 2 | In single-line mode a required speaker change starts a separate cue. |
 | `--max-cps` | 0.1–1000 | Count original characters, including spaces, without added dialogue prefixes. Round the time per character up to a whole millisecond. |
@@ -258,6 +271,7 @@ For example, save the default SRT and its analysis before trying tighter limits.
 
 ```bash
 segmentwright lecture.wav full.srt --asr cohere --language ja --save-analysis lecture.sw.gz
+segmentwright render lecture.sw.gz compact.srt --subtitle-style compact
 segmentwright render lecture.sw.gz short.srt --max-chars-per-line 14 --max-cue-duration 4
 segmentwright render lecture.sw.gz fixed.srt --min-cue-duration 0.6 --max-cps 12 --strict-cps
 ```
