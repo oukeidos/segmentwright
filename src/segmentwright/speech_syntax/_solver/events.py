@@ -132,6 +132,10 @@ def initial(c, G, base):
     rows = observe(c, base)
     events = sites(c, G, base)
     viable = [i for i in c.Z if speech5.legal_text(c.t, i) and i not in c.denied]
+    # A mandatory turn needs a legal break with text on both sides, just as
+    # endpoints() requires. Keep the raw observations for optional review.
+    pos = letters(c)
+    supported = {i for i in viable if pos and pos[0] < i <= pos[-1]}
     refs = defaultdict(lambda: defaultdict(list))
     for r in rows:
         if r["single"] or len(r["indices"]) < 2:
@@ -158,6 +162,14 @@ def initial(c, G, base):
         )
         if L > U:
             L, U = (0, len(c.t))
+        # Local time anchors can move during replay. Only static text constraints
+        # determine whether a corroborated turn is mandatory.
+        e["hard_points"] = (
+            [i for i in e["both"] if i in supported]
+            if e["M"] and e["D"] and not e["no_side"]
+            else []
+        )
+        e["hard"] = bool(e["hard_points"])
         e["anchors"] = [L, U]
         e["points"] = [i for i in viable if L <= i <= U]
         e["local"] = [i for i in e["points"] if i in e["pool"] or i in e["side"]]

@@ -42,6 +42,7 @@ def reliability(r):
 def temporal(c, rows, events):
     T = c.g["M"]
     pos = letters(c)
+    turns = [e for e in events if e["hard"]]
     claims = defaultdict(list)
     ambiguous = defaultdict(list)
     for x in rows:
@@ -90,8 +91,7 @@ def temporal(c, rows, events):
             partners=[x["id"] for x in nearby],
         )
         audit.append(u)
-        turns = [e for e in events if e["M"] and e["D"] and e["both"] and (not e["no_side"])]
-        if any(ix[0] < p <= ix[-1] for e in turns for p in e["both"]):
+        if any(ix[0] < p <= ix[-1] for e in turns for p in e["hard_points"]):
             u["state"] = "across_verified_switch"
             continue
         if opposing or other or (not active):
@@ -145,9 +145,9 @@ def temporal(c, rows, events):
         for e in turns:
             if not lo <= e["h"] <= hi:
                 continue
-            if max(e["both"]) <= ix[0]:
+            if max(e["hard_points"]) <= ix[0]:
                 lo = max(lo, e["b"])
-            if min(e["both"]) > ix[-1]:
+            if min(e["hard_points"]) > ix[-1]:
                 hi = min(hi, e["a"])
         left_index = bisect_left(pos, ix[0])
         h = bisect_right(pos, ix[-1])
@@ -292,7 +292,7 @@ def variants(c, e, rows, ends, moved):
         x, y, left_index, r, sil = ends[i]
         if x in moved and moved.get(x) == moved.get(y):
             continue
-        if hard and i not in both:
+        if hard and i not in e["hard_points"]:
             continue
         e["offered"] += 1
         lc = L.get((x, "cohere"), 0)

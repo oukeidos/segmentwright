@@ -151,7 +151,7 @@ def proposals(s, clocks, holes):
             ),
         )
         report.append(q)
-        if any(ix[0] < i <= ix[-1] for e in s.groups if e["hard"] for i in e["both"]):
+        if any(ix[0] < i <= ix[-1] for e in s.groups if e["hard"] for i in e["hard_points"]):
             q["state"] = "hard"
             continue
         f = bisect_left(s.pos, ix[0])
@@ -163,9 +163,9 @@ def proposals(s, clocks, holes):
         for e in s.groups:
             if not e["hard"] or not a <= e["h"] <= b:
                 continue
-            if max(e["both"]) <= ix[0]:
+            if max(e["hard_points"]) <= ix[0]:
                 a = max(a, e["b"])
-            if min(e["both"]) > ix[-1]:
+            if min(e["hard_points"]) > ix[-1]:
                 b = min(b, e["a"])
         parts = p.subtract(p.inside(s.c, a, b), holes)
         match = interpolate(ix, parts, T)

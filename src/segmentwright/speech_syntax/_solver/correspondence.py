@@ -52,13 +52,11 @@ def evidence(c, e, rows):
         right.pop(k)
     L = {i for i, s in left if left[i, s] >= 2}
     U = {i for i, s in right if right[i, s] >= 2}
-    strong = e["M"] and e["D"] and bool(e["both"]) and (not e["no_side"])
     Q = e["silent"]
     W = b - a
     rest = Q >= 580 or (W >= 900 and Q >= 300) or (W >= 320 and Q >= 180 and (e["J"] >= 2))
     words = bool(e["both"] or (L and U and (max(L) < min(U))))
     e.update(
-        hard=strong,
         rest=rest,
         words=words,
         obs=sorted(refs),
