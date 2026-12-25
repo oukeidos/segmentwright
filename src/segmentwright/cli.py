@@ -40,6 +40,10 @@ from .workdir import cleanup_stale_temp_workdirs, temporary_artifacts_dir
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] in (["setup"], ["doctor"]):
+        from .setup import manage
+
+        return manage(argv[0], argv[1:])
     if argv[:2] == ["models", "asr"]:
         from .scribe.local_management import integrated_main
 
@@ -181,7 +185,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="Generate aligned SRT subtitles or a reusable transcript.",
         epilog=(
             "Run segmentwright render --help to reuse a saved analysis, or "
-            "segmentwright models --help for local model management."
+            "segmentwright setup --help to install components, segmentwright doctor --help "
+            "to check them, or segmentwright models --help for local model management."
         ),
     )
     asr.add_arguments(parser)

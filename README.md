@@ -18,7 +18,45 @@ https://github.com/user-attachments/assets/20a19610-ba92-49d0-846f-fe860eecf832
 
 The default [speech and syntax editor](docs/SPEECH_SYNTAX.md) uses publicly available models for all ten languages. It checks speaker changes and grammatical boundaries to decide which words belong on each line, when to change screens and how long to show each cue. By default, you get a single SRT file.
 
-[Installation](#installation) · [Usage](#usage) · [Segmentation and alignment](#segmentation-and-alignment) · [Tips](#tips)
+[Installation](#installation) · [Source languages](#source-languages) · [Usage](#usage) · [Segmentation and alignment](#segmentation-and-alignment) · [Tips](#tips)
+
+## Installation
+
+On **Linux x86_64**, install [uv](https://docs.astral.sh/uv/) and FFmpeg.
+Make sure `ffmpeg` and `ffprobe` are on your `PATH`. The installer uses uv
+to get Python 3.12. By default it targets an NVIDIA GPU with CUDA and native
+bfloat16 support.
+
+```bash
+git clone https://github.com/oukeidos/segmentwright.git
+cd segmentwright
+./install
+source .venv/bin/activate
+segmentwright input.mp4 english.srt --asr cohere --language en
+```
+
+`./install` creates the environment, installs local Cohere transcription and
+the default editor for all ten languages, then verifies the setup. Allow
+about 11.2 GB for the model files, plus space for Python environments and
+download caches. Run `./install --dry-run` to preview your selection.
+Installation needs an internet connection. The example processes your media
+locally without an API key. Activate the environment again in each new shell.
+
+**CPU only** — After cloning, use these commands in the checkout. Include
+`--device cpu` on each job.
+
+```bash
+./install --device cpu
+source .venv/bin/activate
+segmentwright input.mp4 english.srt --asr cohere --language en --device cpu
+```
+
+To install fewer syntax packs, repeat `--language`, for example
+`./install --language en --language ja`. To check an existing installation,
+run `segmentwright doctor` or `segmentwright doctor --device cpu`.
+
+See the [installation guide](docs/INSTALLATION.md) for additional recognizers,
+other editors, model checks, cache locations and manual installation.
 
 ## Source languages
 
@@ -41,12 +79,11 @@ language or supply a missing one.
 | Portuguese | `pt` | Cohere, Granite |
 | Dutch | `nl` | Cohere |
 
-The [default editor](docs/SPEECH_SYNTAX.md) needs the matching syntax pack
-even with saved transcripts. After setup, add one or more languages to an
-existing installation with the following commands.
+If you installed a subset, add languages with `setup`. The default editor
+needs the matching syntax pack even with saved transcripts.
 
 ```bash
-python -m segmentwright.speech_syntax.text_models --language ko --language zh
+segmentwright setup --language ko --language zh
 segmentwright recording.wav korean.srt --asr cohere --language ko
 ```
 
@@ -56,71 +93,22 @@ source language for editing. Gemini and OpenRouter support depends on the
 provider and selected model. No fallback to another service occurs for an
 unsupported local language.
 
-
-## Installation
-
-Install Python 3.12, [uv](https://docs.astral.sh/uv/) and FFmpeg. Check that `ffmpeg` and `ffprobe` are on your `PATH`. For a CPU-only installation, use the [CPU instructions](docs/SPEECH_SYNTAX.md#1-install-the-main-environment) in place of the GPU setup below. For the default CUDA setup, run these commands from a Linux shell.
-
-```bash
-git clone https://github.com/oukeidos/segmentwright.git
-cd segmentwright
-uv sync --locked --extra ja
-source .venv/bin/activate
-segmentwright --list-asr
-```
-
-The `ja` extra supplies shared dependencies for **all ten languages**. Keep it when resyncing the environment. Activate the environment again in each new shell. Before generating subtitles, set up the engine you plan to use.
-
-- **Default for every language** — Follow the [speech and syntax setup guide](docs/SPEECH_SYNTAX.md) to install and verify the public audio and text models. Use Linux x86_64 with a CUDA GPU supporting native bfloat16, or choose `--device cpu`. Install the full local Scribe Cohere worker even for a saved transcript. This engine works without Ollama or the private Japanese bundle.
-- **Standalone alignment or local LLM** — Set up the [standalone aligner](#standalone-alignment) for `keep-lines` or `llm`.
-- **Classic Japanese editor** — Follow the [Japanese installation guide](docs/JAPANESE.md#install-on-linux). Only this engine needs a private bundle.
-
-Choose how to provide the transcript. With `--transcribe-only`, you can skip the subtitle engine setup.
-
-- **Gemini** is the default. Set `GEMINI_API_KEY` or `GOOGLE_API_KEY` in `~/.segmentwright/.env`. Gemini and OpenRouter send audio to a provider and may incur charges.
-- **Saved transcript** users can skip API keys with `--transcript FILE`.
-- **Local transcription** needs a [worker](#local-transcription).
-
-<details>
-<summary>API key files and OpenRouter settings</summary>
-
-To create an API key file on Linux or macOS, run the following once. Edit the file to add your key.
-
-```bash
-mkdir -p ~/.segmentwright
-test -e ~/.segmentwright/.env || cp .env.example ~/.segmentwright/.env
-chmod 600 ~/.segmentwright/.env
-```
-
-On Windows PowerShell use the following commands.
-
-```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.segmentwright"
-if (-not (Test-Path "$env:USERPROFILE\.segmentwright\.env")) {
-    Copy-Item .env.example "$env:USERPROFILE\.segmentwright\.env"
-}
-```
-
-On shared machines, restrict this file to your user account with your operating system's normal file
-permission tools.
-
-OpenRouter sends audio to the selected provider and may incur charges. The CLI queries
-model metadata to select transcription or chat. Set `OPENROUTER_API_KEY` in your shell or
-`~/.segmentwright/.env`. The shell wins, followed by that file and then the previous
-`~/.segmentwright-scribe/.env`. An explicit `--env-file` replaces both default files.
-Use `--openrouter-api-key-env NAME` for a different variable name. Keep keys out of command
-arguments. `--openrouter-base-url` changes the destination of both credentials and audio.
-
-</details>
-
 ## Usage
 
-Choose one command. The first two use Gemini. The third works offline once the models are installed.
+Use `--asr cohere` for local transcription. To reuse a [saved transcript](#transcribe-once-and-reuse-the-text),
+supply `--transcript FILE`. Both options work without API keys after setup.
 
 ```bash
-segmentwright input.mp4 japanese.srt
-segmentwright input.mkv english.srt --language en
+segmentwright input.mp4 japanese.srt --asr cohere --language ja
 segmentwright input.wav aligned.srt --transcript transcript.json
+```
+
+**Omitting both options selects Gemini.** Gemini and OpenRouter send audio to
+a provider and may incur charges. [Configure an API key](docs/INSTALLATION.md#api-key-files)
+before using either service.
+
+```bash
+segmentwright input.mkv english.srt --language en
 ```
 
 | Option | When to use it |
@@ -134,28 +122,22 @@ segmentwright input.wav aligned.srt --transcript transcript.json
 
 ### Local transcription
 
-For local subtitles in any supported language, follow the [speech and syntax setup](docs/SPEECH_SYNTAX.md). The default editor and Cohere use CUDA unless you request CPU inference.
+The default installation includes Cohere. To add a local recognizer,
+install it once with `setup` and select it again on each job.
 
 ```bash
-segmentwright input.mp4 english.srt --language en --asr cohere
-segmentwright input.mp4 japanese.srt --language ja --asr cohere --device cpu
+segmentwright setup --asr granite
+segmentwright input.mp4 english.srt --asr granite --language en
 ```
+
+See [local recognizers](docs/INSTALLATION.md#local-recognizers) for device
+requirements and Japanese options.
 
 Progress appears on standard error by default. Each local preset reports model loading, the
 active chunk or batch, and each completed chunk with its audio time range and elapsed time.
 Cohere and Haas process chunks in batches, so several completion lines can appear together.
 Retries keep the original chunk number. A cache hit skips decoding and reports the number of
 reused chunks. The default editor then reports eight steps from alignment through final validation.
-
-For Japanese CPU transcription with the [standalone aligner](#standalone-alignment), install the Kanaria worker.
-
-```bash
-segmentwright models asr install kanaria
-segmentwright models asr doctor kanaria
-segmentwright input.mp4 local.srt --asr kanaria --segmentation keep-lines --device cpu
-```
-
-For CUDA transcription use `--asr cohere`, `--asr granite` or `--asr haas-ja` with `--device auto` or `--device cuda`.
 
 <details>
 <summary>All transcript sources and examples</summary>
@@ -243,50 +225,23 @@ chunk times only and still requires the media and analysis models.
 
 ### Standalone alignment
 
-For `keep-lines` and `llm`, install the default Cohere worker from the checkout.
+To align an existing transcript without changing its line breaks, install
+the standalone aligner and select `keep-lines` for the job.
 
 ```bash
-uv venv --allow-existing --python 3.12 .venv/alignment-runtimes/cohere
-uv pip install --python .venv/alignment-runtimes/cohere/bin/python -r requirements-cohere.txt
+segmentwright setup --segmentation keep-lines
+segmentwright input.mp4 aligned.srt --transcript transcript.json --segmentation keep-lines
 ```
 
-For `llm`, also install [Ollama](https://ollama.com/) and run `ollama pull gemma4:12b`. Segmentwright can start the local server if needed. It only downloads an Ollama model on request.
+For local splitting, use `segmentwright setup --segmentation llm`, install
+[Ollama](https://ollama.com/) and pull the model separately. See
+[standalone alignment](docs/INSTALLATION.md#standalone-alignment) for
+the Ollama command and the Cohere, Parakeet and Nemotron options.
 
-For `keep-lines` and `llm`, forced alignment finds where the supplied words occur in the recording. Cohere Transcribe 2.0 is the default for all ten languages. Timing repair checks suspect edges and can delay a premature start when speech resumes after a pause. Use `--no-repair` to skip those corrections. Model decoding and SRT stabilization still run.
-
-<details>
-<summary>Alignment backends, downloads and upgrades</summary>
-
-| Language | Code | Default alignment model | Legacy Parakeet |
-| --- | --- | --- | --- |
-| Japanese | `ja` | Cohere Transcribe 2.0 2B | `nvidia/parakeet-tdt_ctc-0.6b-ja` |
-| English | `en` | Cohere Transcribe 2.0 2B | `nvidia/parakeet-ctc-0.6b` |
-| Other supported languages | `ko zh de fr es it pt nl` | Cohere Transcribe 2.0 2B | Unavailable |
-
-Legacy Parakeet is limited to Japanese and English. It derives line times from CTC token spans. Cohere and the experimental Nemotron Ultra V2 aligner also estimate boundaries with a learned model. Select with `--alignment-model cohere`, `parakeet` or `nemotron`.
-
-For an existing Cohere worker, rerun only the install command with that worker's interpreter.
-The pinned [Transformers revision](https://github.com/huggingface/transformers/commit/7e9e270f4cc745639346a7a334924d672c1866fd)
-restores characters encoded as multiple byte tokens during Japanese alignment. Workers on
-Transformers 5.27.0 need this update even after you run `uv sync` in the main environment.
-
-For the experimental Nemotron backend, install its companion runtime in a second worker environment.
-
-```bash
-uv venv --python 3.12 .venv/alignment-runtimes/nemotron
-uv pip install --python .venv/alignment-runtimes/nemotron/bin/python fugashi unidic-lite 'https://huggingface.co/17slever17/Nemotron-3.5-ForcedAligner-Ultra-V2/resolve/9c07ef0d53d33916f9ad57ce6765c9c20f4bf8e1/companion/dist/nemotron_fa_ultra-0.7.0-py3-none-any.whl'
-```
-
-`SEGMENTWRIGHT_COHERE_PYTHON` and `SEGMENTWRIGHT_NEMOTRON_PYTHON` can select existing worker
-interpreters. The corresponding `_MODEL` variables accept local checkpoint directories.
-Parakeet runs in the main environment with NeMo. All three backends use the selected device.
-
-The FireRedVAD model files are also downloaded automatically by default from Hugging Face
-(`FireRedTeam/FireRedVAD`) to `~/.cache/segmentwright/FireRedVAD/VAD`. Use
-`--no-firered-vad-auto-download` to disable this, or `--firered-vad-model-dir` to use a prepared
-local model directory.
-
-</details>
+Both engines use Cohere Transcribe 2.0 by default. Timing repair checks
+suspect edges and can delay a premature start after a pause. Use
+`--no-repair` to skip those corrections. Model decoding and SRT
+stabilization still run.
 
 ## Japanese subtitle editor
 
@@ -333,7 +288,7 @@ segmentwright input.mkv lines.srt --transcript transcript.json --segmentation ke
 segmentwright input.mkv split.srt --transcript transcript.json --segmentation llm
 ```
 
-The JSON keeps chunk times and line breaks. Export skips segmentation, alignment and SRT generation. Use `--cache-dir DIR` to reuse matching transcripts or `--artifacts DIR` to keep diagnostics, including Gemini token usage.
+The JSON keeps chunk times and line breaks. Export skips segmentation, alignment and SRT generation. For a minimal install, see [transcription only](docs/INSTALLATION.md#transcription-only-environment). Use `--cache-dir DIR` to reuse matching transcripts or `--artifacts DIR` to keep diagnostics, including Gemini token usage.
 
 <details>
 <summary>Transcript JSON format and chunk limits</summary>
@@ -412,8 +367,8 @@ For 0.2.x commands remove `--preset`. Use `--segmentation keep-lines` for the fo
 
 ### Upgrading from Scribe 0.7.1
 
-Run `uv sync --locked --extra ja` in the Segmentwright checkout. Keep any standalone Scribe environment separate
-to avoid overlapping console scripts. Both commands ship with Segmentwright 0.5.1.
+Run [the installer](#installation) in the Segmentwright checkout. Keep any standalone Scribe environment separate
+to avoid overlapping console scripts. Both commands ship with Segmentwright.
 The compatibility command still reads the original Scribe env file and writes JSON by default.
 
 | Scribe command | Unified command |
@@ -422,20 +377,6 @@ The compatibility command still reads the original Scribe env file and writes JS
 | `segmentwright-scribe in.wav out.json --model ID` | `segmentwright in.wav out.json --asr openrouter --openrouter-model ID --transcribe-only` |
 | `segmentwright-scribe in.wav out.json --preset NAME` | `segmentwright in.wav out.json --asr NAME --transcribe-only` |
 | `segmentwright-scribe local doctor --preset NAME` | `segmentwright models asr doctor NAME` |
-
-</details>
-
-<details>
-<summary>Transcription-only environment without the alignment packages</summary>
-
-For a separate source-only transcription environment without NeMo or the alignment packages,
-use the locked `transcription` dependency group. It installs dependencies only. Run the
-module from the checkout with Python 3.12 and FFmpeg installed.
-
-```bash
-UV_PROJECT_ENVIRONMENT=.venv-transcription uv sync --locked --only-group transcription
-PYTHONPATH=src .venv-transcription/bin/python -m segmentwright.cli input.wav out.json --asr openrouter --transcribe-only
-```
 
 </details>
 
@@ -623,7 +564,7 @@ Install FFmpeg and make sure both `ffmpeg` and `ffprobe` are available on `PATH`
 
 ### Gemini key is missing
 
-Check that `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set in `~/.segmentwright/.env`, or pass a
+See [API key files](docs/INSTALLATION.md#api-key-files). Check that `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set in `~/.segmentwright/.env`, or pass a
 different file with `--env-file`. `--transcript` mode does not need a Gemini key.
 
 ### Ollama model is missing
@@ -669,7 +610,7 @@ Omit `--cohere-batch-size` with a saved transcript or other ASR. For long audio 
   --max-chunk-sec 60
 ```
 
-To keep the default editor, follow the [CPU setup](docs/SPEECH_SYNTAX.md) and use `--device cpu`. To keep supplied line breaks instead, use the [standalone aligner](#standalone-alignment).
+To keep the default editor, follow the [CPU setup](#installation) and use `--device cpu`. To keep supplied line breaks instead, use the [standalone aligner](#standalone-alignment).
 
 ```bash
 .venv/bin/segmentwright input.mkv output.srt --segmentation keep-lines --device cpu

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..config import COHERE_MODEL
 from ..models import shared_cohere
+from ..setup_runtime import runtime_path
 from .base import AlignmentResult, LineSpan, TokenSpan
 from .lines import UnalignedLinesError
 
@@ -27,16 +28,15 @@ class TimestampBackend:
 
     def _runtime(self):
         runtime = Path(sys.prefix) / "alignment-runtimes" / self.name
-        worker_python = runtime / "bin" / "python"
-        python = os.environ.get(
-            f"SEGMENTWRIGHT_{self.name.upper()}_PYTHON",
-            str(worker_python) if worker_python.exists() else sys.executable,
-        )
+        worker_python = runtime_path(self.name)
+        override = os.getenv(f"SEGMENTWRIGHT_{self.name.upper()}_PYTHON")
+        python = str(worker_python) if override or worker_python.is_file() else sys.executable
         env = os.environ.copy()
         if runtime.is_dir():
-            env["PYTHONPATH"] = os.pathsep.join(
-                str(p) for p in (runtime / "lib", env.get("PYTHONPATH")) if p
-            )
+            if worker_python != runtime / "venv/bin/python":
+                env["PYTHONPATH"] = os.pathsep.join(
+                    str(p) for p in (runtime / "lib", env.get("PYTHONPATH")) if p
+                )
             if (runtime / "model").is_dir():
                 env.setdefault(f"SEGMENTWRIGHT_{self.name.upper()}_MODEL", str(runtime / "model"))
         if self.name == "cohere" and "SEGMENTWRIGHT_COHERE_MODEL" not in env:

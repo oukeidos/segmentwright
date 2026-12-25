@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from ..setup_runtime import runtime_path
 from . import text_models as models
 
 
@@ -41,17 +42,11 @@ def _worker(script: str, request: dict, device: str) -> dict:
         env["CUDA_VISIBLE_DEVICES"] = ""
     python = Path(sys.executable)
     if script == "text_ud.py":
-        base = Path.home() / ".cache/segmentwright"
-        cpu = base / "udmono/bin/python"
-        cuda = base / "udmono-cuda/bin/python"
-        # CUDA wheels also support CPU tensors. Never change the inference device.
-        default = cuda if device == "cuda" or (not cpu.exists() and cuda.is_file()) else cpu
-        path = os.getenv("SEGMENTWRIGHT_UDMONO_PYTHON")
-        python = Path(path).expanduser().absolute() if path else default
+        python = runtime_path("udmono", device=device)
         if not python.is_file() or not os.access(python, os.X_OK):
             raise FileNotFoundError(
-                f"Missing {device} UDMono Python at {python}. Install requirements-speech-text.txt "
-                f"with a {device} build of PyTorch there or set SEGMENTWRIGHT_UDMONO_PYTHON."
+                f"Missing {device} UDMono Python at {python}. Run segmentwright setup "
+                f"--device {device} or set SEGMENTWRIGHT_UDMONO_PYTHON."
             )
         models.verify(root, models.UDMONO, pack=request["pack"])
     else:

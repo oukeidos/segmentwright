@@ -313,25 +313,45 @@ The [training guide](ja-training.md) covers model interfaces, data preparation, 
 
 ## Install on Linux
 
-Use the repository lock file with Python 3.12. Install FFmpeg as described in the
-[main guide](../README.md#installation). Keep the audio libraries separate from the text model runtime.
-If you have installed [speech-syntax](SPEECH_SYNTAX.md), reuse its matching Cohere
-and MOSS libraries and add GiNZA below. For a fresh install, use separate empty
-targets for Cohere and MOSS. A prior installation needs
-the MOSS overlay and the external installation step below even if it already
-has the private bundle. The MOSS worker uses the locked host Torch and
-Tokenizers packages. Keep `--no-deps` on its overlay command.
-The editor reuses Fugashi and UniDic from the Japanese audio overlay.
-When upgrading, use a fresh MOSS target to avoid carrying over obsolete
-dictionary packages. The installer does not remove existing packages.
+Use the [Linux prerequisites](../README.md#installation) and a CUDA GPU
+with native bfloat16 support. The default installation covers Japanese
+through `speech-syntax`. Choose this optional editor only if you have the
+private `ja-integrated` bundle or access to its pinned release.
+
+For GitHub installation, sign in with the [GitHub CLI](https://cli.github.com/)
+using an account with read access to `oukeidos/segmentwright-models`.
+From a fresh checkout, run the following commands.
 
 ```bash
-uv sync --locked --extra ja
-uv pip install --python .venv/bin/python --target .venv/alignment-runtimes/cohere/lib -r requirements-ja-audio.txt
-uv pip install --python .venv/bin/python --no-deps --target .venv/alignment-runtimes/moss/lib -r requirements-ja-moss.txt
-uv venv --python 3.12 .venv/alignment-runtimes/ginza
-uv pip install --python .venv/alignment-runtimes/ginza/bin/python -r requirements-ja-ginza.txt
+gh auth status
+./install --segmentation ja-classic --github
+source .venv/bin/activate
+segmentwright doctor --segmentation ja-classic
 ```
+
+To add the editor to an existing environment, run
+`segmentwright setup --segmentation ja-classic --github`. For a local
+bundle, replace `--github` with `--source /path/to/ja-integrated-1.0.2`.
+If the pinned bundle is already installed, omit both options. Setup also
+prepares the shared audio models, GiNZA and Kanaria. Select
+`--segmentation ja-classic` on each subtitle job.
+
+### Manual runtime setup
+
+Skip this section after automatic setup. Otherwise follow the
+[CUDA environment](INSTALLATION.md#main-environment) and
+[editor audio library](INSTALLATION.md#editor-audio-libraries) steps.
+Reuse compatible Cohere and MOSS libraries from `speech-syntax`.
+Add GiNZA in a separate environment.
+
+```bash
+uv venv --python 3.12 .venv/alignment-runtimes/ginza
+uv pip install --python .venv/alignment-runtimes/ginza/bin/python --require-hashes -r src/segmentwright/runtime_specs/ginza.lock
+```
+
+Next, [install and verify the bundle and external dependencies](#install-the-private-model-bundle).
+Older installations with the private bundle still need MOSS and the
+isolated Kanaria worker.
 
 ## Licensing and installation scope
 
@@ -355,7 +375,8 @@ when setting up another machine.
 
 ## Install the private model bundle
 
-Use the offline instructions below if the pinned release is not yet available.
+For manual setup, name `ja-integrated` explicitly. Use the offline instructions
+below if the pinned release is unavailable.
 For a published private release, run these commands from the product checkout after
 setting up the runtimes. Install the
 [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login` if necessary.
@@ -370,12 +391,13 @@ gh auth status
 - `--github` uses the GitHub CLI login to fetch the exact release pinned by this product.
   It verifies file sizes and SHA-256 hashes before moving the bundle into the cache.
   A valid existing bundle is reused. An invalid one is left untouched and reported.
-- `--external` installs Cohere, Nemotron diarization, FireRedVAD, MOSS and the
+- With `ja-integrated`, `--external` installs Cohere, Nemotron diarization, FireRedVAD, MOSS and the
   isolated Kanaria worker. Existing verified installations are reused. For an
   outdated Kanaria environment run `segmentwright models asr install kanaria`.
   MOSS loads custom Python from the verified local snapshot using
   `trust_remote_code=True` offline. Keep the model cache read-only during use.
-- `models status` checks sizes. `models verify` checks SHA-256 with no downloads.
+- `models status ja-integrated` checks sizes. `models verify ja-integrated`
+  checks SHA-256 with no downloads.
   The bundle needs about 1.98 GiB and external weights about 6.08 GiB,
   plus Kanaria (about 274 MiB of models), dictionaries and Python packages.
   A completely offline machine must already have these files and the worker
@@ -401,7 +423,10 @@ installation. Never edit cached files in place. Custom destinations stay indepen
 ### Shared external weights
 
 `models install --external` can seed or reuse the shared cache for Cohere and Nemotron
-diarization. Existing Scribe installations can share weights through the unified CLI.
+diarization. On their own, `models install --external` and
+`models verify --external` cover shared public audio only. Include
+`ja-integrated` as shown above for the classic bundle and Kanaria.
+Existing Scribe installations can share weights through the unified CLI.
 Run the matching share command for each installed preset. New installations use the cache automatically.
 
 ```bash

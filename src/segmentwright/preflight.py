@@ -51,7 +51,7 @@ def run_preflight_checks(config: AppConfig) -> PreflightReport:
         )
         raise RuntimeError(
             f"Missing ML runtime dependencies before {context}: "
-            f"{missing}. Install product dependencies with `uv sync`."
+            f"{missing}. Run ./install" + (" --device cpu" if config.device == "cpu" else "")
         )
     local_asr = config.source if config.scribe and config.scribe.local else None
     editor = config.segmentation if not config.transcribe_only else None

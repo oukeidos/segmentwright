@@ -1,15 +1,1 @@
-# UDMono worker only. The main application uses a different Transformers release.
-# CUDA (default)
-# uv venv --python 3.12 ~/.cache/segmentwright/udmono-cuda
-# uv pip install --python ~/.cache/segmentwright/udmono-cuda/bin/python --torch-backend cu130 -r requirements-speech-text.txt
-# CPU
-# uv venv --python 3.12 ~/.cache/segmentwright/udmono
-# uv pip install --python ~/.cache/segmentwright/udmono/bin/python --torch-backend cpu -r requirements-speech-text.txt
-udmono==0.3.0
-torch==2.12.0
-transformers==5.6.0
-peft==0.19.1
-huggingface-hub==1.10.2
-tokenizers==0.22.2
-safetensors==0.7.0
-numpy==2.4.6
+-r src/segmentwright/runtime_specs/udmono.txt

@@ -1,6 +1,1 @@
-# Separate CPU environment for the Japanese parser.
-ginza==5.3.1
-ja-ginza==5.3.0
-spacy==3.8.21
-SudachiPy==0.6.11
-SudachiDict-core==20260723
+-r src/segmentwright/runtime_specs/ginza.txt

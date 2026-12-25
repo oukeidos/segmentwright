@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 
 from ..config import AppConfig
 from ..models import VERSION, require_model, verify_external
+from ..setup_runtime import runtime_path
 from ..subtitle_spec import Layout, resolve_spec
 from ..vad.base import VadSegment
 from .import_repair import reading_rate, required_ms
@@ -50,9 +51,8 @@ def engine_info() -> dict:
 
 def runtime_paths(config: AppConfig) -> dict[str, str]:
     model = require_model(config.integrated_model_dir)
-    base = Path(sys.prefix) / "alignment-runtimes"
-    cohere = Path(os.getenv("SEGMENTWRIGHT_JA_COHERE_LIB") or base / "cohere/lib").expanduser()
-    ginza = Path(os.getenv("SEGMENTWRIGHT_GINZA_PYTHON") or base / "ginza/bin/python").expanduser()
+    cohere = runtime_path("audio")
+    ginza = runtime_path("ginza")
     if not ginza.is_file() or not os.access(ginza, os.X_OK):
         raise ValueError(
             f"Missing Japanese parser environment at {ginza}. See requirements-ja-ginza.txt."
@@ -67,7 +67,7 @@ def runtime_paths(config: AppConfig) -> dict[str, str]:
         )
     from ..scribe.kanaria.runtime import load_installation
 
-    moss = base / "moss/lib"
+    moss = runtime_path("moss")
     if not (moss / "transformers").is_dir():
         raise ValueError("Missing Japanese audio review runtime. See requirements-ja-moss.txt.")
     paths = verify_external(config.firered_vad_model_dir)

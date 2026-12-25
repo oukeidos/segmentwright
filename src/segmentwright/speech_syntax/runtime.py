@@ -28,7 +28,7 @@ def check_layout_runtime() -> None:
     """The CPU layout workers run without any of the inference runtimes."""
     for name in ("numba", "regex"):
         if importlib.util.find_spec(name) is None:
-            raise RuntimeError(f"Speech layout requires {name}. Install the ja extra.")
+            raise RuntimeError(f"Speech layout requires {name}. Install the speech extra.")
 
 
 def runtime_paths(

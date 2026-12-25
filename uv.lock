@@ -2481,6 +2481,17 @@ ja = [
     { name = "tokenizers" },
     { name = "transformers" },
 ]
+speech = [
+    { name = "joblib" },
+    { name = "numba" },
+    { name = "numpy" },
+    { name = "regex" },
+    { name = "safetensors" },
+    { name = "scikit-learn" },
+    { name = "scipy" },
+    { name = "tokenizers" },
+    { name = "transformers" },
+]
 
 [package.dev-dependencies]
 transcription = [
@@ -2499,25 +2510,26 @@ requires-dist = [
     { name = "google-genai", specifier = ">=1.0.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "huggingface-hub", specifier = ">=0.23.0" },
-    { name = "joblib", marker = "extra == 'ja'", specifier = "==1.5.3" },
+    { name = "joblib", marker = "extra == 'speech'", specifier = "==1.5.3" },
     { name = "nemo-toolkit", extras = ["asr"] },
-    { name = "numba", marker = "extra == 'ja'", specifier = "==0.65.1" },
-    { name = "numpy", marker = "extra == 'ja'", specifier = "==2.4.6" },
+    { name = "numba", marker = "extra == 'speech'", specifier = "==0.65.1" },
+    { name = "numpy", marker = "extra == 'speech'", specifier = "==2.4.6" },
     { name = "pydantic", specifier = ">=2.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
-    { name = "regex", marker = "extra == 'ja'", specifier = ">=2025.7.34" },
+    { name = "regex", marker = "extra == 'speech'", specifier = ">=2025.7.34" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
-    { name = "safetensors", marker = "extra == 'ja'", specifier = "==0.7.0" },
-    { name = "scikit-learn", marker = "extra == 'ja'", specifier = "==1.9.0" },
-    { name = "scipy", marker = "extra == 'ja'", specifier = "==1.17.1" },
-    { name = "tokenizers", marker = "extra == 'ja'", specifier = "==0.22.2" },
+    { name = "safetensors", marker = "extra == 'speech'", specifier = "==0.7.0" },
+    { name = "scikit-learn", marker = "extra == 'speech'", specifier = "==1.9.0" },
+    { name = "scipy", marker = "extra == 'speech'", specifier = "==1.17.1" },
+    { name = "segmentwright", extras = ["speech"], marker = "extra == 'ja'" },
+    { name = "tokenizers", marker = "extra == 'speech'", specifier = "==0.22.2" },
     { name = "torch", specifier = ">=2.10,<3" },
     { name = "torchaudio", specifier = ">=2.10,<3" },
     { name = "torchcodec", specifier = ">=0.14,<1" },
-    { name = "transformers", marker = "extra == 'ja'", specifier = "==4.57.6" },
+    { name = "transformers", marker = "extra == 'speech'", specifier = "==4.57.6" },
 ]
-provides-extras = ["ja", "dev"]
+provides-extras = ["ja", "speech", "dev"]
 
 [package.metadata.requires-dev]
 transcription = [

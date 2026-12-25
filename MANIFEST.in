@@ -2,4 +2,5 @@ include CHANGELOG.md DISCLAIMER.md docs/JAPANESE.md docs/ja-training.md .env.exa
 include requirements-cohere.txt requirements-ja-audio.txt requirements-ja-ginza.txt requirements-ja-moss.txt
 include uv.lock uv.toml
 recursive-include tests *.py
-include docs/SPEECH_SYNTAX.md requirements-speech-text.txt
+include install docs/INSTALLATION.md docs/SPEECH_SYNTAX.md requirements-speech-text.txt
+include requirements-cpu.lock

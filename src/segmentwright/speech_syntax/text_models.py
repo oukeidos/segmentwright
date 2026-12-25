@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import sys
 from pathlib import Path
 
 from ..languages import LANGUAGES
@@ -143,7 +144,7 @@ def _verify(path: Path, expected: str) -> None:
         selection = f"--language {code}" if code else "--all"
         raise FileNotFoundError(
             f"Missing speech text model file {path}. "
-            f"Run python -m segmentwright.speech_syntax.text_models {selection}"
+            f"Run segmentwright setup {selection} (add --device cpu for CPU)."
         )
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -171,6 +172,8 @@ def _ensure(root: Path, model: str, packs: set[str], *, download: bool) -> None:
         if download and not path.exists() and not path.is_symlink():
             from huggingface_hub import hf_hub_download
 
+            if name.endswith(".safetensors"):
+                print(f"  Downloading {model}/{name} ...", file=sys.stderr, flush=True)
             hf_hub_download(
                 repo_id=model, filename=name, revision=REVISIONS[model], local_dir=root / model
             )

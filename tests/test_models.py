@@ -45,7 +45,7 @@ def test_install_verify_and_rediscover(bundle, capsys):
     (target / "clock.joblib").write_bytes(b"no")
     with pytest.raises(ValueError, match="Invalid model file"):
         models.verified_bytes(target, "clock.joblib")
-    assert models.cli(["verify"]) == 1
+    assert models.cli(["verify", models.MODEL]) == 1
     assert "SHA-256 mismatch" in capsys.readouterr().err
     assert models.cli(args) == 1  # never overwrite an existing cache, even a corrupt one
     assert (target / "clock.joblib").read_bytes() == b"no"

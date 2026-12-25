@@ -7,7 +7,7 @@ up without a GitHub login, the private Japanese bundle or Ollama.
 
 To change an existing layout from a saved analysis, skip model setup and
 [render another SRT](#layout-options). The CPU search uses the main Python
-environment with the `ja` extra for all ten source languages.
+environment with the `speech` extra for all ten source languages.
 
 **Initial analysis needs the full local Scribe Cohere worker even with `--transcript`.**
 The supplied transcript provides the words. The editor runs Cohere on short
@@ -16,8 +16,18 @@ alignment worker alone leaves this step unavailable.
 
 ## Install on Linux
 
-Use Linux x86_64, Python 3.12, [uv](https://docs.astral.sh/uv/),
-and FFmpeg. Put `ffmpeg` and `ffprobe` on `PATH`.
+Follow the [quick start](../README.md#installation). The checkout
+installer prepares this editor, local Cohere and all ten language packs.
+For an existing environment, use `segmentwright setup`. To limit the
+installation to selected packs, specify each language.
+
+```bash
+segmentwright setup --language ja --language en
+segmentwright doctor --language ja --language en
+```
+
+See [installation and model management](INSTALLATION.md) for CPU setup,
+manual installation and individual model checks.
 
 **CUDA is the default.** It requires an NVIDIA GPU with native bfloat16 support.
 `--device auto` selects CUDA for this editor and for local Cohere transcription.
@@ -32,155 +42,25 @@ release their worker before the next model starts. UDMono batches separate
 utterances in FP32 and masks padding at both convolution layers. Audio preparation,
 tokenization, search and Numba layout calculations still use the CPU.
 
-Run the commands below from the Segmentwright checkout. Installation downloads
-packages and model files. For a transcription-only job, see
-[`--transcribe-only`](../README.md#transcribe-once-and-reuse-the-text) instead.
-
-### 1. Install the main environment
-
-Use the `ja` extra for **all ten languages**. It pins the main text runtime.
-Pick one of these two setups in a fresh checkout.
-
-**CUDA**
-
-```bash
-export DEVICE=cuda
-uv sync --locked --extra ja
-source .venv/bin/activate
-ffmpeg -version
-ffprobe -version
-python - <<'PY'
-import torch
-import numba
-
-if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(including_emulation=False):
-    raise SystemExit("A CUDA GPU with native bfloat16 support is required")
-print(torch.cuda.get_device_name())
-print(numba.__version__)
-PY
-```
-
-**CPU-only installation**. This keeps PyTorch on the CPU index. Use these
-commands instead of `uv sync`, which installs the default GPU dependencies.
-
-```bash
-export DEVICE=cpu
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python --torch-backend cpu \
-  'torch==2.12.0' 'torchaudio==2.11.0' -e '.[ja]'
-source .venv/bin/activate
-python -c 'import numba, torch; print(torch.__version__); assert torch.version.cuda is None'
-```
-
 Numba caches the layout calculations after the first run. The editor needs
-no C++ build toolchain. In a new shell activate the environment and export
-`DEVICE=cuda` or `DEVICE=cpu` again for the installation commands below.
-The CLI takes its device from `--device`.
-
-### 2. Install the audio runtimes and public weights
-
-Cohere alignment and Nemotron diarization use one set of libraries. MOSS uses
-another. Install them into separate targets so that neither changes the main
-environment's Transformers version. Use clean targets on first installation.
-If you already have the matching libraries from `ja-classic`, reuse them.
-
-```bash
-uv pip install --python .venv/bin/python \
-  --target .venv/alignment-runtimes/cohere/lib -r requirements-ja-audio.txt
-uv pip install --python .venv/bin/python --no-deps \
-  --target .venv/alignment-runtimes/moss/lib -r requirements-ja-moss.txt
-```
-
-Install the isolated Scribe worker and check inference on your device.
-If `doctor` passes, skip the install command. CPU and CUDA installs share
-verified weights and use separate environments. CPU execution can reuse an
-existing CUDA installation when there is no dedicated CPU one.
-
-```bash
-segmentwright models asr install cohere --device "$DEVICE"
-segmentwright models asr doctor cohere --device "$DEVICE"
-segmentwright models install --external
-```
-
-The last command installs and verifies public Cohere, Nemotron diarization,
-MOSS and FireRedVAD files. The shared installer also provisions the Kanaria
-worker for the classic editor. You may see a Japanese bundle heading. Running
-`install --external` alone does not fetch or require that bundle. The MOSS
-snapshot includes executable model code. The worker loads its verified local
-copy offline. See the [third-party notices](../THIRD_PARTY_NOTICES.md#moss-model-code-and-weights).
-
-### 3. Install the syntax parser and text models
-
-UDMono needs a separate Transformers version. **Upgrading from the previous
-CPU parser** requires creating `udmono-cuda` for default GPU execution. Keep
-`udmono` for CPU use if you already have it. CPU jobs can also use the
-CUDA environment with GPU access disabled when the CPU environment is absent.
-The `SEGMENTWRIGHT_UDMONO_PYTHON` override takes priority over either path.
-A CPU-only PyTorch build cannot run CUDA jobs.
-
-```bash
-case "$DEVICE" in
-  cuda) parser_dir=~/.cache/segmentwright/udmono-cuda; backend=cu130 ;;
-  cpu)  parser_dir=~/.cache/segmentwright/udmono; backend=cpu ;;
-  *) echo "Set DEVICE to cuda or cpu first"; exit 1 ;;
-esac
-uv venv --allow-existing --python 3.12 "$parser_dir"
-uv pip install --python "$parser_dir/bin/python" \
-  --torch-backend "$backend" -r requirements-speech-text.txt
-.venv/bin/python -m segmentwright.speech_syntax.text_models --all
-```
-
-The [text model manifest](../src/segmentwright/speech_syntax/text_models.py)
-pins Kaname's multilingual punctuation model, language-specific UDMono packs,
-and the XLM-R large encoder. The installer fetches missing files and verifies SHA-256
-digests. A mismatched file stops installation. Keep the model directory
-structure intact so that UDMono can resolve its encoder offline.
-
-For a smaller download, replace `--all` with one or more options such as
-`--language ko --language de`. With no selection the installer keeps the original
-Japanese and English default. Adding a language reuses the common encoder.
-The editor uses word spans, part-of-speech tags and dependency heads. It skips
-the optional lemma dictionaries. See [third-party notices](../THIRD_PARTY_NOTICES.md#speech-and-syntax-editor)
-for upstream model and training data terms.
-
-### 4. Verify locally
-
-For a subset, use the same pack selection as above and loop over only the installed codes.
-These checks use the installed public files. They do not submit media to a
-transcription service. The checks verify model files, imports and device availability.
-Full model allocation and peak memory are tested only when you process audio.
-
-```bash
-python -m segmentwright.speech_syntax.text_models --verify --all
-python - <<'PY'
-import os
-from segmentwright.speech_syntax import audio, text
-
-print(audio.runtime_paths())
-from segmentwright.languages import CODES
-for language in CODES:
-    text.preflight(language, device=os.environ["DEVICE"])
-    print(language, "ready")
-PY
-```
-
-Use the checks above for this editor. The separate `models verify --external`
-command also checks the private `ja-classic` bundle.
+no C++ build toolchain. For a transcription-only job, see
+[`--transcribe-only`](../README.md#transcribe-once-and-reuse-the-text).
 
 ## Generate and review subtitles
 
 For a local test, use a recording and its [version 1 transcript](../README.md#transcribe-once-and-reuse-the-text).
+The examples use CUDA. For CPU inference, add `--device cpu` to each subtitle job.
 The JSON supplies `language`. If it omits this field, pass the corresponding `--language` code.
 
 ```bash
-segmentwright sample.wav sample.srt --transcript sample.json --device "$DEVICE"
+segmentwright sample.wav sample.srt --transcript sample.json
 ```
 
 To transcribe locally and generate English subtitles in a single run, use the
 Cohere worker you installed earlier.
 
 ```bash
-segmentwright input.mp4 english.srt --asr cohere --language en --device "$DEVICE"
+segmentwright input.mp4 english.srt --asr cohere --language en
 ```
 
 ### Memory and batch sizes
@@ -324,25 +204,6 @@ The `run/` directory can contain audio and transcript text. Keep it private.
 
 ## Locations and overrides
 
-| Component | Default | Override |
-| --- | --- | --- |
-| Scribe workers | `~/.local/share/segmentwright-scribe/local` | `SEGMENTWRIGHT_SCRIBE_LOCAL_HOME` or `XDG_DATA_HOME` |
-| Shared audio weights | `~/.cache/segmentwright/shared` | `SEGMENTWRIGHT_SHARED_MODEL_DIR` or `XDG_CACHE_HOME` |
-| Cohere and Nemotron libraries | `.venv/alignment-runtimes/cohere/lib` | `SEGMENTWRIGHT_JA_COHERE_LIB` |
-| MOSS libraries | `.venv/alignment-runtimes/moss/lib` | Relative to the active environment |
-| FireRedVAD weights | `~/.cache/segmentwright/FireRedVAD/VAD` | `--firered-vad-model-dir` |
-| UDMono interpreter (CUDA) | `~/.cache/segmentwright/udmono-cuda/bin/python` | `SEGMENTWRIGHT_UDMONO_PYTHON` |
-| UDMono interpreter (CPU) | `~/.cache/segmentwright/udmono/bin/python` | `SEGMENTWRIGHT_UDMONO_PYTHON` |
-| Text model root | `~/.cache/segmentwright/models/speech-text` | `SEGMENTWRIGHT_SPEECH_TEXT_MODELS` |
-| Layout code cache | Numba default | `NUMBA_CACHE_DIR` |
-
-Set overrides consistently in the shell during installation and use.
-`SEGMENTWRIGHT_COHERE_MODEL`, `SEGMENTWRIGHT_DIARIZATION_MODEL` and
-`SEGMENTWRIGHT_MOSS_MODEL` can point to verified local snapshots.
-For a custom FireRedVAD location, pass `--firered-vad-model-dir DIR` to both
-`models install --external` and subtitle jobs. Use `audio.runtime_paths(Path("DIR"))`
-in the check above after importing `Path` from `pathlib`. The separate
-`--cache-dir` option controls transcript reuse.
-
-For the older CUDA-only Japanese editor see
-[`ja-classic`](JAPANESE.md).
+See [locations and overrides](INSTALLATION.md#locations-and-overrides)
+for worker paths, the shared audio cache, FireRedVAD and syntax packs.
+For the older CUDA-only Japanese editor see [`ja-classic`](JAPANESE.md).

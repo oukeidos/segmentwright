@@ -1,0 +1,6 @@
+nemotron-fa-ultra @ https://huggingface.co/17slever17/Nemotron-3.5-ForcedAligner-Ultra-V2/resolve/9c07ef0d53d33916f9ad57ce6765c9c20f4bf8e1/companion/dist/nemotron_fa_ultra-0.7.0-py3-none-any.whl
+torch==2.12.0
+soundfile==0.13.1
+regex==2026.12.23
+fugashi==1.5.2
+unidic-lite==1.0.8

@@ -2,12 +2,14 @@
 
 ## Unreleased
 
+- Install local Cohere and the default editor for all ten languages with [`./install`](docs/INSTALLATION.md). Use `--device cpu` for CPU or repeat `--language` to limit syntax packs. Setup verifies the installation.
+- Add languages, local recognizers or editors with `segmentwright setup`. Run `segmentwright doctor` to check the installed environment. The `speech` extra replaces `ja`, which remains an alias.
+- `models list`, `models status` and `models verify` now target the public models by default. `models install --external` and `models verify --external` alone cover shared audio only. Specify `ja-integrated` for the private Japanese bundle and add `--external` to include Kanaria and shared audio.
 - Choose `--subtitle-style standard` (the existing default) or `--subtitle-style compact` for single-line cues up to four seconds long. Both the initial job and `render` accept individual layout overrides.
 - Set line width, line count, reading speed and cue duration in `speech-syntax`. Use `--strict-cps` to enforce the reading speed limit.
 - Save a reusable analysis with `--save-analysis FILE`. Run `segmentwright render FILE OUTPUT.srt` to try new layouts on the CPU without the recording or another model run.
-
-- The new default `speech-syntax` editor uses public audio and syntax models for ten source languages. Run `segmentwright --list-asr` to check recognizer support. Follow the [speech and syntax setup](docs/SPEECH_SYNTAX.md) for CUDA (default) or CPU.
-- Add language packs with `python -m segmentwright.speech_syntax.text_models --language CODE` or `--all`. Without a selection the installer still installs Japanese and English. Very dense chunks can now relax reading time while preserving speaker boundaries. The editor reports each relaxation.
+- The new default `speech-syntax` editor uses public audio and syntax models for ten source languages. Run `segmentwright --list-asr` to check recognizer support. See the [speech and syntax guide](docs/SPEECH_SYNTAX.md) for CUDA (default) or CPU.
+- Very dense chunks can now relax reading time while preserving speaker boundaries. The editor reports each relaxation.
 - `--device cpu` runs local Cohere transcription and all default editor models on CPU. GPU upgrades need a CUDA build of UDMono in the separate `udmono-cuda` environment. Use `--speech-batch-size` to limit MOSS and Cohere verification memory.
 - Subtitle jobs now write only the SRT by default. For speaker diagnostics with `speech-syntax` or `ja-classic`, pass `--artifacts DIR` and read `DIR/speakers.json`. Existing `.speakers.json` files alongside subtitles are left untouched. SRT dialogue markers still work without diagnostics.
 - Use `--segmentation keep-lines` in place of `direct`, `llm` in place of `gemma` or `resegmentation`, and `ja-classic` in place of `integrated`. Rename `--integrated-model-dir` to `--ja-classic-model-dir` for the Japanese-only editor.

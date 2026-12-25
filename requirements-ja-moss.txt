@@ -1,9 +1,1 @@
-# Install with --no-deps --target into the dedicated MOSS overlay on the JA runtime.
-transformers==5.6.0
-huggingface-hub==1.10.2
-typer==0.24.1
-shellingham==1.5.4
-rich==14.3.3
-markdown-it-py==4.0.0
-mdurl==0.1.2
-annotated-doc==0.0.4
+-r src/segmentwright/runtime_specs/moss.txt

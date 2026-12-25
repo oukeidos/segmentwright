@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Bootstrap using a bare interpreter, independent of the current virtualenv.
+set -euo pipefail
+root="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+command -v uv >/dev/null || { echo "Install uv first (https://docs.astral.sh/uv/)." >&2; exit 1; }
+unset VIRTUAL_ENV UV_PROJECT_ENVIRONMENT
+exec uv run --no-project --no-config --python 3.12 python -ISB -c '
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "src"))
+from segmentwright.setup import bootstrap
+sys.exit(bootstrap(root, sys.argv[2:]))
+' "$root" "$@"

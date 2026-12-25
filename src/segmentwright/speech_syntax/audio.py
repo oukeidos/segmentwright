@@ -10,20 +10,26 @@ from tempfile import TemporaryDirectory
 
 from ..languages import LANGUAGES
 from ..models import verify_external
+from ..setup_runtime import runtime_path
 from ..worker_progress import forward
 from .progress import IntegratedProgress, phase
 
 
 def runtime_paths(vad_dir: Path | None = None) -> dict[str, Path]:
     """Resolve only the shared audio dependencies, including pinned MOSS code."""
-    base = Path(sys.prefix) / "alignment-runtimes"
-    cohere = Path(os.getenv("SEGMENTWRIGHT_JA_COHERE_LIB") or base / "cohere/lib").expanduser()
-    moss = base / "moss/lib"
+    cohere = runtime_path("audio")
+    moss = runtime_path("moss")
     for module in ("cohere_asr_v2", "nemotron3_diarization"):
         if not (cohere / "transformers/models" / module).is_dir():
-            raise ValueError(f"Missing {module} at {cohere}. See requirements-ja-audio.txt.")
+            raise ValueError(
+                f"Missing {module} at {cohere}. Run segmentwright setup "
+                "(add --device cpu for CPU) or see requirements-ja-audio.txt."
+            )
     if not (moss / "transformers").is_dir():
-        raise ValueError(f"Missing MOSS libraries at {moss}. See requirements-ja-moss.txt.")
+        raise ValueError(
+            f"Missing MOSS libraries at {moss}. Run segmentwright setup "
+            "(add --device cpu for CPU) or see requirements-ja-moss.txt."
+        )
     return dict(verify_external(vad_dir), cohere_lib=cohere.absolute(), moss_lib=moss)
 
 

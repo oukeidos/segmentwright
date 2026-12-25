@@ -25,7 +25,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ja = [
+ja = ["segmentwright[speech]"]  # Compatibility with earlier checkout instructions.
+speech = [
     "numpy==2.4.6",
     "scipy==1.17.1",
     "numba==0.65.1",
@@ -81,6 +82,7 @@ select = ["E", "F", "I", "UP", "B"]
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
+"segmentwright" = ["runtime_specs/*.txt", "runtime_specs/*.lock"]
 "segmentwright.scribe.local" = ["*.lock", "*.in"]
 
 "segmentwright.scribe.haas" = ["vendor/*", "vendor/src/haas_asr/*.py"]

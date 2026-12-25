@@ -1,4 +1,4 @@
-"""Manage verified Japanese models. Only explicit installs can download files."""
+"""Manage speech-syntax models and the optional Japanese classic bundle."""
 
 from __future__ import annotations
 
@@ -13,12 +13,21 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ..languages import CODES
 from ..shared_weights import cache_path, publish
 from .pins import FILES, MODEL, SOURCES, VERSION
 
 GITHUB_REPO = "oukeidos/segmentwright-models"
 
-__all__ = ["VERSION", "cli", "external_paths", "require_model", "verified_bytes", "verify_external"]
+__all__ = [
+    "VERSION",
+    "cli",
+    "external_paths",
+    "install_external",
+    "require_model",
+    "verified_bytes",
+    "verify_external",
+]
 
 
 def _default_dir() -> Path:
@@ -66,7 +75,7 @@ def external_paths(vad_dir: Path | None = None) -> dict[str, Path]:
         legacy = Path(sys.prefix) / "alignment-runtimes/cohere/model"
         if override := os.environ.get(variable):
             paths[name] = Path(override).expanduser().absolute()
-        elif shared.exists():
+        elif shared.exists() or shared.is_symlink():
             paths[name] = shared
         elif name == "cohere" and legacy.is_dir():
             paths[name] = legacy
@@ -219,27 +228,51 @@ def _install_github(target: Path) -> None:
         _publish_install(stage, target, MODEL)
 
 
-def _install_external(vad_dir: Path | None) -> None:
-    """Only an explicit install --external can fetch pinned upstream snapshots."""
-    from huggingface_hub import snapshot_download
+def _fetch_snapshot(name: str) -> Path:
+    repo, revision = SOURCES[name]
+    prefix = "VAD/" if name == "vad" else ""
+    snapshot = _snapshot(name) / prefix
+    missing = [
+        prefix + filename
+        for filename in FILES[name]
+        if not (snapshot / filename).exists() and not (snapshot / filename).is_symlink()
+    ]
+    if missing:
+        from huggingface_hub import snapshot_download
 
+        try:
+            src = snapshot_download(repo_id=repo, revision=revision, allow_patterns=missing)
+        except Exception as e:
+            raise RuntimeError(f"Could not download {repo}@{revision}: {e}") from e
+        snapshot = Path(src) / prefix
+    return snapshot
+
+
+def install_external(vad_dir: Path | None = None) -> None:
+    """Install and verify shared speech audio only. Keep existing user paths intact."""
     for name, target in external_paths(vad_dir).items():
-        repo, revision = SOURCES[name]
-        if not target.exists() or target == _snapshot(name):
-            prefix = "VAD/" if name == "vad" else ""
-            required = [prefix + filename for filename in FILES[name]]
-            if not all((target / filename).is_file() for filename in FILES[name]):
-                try:
-                    src = snapshot_download(
-                        repo_id=repo, revision=revision, allow_patterns=required
-                    )
-                except Exception as e:
-                    raise RuntimeError(f"Could not download {repo}@{revision}: {e}") from e
-                _install(Path(src) / prefix, target, name)
-        if name != "vad" and target != cache_path(name, _hashes(name)):
-            publish(name, _hashes(name), target.joinpath)
-        else:
+        print(f"  Preparing {SOURCES[name][0]} ...", file=sys.stderr, flush=True)
+        if name == "vad":
+            if target.exists() or target.is_symlink():
+                _verify(target, name)
+            else:
+                _install(_fetch_snapshot(name), target, name)
+            continue
+
+        hashes = _hashes(name)
+        shared = cache_path(name, hashes)
+        if target == shared:
             _verify(target, name)
+            continue
+        if target == _snapshot(name):
+            target = _fetch_snapshot(name)
+        elif not target.exists() and not target.is_symlink():
+            _install(shared if shared.exists() else _fetch_snapshot(name), target, name)
+        # publish verifies the shared files. An explicit path may override a
+        # different, already published copy and must also be valid on its own.
+        if shared.exists():
+            _verify(target, name)
+        publish(name, hashes, target.joinpath)
 
 
 def _status(name: str, path: Path) -> None:
@@ -258,14 +291,64 @@ def _status(name: str, path: Path) -> None:
         print("  Missing or wrong size: " + ", ".join(bad))
 
 
+def _speech_command(args: argparse.Namespace) -> None:
+    from ..speech_syntax import text_models
+    from . import catalog
+
+    languages = tuple(dict.fromkeys(args.language or CODES))
+    vad = args.firered_vad_model_dir
+    if args.action in ("list", "status"):
+        catalog.show(languages, vad)
+        return
+    if not (args.language or args.all):
+        languages = catalog.installed_languages()
+        if not languages:
+            raise ValueError("No language packs found. Run 'segmentwright setup'.")
+    verify_external(vad)
+    text_models.install(text_models.model_root(), languages=languages, verify_only=True)
+    print(f"Verified speech-syntax audio and text SHA-256 for {', '.join(languages)}.")
+
+
+def _classic_command(args: argparse.Namespace) -> None:
+    path = _model_dir(args.model_dir)
+    print(f"{MODEL} {VERSION} (Japanese, local bundle)")
+    if args.action in ("list", "status"):
+        print(f"Size check only. Use 'models verify {MODEL} --external' for SHA-256.")
+        _status(MODEL, path)
+        for group, directory in external_paths(args.firered_vad_model_dir).items():
+            _status(group, directory)
+        return
+    if args.github:
+        _install_github(path)
+    elif args.source:
+        _install(args.source.expanduser(), path, MODEL)
+    elif args.action == "verify":
+        require_model(path)
+    else:
+        return  # Install just the external dependencies for the classic editor.
+    print(f"Verified {MODEL} SHA-256 in {path}")
+
+
 def cli(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="segmentwright models",
         description=__doc__,
-        epilog="For local transcription models, run segmentwright models asr --help.",
+        epilog=(
+            "Use 'segmentwright setup' to install speech-syntax models. "
+            "For local transcription models, run 'segmentwright models asr --help'."
+        ),
     )
     parser.add_argument("action", choices=("list", "status", "install", "verify"))
-    parser.add_argument("model", nargs="?", choices=(MODEL,), default=MODEL)
+    parser.add_argument("model", nargs="?", choices=(MODEL,), help="Select the classic bundle")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--language", action="append", choices=CODES, help="List or verify a pack (repeatable)"
+    )
+    selection.add_argument(
+        "--all",
+        action="store_true",
+        help="Select all packs (list defaults to all, verify defaults to installed packs)",
+    )
     parser.add_argument("--model-dir", type=Path, help="Bundle destination or installed directory")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--source", type=Path, help="Local Japanese bundle directory to install")
@@ -277,7 +360,7 @@ def cli(argv: list[str]) -> int:
     parser.add_argument(
         "--external",
         action="store_true",
-        help="Also verify or fetch missing third-party model weights",
+        help="Install or verify shared audio only. With ja-integrated, also include Kanaria.",
     )
     parser.add_argument("--firered-vad-model-dir", type=Path)
     args = parser.parse_args(argv)
@@ -286,37 +369,33 @@ def cli(argv: list[str]) -> int:
     if args.external and args.action not in ("install", "verify"):
         parser.error("--external requires install or verify")
     if args.action == "install" and not (args.source or args.github or args.external):
-        parser.error("install requires --github, --source BUNDLE_DIR or --external")
+        parser.error(
+            "Use 'segmentwright setup' for speech-syntax. "
+            "models install requires --github, --source BUNDLE_DIR or --external"
+        )
+    classic = bool(args.model or args.source or args.github or args.model_dir)
+    if (args.language or args.all) and (classic or args.external):
+        parser.error("--language and --all apply only to speech-syntax list, status or verify")
 
-    path = _model_dir(args.model_dir)
     vad = args.firered_vad_model_dir
-    print(f"{MODEL} {VERSION} (Japanese, local bundle)")
     try:
-        if args.action in ("list", "status"):
-            print("Size check only. Use 'models verify --external' for SHA-256.")
-            _status(MODEL, path)
-            for group, directory in external_paths(vad).items():
-                _status(group, directory)
-            return 0
-        if args.github:
-            _install_github(path)
-        elif args.source:
-            _install(args.source.expanduser(), path, MODEL)
-        elif args.action == "verify":
-            require_model(path)
-        if args.github or args.source or args.action == "verify":
-            print(f"Verified {MODEL} SHA-256 in {path}")
+        if classic:
+            _classic_command(args)
+        elif not args.external:
+            _speech_command(args)
         if args.external:
             if args.action == "install":
-                _install_external(vad)
+                install_external(vad)
             else:
                 verify_external(vad)
-            from ..scribe.kanaria import runtime as kanaria
+            print("Verified Cohere, Nemotron diarization, MOSS and FireRedVAD SHA-256.")
+            if classic:
+                from ..scribe.kanaria import runtime as kanaria
 
-            if args.action == "install" and not (kanaria.root() / "active.json").exists():
-                kanaria.install()
-            kanaria.load_installation()
-            print("Verified Cohere, Nemotron diarization, MOSS, Kanaria and FireRedVAD SHA-256.")
+                if args.action == "install" and not (kanaria.root() / "active.json").exists():
+                    kanaria.install()
+                kanaria.load_installation()
+                print("Verified Kanaria SHA-256.")
     except (OSError, ValueError, RuntimeError, ImportError) as e:
         print(f"Model error: {e}", file=sys.stderr)
         return 1

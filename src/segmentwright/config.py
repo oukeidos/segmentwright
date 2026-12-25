@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .engines import DEFAULT_SEGMENTATION, EDITOR_MODES, SEGMENTATION_MODES
 from .languages import CODES
 from .prompts import (
     PLAIN_TRANSCRIPT_PROMPT_PRESET,
@@ -30,9 +31,6 @@ SUPPORTED_INPUT_EXTENSIONS = {
 
 DEFAULT_ENV_FILE = Path("~/.segmentwright/.env")
 DEFAULT_FIRE_RED_VAD_MODEL_DIR = Path("~/.cache/segmentwright/FireRedVAD/VAD")
-DEFAULT_SEGMENTATION = "speech-syntax"
-SEGMENTATION_MODES = (DEFAULT_SEGMENTATION, "llm", "keep-lines", "ja-classic")
-EDITOR_MODES = frozenset({"speech-syntax", "ja-classic"})
 DEFAULT_LANGUAGE = "ja"
 SUPPORTED_LANGUAGES = frozenset(CODES)
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"

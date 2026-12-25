@@ -11,6 +11,7 @@ docs/
 /docs/*
 !/docs/JAPANESE.md
 !/docs/SPEECH_SYNTAX.md
+!/docs/INSTALLATION.md
 !/docs/ja-training.md
 internal/
 outputs/
