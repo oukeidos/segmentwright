@@ -38,7 +38,16 @@ def test_detached_punctuation(lines, expected, numbers):
 
 def alignment_fixture(tmp_path, lines):
     config = build_config(
-        build_parser().parse_args([str(tmp_path / "i.wav"), str(tmp_path / "o.srt")])
+        build_parser().parse_args(
+            [
+                str(tmp_path / "i.wav"),
+                str(tmp_path / "o.srt"),
+                "--language",
+                "ja",
+                "--asr",
+                "gemini",
+            ]
+        )
     )
     chunk = SimpleNamespace(
         chunk_id="46", parent_id="46", start_sec=10.0, end_sec=12.0, audio_path=tmp_path / "46.wav"

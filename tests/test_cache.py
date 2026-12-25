@@ -109,7 +109,17 @@ def transcribe(tmp_path: Path, isolated_settings):
 
     def run(*flags):
         output = "out.json" if "--transcribe-only" in flags else "out.srt"
-        args = [str(audio), str(tmp_path / output), "--cache-dir", str(tmp_path / "cache"), *flags]
+        args = [
+            str(audio),
+            str(tmp_path / output),
+            "--asr",
+            "gemini",
+            "--language",
+            "ja",
+            "--cache-dir",
+            str(tmp_path / "cache"),
+            *flags,
+        ]
         config = build_config(build_parser().parse_args(args))
         prompt = resolve_prompt(
             prompt_preset=config.prompt_preset,

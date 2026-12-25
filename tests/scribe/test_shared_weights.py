@@ -5,9 +5,9 @@ import huggingface_hub
 import pytest
 
 from segmentwright import shared_weights
+from segmentwright.cli import main
 from segmentwright.scribe.cohere import runtime as cohere
 from segmentwright.scribe.haas import runtime as haas
-from segmentwright.scribe.local_management import main
 from segmentwright.scribe.weight_install import install_weights, share_active
 
 
@@ -67,7 +67,7 @@ def test_offline_share_existing_installation(weights, tmp_path, monkeypatch, pre
     target = directory / "weight"
     target.write_bytes(b"tested")
     cache = shared_weights.publish(group, hashes, source.joinpath)
-    assert main(["share", "--preset", preset]) == 0
+    assert main(["models", "asr", "share", preset]) == 0
     assert target.samefile(cache / "weight")
     assert share_active(preset)["linked"] == 1
     target.unlink()

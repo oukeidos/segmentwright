@@ -11,7 +11,6 @@ from .config import (
     DEFAULT_ENV_FILE,
     DEFAULT_FIRE_RED_VAD_MODEL_DIR,
     DEFAULT_GEMINI_MODEL,
-    DEFAULT_LANGUAGE,
     DEFAULT_MAX_CHUNK_SEC,
     DEFAULT_MIN_RETRY_SPLIT_SEC,
     DEFAULT_RESEGMENTATION_MODEL,
@@ -182,7 +181,10 @@ def build_render_parser() -> argparse.ArgumentParser:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="segmentwright",
-        description="Generate aligned SRT subtitles or a reusable transcript.",
+        description=(
+            "Generate aligned SRT subtitles or a reusable transcript. "
+            "Use --asr and --language to transcribe audio, or --transcript FILE to reuse text."
+        ),
         epilog=(
             "Run segmentwright render --help to reuse a saved analysis, or "
             "segmentwright setup --help to install components, segmentwright doctor --help "
@@ -220,7 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Source speech language (zh = Mandarin Chinese). See --list-asr for preset support. "
-            "Defaults to the transcript language when available, otherwise Japanese."
+            "Required unless --transcript supplies the language."
         ),
     )
     parser.add_argument(
@@ -406,13 +408,12 @@ def build_parser() -> argparse.ArgumentParser:
 def build_config(args: argparse.Namespace) -> AppConfig:
     if args.transcribe_only and args.segmentation is not None:
         raise ValueError("--segmentation cannot be used with --transcribe-only")
-    source = asr.parse_source(args)
     input_path = expand_path(args.input)
     artifacts_dir = (
         expand_path(args.artifacts) if args.artifacts else default_artifacts_dir(input_path)
     )
+    source = asr.parse_source(args, artifacts_dir=artifacts_dir)
     transcript_path = expand_path(args.transcript) if args.transcript else None
-    language = args.language or DEFAULT_LANGUAGE
     if args.transcribe_only and args.ja_classic_model_dir:
         raise ValueError("--ja-classic-model-dir cannot be used with --transcribe-only")
     config = AppConfig(
@@ -422,7 +423,7 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         env_file=expand_path(args.env_file or DEFAULT_ENV_FILE),
         scribe=source,
         artifacts_explicit=args.artifacts is not None,
-        language=language,
+        language=args.language,
         language_explicit=args.language is not None,
         gemini_model=args.gemini_model or DEFAULT_GEMINI_MODEL,
         alignment_model=args.alignment_model,
@@ -504,10 +505,7 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         overwrite=args.overwrite,
         verbose=args.verbose,
     )
-    # Only the pipeline knows the imported language when --language is omitted.
-    config = resolve_segmentation(
-        config, transcript_language_pending=transcript_path is not None and args.language is None
-    )
+    config = resolve_segmentation(config)
     plain = config.segmentation in ("speech-syntax", "llm")
     return replace(
         config,

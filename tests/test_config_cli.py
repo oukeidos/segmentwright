@@ -1,3 +1,4 @@
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,13 +10,50 @@ from segmentwright.config import resolve_alignment_model, validate_config
 
 pytestmark = pytest.mark.usefixtures("isolated_settings")
 
+GEMINI_JA = ("--asr", "gemini", "--language", "ja")
+
+
+@pytest.mark.parametrize(
+    ("flags", "missing"),
+    [
+        ([], "--asr, --language"),
+        (["--language", "ko"], "--asr"),
+        (["--language", "en", "--gemini-model", "custom"], "--asr"),
+        (["--asr", "gemini"], "--language"),
+        (["--asr", "cohere"], "--language"),
+        (["--asr", "haas-ja"], "--language"),
+    ],
+)
+@pytest.mark.parametrize("export", [False, True])
+def test_transcription_requires_explicit_source_and_language(
+    flags, missing, export, monkeypatch, capsys
+):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Incomplete arguments reached job setup")
+
+    monkeypatch.setattr(cli_module, "run_with_artifacts_policy", unexpected)
+    output = ["output.json", "--transcribe-only"] if export else ["output.srt"]
+    assert main(["input.wav", *output, *flags]) == 1
+    message, example = capsys.readouterr().err.splitlines()
+    assert f"Missing required transcription options: {missing}." in message
+    assert ("--transcript" in message) == (not export)
+    assert example.startswith("Example: segmentwright input.wav ")
+    assert ("--transcribe-only" in example) == export
+    assert "--asr cohere --language en" in example
+
+
+def test_package_exposes_only_unified_cli():
+    project = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    scripts = tomllib.loads(project.read_text(encoding="utf-8"))["project"]["scripts"]
+    assert scripts == {"segmentwright": "segmentwright.cli:main"}
+
 
 def test_cli_defaults(tmp_path: Path) -> None:
     input_path = tmp_path / "input.mp4"
     input_path.write_bytes(b"placeholder")
     output_path = tmp_path / "output.srt"
 
-    args = build_parser().parse_args([str(input_path), str(output_path)])
+    args = build_parser().parse_args([*GEMINI_JA, str(input_path), str(output_path)])
     config = build_config(args)
 
     assert config.env_file == Path("~/.segmentwright/.env").expanduser()
@@ -45,7 +83,7 @@ def test_cli_accepts_explicit_retry_budget(tmp_path: Path) -> None:
     output_path = tmp_path / "output.srt"
 
     args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--max-retry-work-items", "20"]
+        [*GEMINI_JA, str(input_path), str(output_path), "--max-retry-work-items", "20"]
     )
 
     assert build_config(args).max_retry_work_items == 20
@@ -57,7 +95,9 @@ def test_cli_rejects_removed_max_work_items_option(tmp_path: Path) -> None:
     output_path = tmp_path / "output.srt"
 
     with pytest.raises(SystemExit):
-        build_parser().parse_args([str(input_path), str(output_path), "--max-work-items", "20"])
+        build_parser().parse_args(
+            [*GEMINI_JA, str(input_path), str(output_path), "--max-work-items", "20"]
+        )
 
 
 @pytest.mark.parametrize("value", ["0", "-1"])
@@ -67,7 +107,7 @@ def test_validate_rejects_nonpositive_retry_budget(tmp_path: Path, value: str) -
     output_path = tmp_path / "output.srt"
     config = build_config(
         build_parser().parse_args(
-            [str(input_path), str(output_path), "--max-retry-work-items", value]
+            [*GEMINI_JA, str(input_path), str(output_path), "--max-retry-work-items", value]
         )
     )
 
@@ -80,7 +120,9 @@ def test_cli_accepts_english_language(tmp_path: Path) -> None:
     input_path.write_bytes(b"placeholder")
     output_path = tmp_path / "output.srt"
 
-    args = build_parser().parse_args([str(input_path), str(output_path), "--language", "en"])
+    args = build_parser().parse_args(
+        ["--asr", "gemini", str(input_path), str(output_path), "--language", "en"]
+    )
     config = build_config(args)
 
     assert config.language == "en"
@@ -101,7 +143,7 @@ def test_cli_accepts_transcript_import_mode(tmp_path: Path) -> None:
 
     assert config.transcript_path == transcript_path
     assert config.segmentation == "speech-syntax"
-    assert config.language == "ja"
+    assert config.language is None
     assert config.language_explicit is False
 
 
@@ -151,6 +193,7 @@ def test_cli_accepts_alignment_model_override(tmp_path: Path) -> None:
 
     args = build_parser().parse_args(
         [
+            *GEMINI_JA,
             str(input_path),
             str(output_path),
             "--segmentation",
@@ -169,9 +212,13 @@ def test_alignment_model_defaults_by_language(tmp_path: Path) -> None:
     input_path.write_bytes(b"placeholder")
     output_path = tmp_path / "output.srt"
 
-    ja_config = build_config(build_parser().parse_args([str(input_path), str(output_path)]))
+    ja_config = build_config(
+        build_parser().parse_args([*GEMINI_JA, str(input_path), str(output_path)])
+    )
     en_config = build_config(
-        build_parser().parse_args([str(input_path), str(output_path), "--language", "en"])
+        build_parser().parse_args(
+            ["--asr", "gemini", str(input_path), str(output_path), "--language", "en"]
+        )
     )
 
     assert resolve_alignment_model(ja_config) == "CohereLabs/cohere-transcribe-2.0"
@@ -186,6 +233,7 @@ def test_alignment_model_defaults_by_language(tmp_path: Path) -> None:
     )
     args = build_parser().parse_args(
         [
+            *GEMINI_JA,
             str(input_path),
             str(output_path),
             "--segmentation",
@@ -207,7 +255,7 @@ def test_cli_rejects_removed_cheaper_candidate_preset(tmp_path: Path) -> None:
 
     with pytest.raises(SystemExit):
         build_parser().parse_args(
-            [str(input_path), str(output_path), "--preset", "cheaper-candidate"]
+            [*GEMINI_JA, str(input_path), str(output_path), "--preset", "cheaper-candidate"]
         )
 
 
@@ -215,7 +263,7 @@ def test_cli_rejects_removed_cheaper_candidate_preset(tmp_path: Path) -> None:
 def test_cli_resegmentation_preserves_line_breaks_by_default(tmp_path: Path, disable: bool) -> None:
     input_path = tmp_path / "input.mp4"
     input_path.write_bytes(b"placeholder")
-    arguments = [str(input_path), str(tmp_path / "out.srt"), "--segmentation", "llm"]
+    arguments = [*GEMINI_JA, str(input_path), str(tmp_path / "out.srt"), "--segmentation", "llm"]
     if disable:
         arguments.append("--no-resegmentation-preserve-line-breaks")
     config = build_config(build_parser().parse_args(arguments))
@@ -229,7 +277,7 @@ def test_cli_explicit_gemini_model(tmp_path: Path) -> None:
     output_path = tmp_path / "output.srt"
 
     args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--gemini-model", "gemini-3.5-flash-lite"]
+        [*GEMINI_JA, str(input_path), str(output_path), "--gemini-model", "gemini-3.5-flash-lite"]
     )
     config = build_config(args)
 
@@ -247,6 +295,7 @@ def test_cli_manual_overrides_preserve_unset_values(tmp_path: Path) -> None:
 
     args = build_parser().parse_args(
         [
+            *GEMINI_JA,
             str(input_path),
             str(output_path),
             "--gemini-model",
@@ -285,7 +334,7 @@ def test_cli_accepts_explicit_artifacts_dir(tmp_path: Path) -> None:
     artifacts_path = tmp_path / "debug-artifacts"
 
     args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--artifacts", str(artifacts_path)]
+        [*GEMINI_JA, str(input_path), str(output_path), "--artifacts", str(artifacts_path)]
     )
     config = build_config(args)
 
@@ -299,7 +348,7 @@ def test_cli_rejects_removed_keep_temp_flag(tmp_path: Path) -> None:
     output_path = tmp_path / "output.srt"
 
     with pytest.raises(SystemExit):
-        build_parser().parse_args([str(input_path), str(output_path), "--keep-temp"])
+        build_parser().parse_args([*GEMINI_JA, str(input_path), str(output_path), "--keep-temp"])
 
 
 def test_cli_accepts_prompt_file_and_text(tmp_path: Path) -> None:
@@ -310,10 +359,10 @@ def test_cli_accepts_prompt_file_and_text(tmp_path: Path) -> None:
     prompt_file.write_text("custom prompt", encoding="utf-8")
 
     file_args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--prompt-file", str(prompt_file)]
+        [*GEMINI_JA, str(input_path), str(output_path), "--prompt-file", str(prompt_file)]
     )
     text_args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--prompt-text", "custom prompt"]
+        [*GEMINI_JA, str(input_path), str(output_path), "--prompt-text", "custom prompt"]
     )
 
     assert build_config(file_args).prompt_file == prompt_file
@@ -330,6 +379,7 @@ def test_validate_rejects_prompt_file_and_text_together(tmp_path: Path) -> None:
     config = build_config(
         build_parser().parse_args(
             [
+                *GEMINI_JA,
                 str(input_path),
                 str(output_path),
                 "--prompt-file",
@@ -351,7 +401,13 @@ def test_validate_rejects_missing_prompt_file(tmp_path: Path) -> None:
 
     config = build_config(
         build_parser().parse_args(
-            [str(input_path), str(output_path), "--prompt-file", str(tmp_path / "missing.txt")]
+            [
+                *GEMINI_JA,
+                str(input_path),
+                str(output_path),
+                "--prompt-file",
+                str(tmp_path / "missing.txt"),
+            ]
         )
     )
 
@@ -366,7 +422,7 @@ def test_validate_rejects_output_pointing_to_input_file(tmp_path: Path) -> None:
     output_path.symlink_to(input_path)
 
     config = build_config(
-        build_parser().parse_args([str(input_path), str(output_path), "--overwrite"])
+        build_parser().parse_args([*GEMINI_JA, str(input_path), str(output_path), "--overwrite"])
     )
 
     with pytest.raises(ValueError, match="must not point to the input file"):
@@ -379,7 +435,7 @@ def test_cli_can_disable_firered_vad_auto_download(tmp_path: Path) -> None:
     output_path = tmp_path / "output.srt"
 
     args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--no-firered-vad-auto-download"]
+        [*GEMINI_JA, str(input_path), str(output_path), "--no-firered-vad-auto-download"]
     )
     config = build_config(args)
 
@@ -392,7 +448,7 @@ def test_cli_accepts_gemini_thinking_level(tmp_path: Path) -> None:
     output_path = tmp_path / "output.srt"
 
     args = build_parser().parse_args(
-        [str(input_path), str(output_path), "--gemini-thinking-level", "low"]
+        [*GEMINI_JA, str(input_path), str(output_path), "--gemini-thinking-level", "low"]
     )
     config = build_config(args)
 
@@ -404,7 +460,9 @@ def test_cli_accepts_gemini_temperature(tmp_path: Path) -> None:
     input_path.write_bytes(b"placeholder")
     output_path = tmp_path / "output.srt"
 
-    args = build_parser().parse_args([str(input_path), str(output_path), "--temperature", "0.0"])
+    args = build_parser().parse_args(
+        [*GEMINI_JA, str(input_path), str(output_path), "--temperature", "0.0"]
+    )
     config = build_config(args)
 
     assert config.gemini_temperature == 0.0
@@ -415,7 +473,9 @@ def test_validate_rejects_invalid_gemini_temperature(tmp_path: Path) -> None:
     input_path.write_bytes(b"placeholder")
     output_path = tmp_path / "output.srt"
 
-    args = build_parser().parse_args([str(input_path), str(output_path), "--temperature", "-0.1"])
+    args = build_parser().parse_args(
+        [*GEMINI_JA, str(input_path), str(output_path), "--temperature", "-0.1"]
+    )
     config = build_config(args)
 
     with pytest.raises(ValueError, match="temperature"):
@@ -427,7 +487,9 @@ def test_validate_rejects_invalid_resegmentation_prompt(tmp_path: Path) -> None:
     input_path.write_bytes(b"placeholder")
     output_path = tmp_path / "output.srt"
 
-    config = build_config(build_parser().parse_args([str(input_path), str(output_path)]))
+    config = build_config(
+        build_parser().parse_args([*GEMINI_JA, str(input_path), str(output_path)])
+    )
     config = replace(config, resegmentation_prompt="experimental")
 
     with pytest.raises(ValueError, match="Invalid resegmentation prompt"):
@@ -439,7 +501,9 @@ def test_validate_rejects_invalid_ollama_config(tmp_path: Path) -> None:
     input_path.write_bytes(b"placeholder")
     output_path = tmp_path / "output.srt"
 
-    config = build_config(build_parser().parse_args([str(input_path), str(output_path)]))
+    config = build_config(
+        build_parser().parse_args([*GEMINI_JA, str(input_path), str(output_path)])
+    )
 
     with pytest.raises(ValueError, match="ollama-start-timeout-sec"):
         validate_config(replace(config, ollama_start_timeout_sec=0))
@@ -452,6 +516,7 @@ def test_validate_rejects_target_above_hard_max(tmp_path: Path) -> None:
 
     args = build_parser().parse_args(
         [
+            *GEMINI_JA,
             str(input_path),
             str(output_path),
             "--target-chunk-sec",
@@ -474,7 +539,9 @@ def test_validate_ignores_nonempty_artifacts_dir_when_not_explicit(tmp_path: Pat
     artifacts_path.mkdir()
     (artifacts_path / "old.txt").write_text("old", encoding="utf-8")
 
-    config = build_config(build_parser().parse_args([str(input_path), str(output_path)]))
+    config = build_config(
+        build_parser().parse_args([*GEMINI_JA, str(input_path), str(output_path)])
+    )
     validate_config(replace(config, artifacts_dir=artifacts_path, artifacts_explicit=False))
 
     with pytest.raises(ValueError, match="Artifacts directory is not empty"):
@@ -500,7 +567,7 @@ def test_main_uses_temporary_artifacts_dir_by_default(
     monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda **kw: [])
     monkeypatch.setattr(cli_module, "run_pipeline", fake_run_pipeline)
 
-    assert main([str(input_path), str(output_path)]) == 0
+    assert main([*GEMINI_JA, str(input_path), str(output_path)]) == 0
 
     artifacts_dir = seen["artifacts_dir"]
     assert isinstance(artifacts_dir, Path)
@@ -526,7 +593,10 @@ def test_main_preserves_explicit_artifacts_dir(
     monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda **kw: [])
     monkeypatch.setattr(cli_module, "run_pipeline", fake_run_pipeline)
 
-    assert main([str(input_path), str(output_path), "--artifacts", str(artifacts_path)]) == 0
+    assert (
+        main([*GEMINI_JA, str(input_path), str(output_path), "--artifacts", str(artifacts_path)])
+        == 0
+    )
     assert (artifacts_path / "preserved.txt").read_text(encoding="utf-8") == "preserved"
 
 
@@ -548,7 +618,7 @@ def test_main_removes_temporary_artifacts_dir_after_reported_failure(
     monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda **kw: [])
     monkeypatch.setattr(cli_module, "run_pipeline", fake_run_pipeline)
 
-    assert main([str(input_path), str(output_path)]) == 1
+    assert main([*GEMINI_JA, str(input_path), str(output_path)]) == 1
 
     artifacts_dir = seen["artifacts_dir"]
     assert artifacts_dir.exists() is False
@@ -571,7 +641,10 @@ def test_main_preserves_explicit_artifacts_dir_after_reported_failure(
     monkeypatch.setattr(cli_module, "cleanup_stale_temp_workdirs", lambda **kw: [])
     monkeypatch.setattr(cli_module, "run_pipeline", fake_run_pipeline)
 
-    assert main([str(input_path), str(output_path), "--artifacts", str(artifacts_path)]) == 1
+    assert (
+        main([*GEMINI_JA, str(input_path), str(output_path), "--artifacts", str(artifacts_path)])
+        == 1
+    )
     assert (artifacts_path / "errors.json").is_file()
 
 
@@ -582,7 +655,14 @@ def test_product_guard_runs_only_for_legacy_with_repair(tmp_path, language):
 
     config = build_config(
         build_parser().parse_args(
-            [str(tmp_path / "in.wav"), str(tmp_path / "out.srt"), "--language", language]
+            [
+                "--asr",
+                "gemini",
+                str(tmp_path / "in.wav"),
+                str(tmp_path / "out.srt"),
+                "--language",
+                language,
+            ]
         )
     )
     spans = [

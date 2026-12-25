@@ -28,6 +28,8 @@ pytestmark = pytest.mark.usefixtures("isolated_settings")
 def config(tmp_path, *flags):
     media = tmp_path / "speech.wav"
     media.touch()
+    if "--language" not in flags:
+        flags = ("--language", "ja", *flags)
     output = "out.json" if "--transcribe-only" in flags else "out.srt"
     return build_config(build_parser().parse_args([str(media), str(tmp_path / output), *flags]))
 
@@ -41,11 +43,10 @@ def test_released_profiles():
     assert haas.profile(legacy_install=True, before_progress=True) == "2da743e54c7d1c1ed042"
 
 
-def test_gemini_unchanged(tmp_path):
-    for args in ([], ["--asr", "gemini"]):
-        cfg = config(tmp_path, *args, "--gemini-model", "custom")
-        assert cfg.source == "gemini" and cfg.scribe is None
-        assert cfg.gemini_model == "custom" and cfg.segmentation == "speech-syntax"
+def test_explicit_gemini(tmp_path):
+    cfg = config(tmp_path, "--asr", "gemini", "--gemini-model", "custom")
+    assert cfg.source == "gemini" and cfg.scribe is None
+    assert cfg.gemini_model == "custom" and cfg.segmentation == "speech-syntax"
 
 
 def test_sources_and_defaults(tmp_path):
@@ -135,6 +136,8 @@ def test_openrouter_transcribe_and_reuse_cache(tmp_path, monkeypatch):
                     str(out),
                     "--asr",
                     "openrouter",
+                    "--language",
+                    "en",
                     "--openrouter-model",
                     "test-id",
                     "--transcribe-only",
@@ -302,6 +305,8 @@ def test_preflight_blocks_paid_request_when_worker_missing(tmp_path, monkeypatch
                 str(tmp_path / "out.srt"),
                 "--asr",
                 "openrouter",
+                "--language",
+                "en",
                 "--segmentation",
                 "keep-lines",
             ]
@@ -365,6 +370,8 @@ def test_work_paths_cannot_overwrite_jobs(tmp_path):
     args = [
         str(src),
         str(cfg.output_path),
+        "--language",
+        "ja",
         "--asr",
         "cohere",
         "--artifacts",

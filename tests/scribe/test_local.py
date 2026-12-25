@@ -11,14 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from segmentwright.scribe.cli import main
-from segmentwright.scribe.config import build_config, build_parser
+from segmentwright.cli import build_parser, main
 from segmentwright.scribe.local.pipeline import format_chunks
 from segmentwright.scribe.local.runtime import atomic_json, clean_environment, load_installation
 from segmentwright.scribe.local.worker_units import in_core, units_from_ids
 
+from .jobs import transcription_job
 
-@pytest.mark.parametrize("args", [["--help"], ["--list-presets"], ["--version"]])
+
+@pytest.mark.parametrize("args", [["--help"], ["--list-asr"], ["--version"]])
 def test_public_cli_never_imports_optional_runtime(tmp_path, args):
     script = """
 import importlib.abc, sys
@@ -27,7 +28,7 @@ class Block(importlib.abc.MetaPathFinder):
   if fullname.startswith(("segmentwright.scribe.local", "transformers", "qwen_asr", "nemo")):
    raise AssertionError("Optional import on cloud CLI: " + fullname)
 sys.meta_path.insert(0, Block())
-from segmentwright.scribe.cli import main
+from segmentwright.cli import main
 main(sys.argv[1:])
 """
     env = dict(os.environ, SEGMENTWRIGHT_SCRIBE_LOCAL_HOME=str(tmp_path / "absent"))
@@ -40,8 +41,8 @@ main(sys.argv[1:])
 
 def test_missing_doctor_is_actionable_and_read_only(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(tmp_path / "missing"))
-    assert main(["local", "doctor"]) == 1
-    assert "local install" in capsys.readouterr().err
+    assert main(["models", "asr", "doctor", "granite"]) == 1
+    assert "segmentwright models asr install granite" in capsys.readouterr().err
     assert not (tmp_path / "missing").exists()
 
 
@@ -51,15 +52,13 @@ def test_local_config_and_pipeline_do_not_require_cloud_key(tmp_path, monkeypatc
 
     source = tmp_path / "input.wav"
     source.write_bytes(b"audio")
-    config = build_config(
-        build_parser().parse_args([str(source), str(tmp_path / "out.json"), "--preset", "granite"])
-    )
+    config = transcription_job(source, tmp_path / "out.json", "granite")
     monkeypatch.setattr(
         pipeline, "resolve_openrouter_api_key", lambda _: pytest.fail("cloud key read")
     )
     calls = []
     monkeypatch.setattr(local, "run", lambda config: calls.append(config.preset))
-    pipeline.run_pipeline(config)
+    pipeline.transcribe(config)
     assert calls == ["granite"]
     assert not config.artifacts_dir.exists()
 
@@ -171,11 +170,7 @@ def test_runtime_collision_rejected_before_writing(tmp_path, monkeypatch):
     source = tmp_path / "input.wav"
     source.write_bytes(b"audio")
     with pytest.raises(ValueError, match="overlap"):
-        build_config(
-            build_parser().parse_args(
-                [str(source), str(tmp_path / "runtime/out.json"), "--preset", "granite"]
-            )
-        )
+        transcription_job(source, tmp_path / "runtime/out.json", "granite")
     assert not (tmp_path / "runtime").exists()
 
 
@@ -185,23 +180,17 @@ def test_local_cache_hit_skips_all_workers(tmp_path, monkeypatch, language):
 
     source = tmp_path / "input.wav"
     source.write_bytes(b"audio")
-    config = build_config(
-        build_parser().parse_args(
-            [
-                str(source),
-                str(tmp_path / "out.json"),
-                "--preset",
-                "granite",
-                "--language",
-                language,
-                "--artifacts",
-                str(tmp_path / "artifacts"),
-                "--cache-dir",
-                str(tmp_path / "cache"),
-            ]
-        )
+    config = transcription_job(
+        source,
+        tmp_path / "out.json",
+        "granite",
+        "--artifacts",
+        str(tmp_path / "artifacts"),
+        "--cache-dir",
+        str(tmp_path / "cache"),
+        language=language,
     )
-    config.artifacts_dir.mkdir()
+    config.artifacts_dir.mkdir(parents=True)
     monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(tmp_path / "runtime"))
     monkeypatch.setattr(local, "supported", lambda: None)
     monkeypatch.setattr(local, "require_ffmpeg", lambda: None)
@@ -270,24 +259,35 @@ def test_local_cache_hit_skips_all_workers(tmp_path, monkeypatch, language):
 
 
 def test_local_failure_cleans_temporary_work(tmp_path, monkeypatch):
-    import segmentwright.scribe.local.pipeline as local
-    import segmentwright.scribe.pipeline as pipeline
+    from segmentwright import cli, pipeline
+    from segmentwright.scribe.local import pipeline as local
 
     source = tmp_path / "input.wav"
     source.write_bytes(b"audio")
-    config = build_config(
-        build_parser().parse_args([str(source), str(tmp_path / "out.json"), "--preset", "granite"])
-    )
     used = []
 
     def fail(config):
         used.append(config.artifacts_dir)
-        (config.artifacts_dir / "audio.wav").write_bytes(b"private audio")
+        (config.artifacts_dir / "audio.wav").write_bytes(b"audio")
         raise RuntimeError("Simulated worker failure")
 
+    monkeypatch.setattr(cli, "cleanup_stale_temp_workdirs", lambda **kwargs: [])
+    monkeypatch.setattr(pipeline, "run_preflight_checks", lambda _: None)
     monkeypatch.setattr(local, "run", fail)
-    with pytest.raises(RuntimeError, match="Simulated"):
-        pipeline.run_pipeline(config)
+    assert (
+        main(
+            [
+                str(source),
+                str(tmp_path / "out.json"),
+                "--asr",
+                "granite",
+                "--language",
+                "ja",
+                "--transcribe-only",
+            ]
+        )
+        == 1
+    )
     assert used and not used[0].exists()
 
 
@@ -310,16 +310,15 @@ def test_granite_management_and_removed_name(monkeypatch, capsys):
     from segmentwright.scribe.local import runtime
 
     calls = []
-    monkeypatch.setattr(runtime, "main", lambda args: calls.append(args) or 0)
     for action in ("install", "doctor"):
-        assert main(["local", action, "--preset", "granite"]) == 0
-        assert main(["local", action]) == 0
+        monkeypatch.setattr(runtime, action, lambda action=action: calls.append(action))
+        assert main(["models", "asr", action, "granite"]) == 0
         with pytest.raises(SystemExit) as error:
-            main(["local", action, "--preset", "granite-qwen"])
+            main(["models", "asr", action, "granite-qwen"])
         assert error.value.code == 2
-    assert calls == [["install"], ["install"], ["doctor"], ["doctor"]]
+    assert calls == ["install", "doctor"]
     with pytest.raises(SystemExit) as error:
-        build_parser().parse_args(["input.wav", "out.json", "--preset", "local"])
+        build_parser().parse_args(["input.wav", "out.json", "--asr", "local"])
     assert error.value.code == 2
     assert "invalid choice" in capsys.readouterr().err
 
@@ -376,11 +375,18 @@ def test_all_local_profiles_preserve_source_separators():
     assert clean("行こう。次へ。", "ja") == "行こう。\n次へ。"
 
 
-def test_previous_granite_install_still_checks_its_workers(tmp_path):
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        (dict(before_raw_cache=True), "fc8bdfe756de7b7acbb7"),
+        (dict(before_cli_removal=True), "239dc1d88eae48932ba0"),
+    ],
+)
+def test_previous_granite_install_still_checks_its_workers(tmp_path, options, expected):
     from segmentwright.scribe.local import runtime
 
-    profile = runtime.profile(before_raw_cache=True)
-    assert profile == "fc8bdfe756de7b7acbb7"
+    profile = runtime.profile(**options)
+    assert profile == expected
     directory = tmp_path / "installs" / "old"
     python = directory / "granite/bin/python"
     python.parent.mkdir(parents=True)

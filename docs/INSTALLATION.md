@@ -52,9 +52,10 @@ segmentwright doctor --language fr --language pt
 segmentwright video.mp4 french.srt --asr cohere --language fr
 ```
 
-Setup choices apply to installation. Select **one** source language per
-job and choose the recognizer explicitly. Omitting both `--asr` and
-`--transcript` selects Gemini, which sends audio to a remote service.
+Setup choices apply to installation. Each transcription job requires
+`--asr` and **one** source language via `--language`. To reuse a transcript,
+pass `--transcript FILE` instead of `--asr`. Specify `--language` if the
+file lacks a language code.
 
 ## Check an installation
 
@@ -103,7 +104,7 @@ run the following in a CPU environment.
 
 ```bash
 segmentwright setup --asr kanaria --segmentation keep-lines --device cpu
-segmentwright input.mp4 local.srt --asr kanaria --segmentation keep-lines --device cpu
+segmentwright input.mp4 local.srt --asr kanaria --language ja --segmentation keep-lines --device cpu
 ```
 
 The [default editor](SPEECH_SYNTAX.md) always uses the full local Cohere
@@ -206,20 +207,31 @@ arguments. `--openrouter-base-url` changes the destination of both credentials a
 
 ## Transcription-only environment
 
+The standard installation includes transcription. Use `segmentwright --list-asr`
+to check supported languages, then select the recognizer and spoken language.
+
+```bash
+segmentwright input.wav output.json --transcribe-only --asr cohere --language en
+```
+
+When updating older Scribe scripts, replace `--preset NAME` with `--asr NAME`.
+For a custom OpenRouter model, use `--asr openrouter --openrouter-model ID`.
+Use `segmentwright models asr doctor NAME` to check an installed local worker.
+
 For a separate source-only transcription environment without NeMo or the alignment packages,
 use the locked `transcription` dependency group. It installs dependencies only. Run the
 module from the checkout with Python 3.12 and FFmpeg installed.
 
 ```bash
 UV_PROJECT_ENVIRONMENT=.venv-transcription uv sync --locked --python 3.12 --only-group transcription
-PYTHONPATH=src .venv-transcription/bin/python -m segmentwright.cli input.wav out.json --asr openrouter --transcribe-only
+PYTHONPATH=src .venv-transcription/bin/python -m segmentwright.cli input.wav out.json --asr openrouter --language en --transcribe-only
 ```
 
 ## Locations and overrides
 
 | Component | Default | Override |
 | --- | --- | --- |
-| Scribe workers | `~/.local/share/segmentwright-scribe/local` | `SEGMENTWRIGHT_SCRIBE_LOCAL_HOME` or `XDG_DATA_HOME` |
+| Local ASR workers | `~/.local/share/segmentwright-scribe/local` | `SEGMENTWRIGHT_SCRIBE_LOCAL_HOME` or `XDG_DATA_HOME` |
 | Shared audio weights | `~/.cache/segmentwright/shared` | `SEGMENTWRIGHT_SHARED_MODEL_DIR` or `XDG_CACHE_HOME` |
 | Cohere and Nemotron libraries | `.venv/alignment-runtimes/cohere/lib` | `SEGMENTWRIGHT_JA_COHERE_LIB` |
 | MOSS libraries | `.venv/alignment-runtimes/moss/lib` | Relative to the active environment |

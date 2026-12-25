@@ -19,8 +19,8 @@ the selected components. It leaves the default engine unchanged.
 To transcribe during the job, replace `--transcript input.json` with an
 [installed recognizer](INSTALLATION.md#local-recognizers) and the source
 language, such as `--asr cohere --language ja`.
-If you omit both `--transcript` and `--asr`,
-Segmentwright sends the audio to Gemini, which may incur charges. Gemini
+For cloud transcription, `--asr gemini --language ja` sends Japanese
+audio to Gemini and may incur charges. Gemini
 requests subtitle lines in JSON for `keep-lines` and `ja-classic`, and
 plain text for `llm` by default.
 

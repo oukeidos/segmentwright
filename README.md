@@ -10,8 +10,6 @@ the default `speech-syntax` engine. Use `--asr cohere` for local speech recognit
 or `--transcript FILE` for an existing transcript. After setup, both work
 offline on an NVIDIA GPU or CPU without an API key.
 
-> **Choose the transcription source explicitly.** Omitting both `--asr` and `--transcript` selects Gemini, which sends audio to a remote service and may incur charges.
-
 ## Source languages
 
 Generate subtitles in any of these **10 languages**. Output stays in the spoken language.
@@ -88,6 +86,8 @@ See the [installation guide](docs/INSTALLATION.md) for cache locations, manual i
 
 ### Convert MP4 to SRT with local speech recognition
 
+Choose a recognizer with `--asr` and set `--language` to the [spoken language](#source-languages). Run `segmentwright --list-asr` to see which languages each recognizer supports.
+
 ```bash
 segmentwright interview.mp4 interview.srt --asr cohere --language en
 ```
@@ -98,7 +98,7 @@ To convert a Japanese podcast from MP3 to SRT on CPU, run the following.
 segmentwright podcast.mp3 podcast.srt --asr cohere --language ja --device cpu
 ```
 
-The default job writes a single SubRip (`.srt`) file. Supported inputs are `.mp4`, `.mkv`, `.mov`, `.webm`, `.mp3`, `.m4a` and `.wav`. Set `--language` to the spoken language. Transcription defaults to Japanese.
+The default job writes a single SubRip (`.srt`) file. Supported inputs are `.mp4`, `.mkv`, `.mov`, `.webm`, `.mp3`, `.m4a` and `.wav`.
 
 <details>
 <summary>Choose a local ASR model or reduce GPU memory use</summary>

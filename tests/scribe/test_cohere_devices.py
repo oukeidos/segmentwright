@@ -13,8 +13,9 @@ import pytest
 
 from segmentwright.languages import CODES
 from segmentwright.scribe.cohere import contract, pipeline, recovery, runtime
-from segmentwright.scribe.config import build_config, build_parser
 from segmentwright.vad import VadResult
+
+from .jobs import transcription_job
 
 
 def activate(name, marker, signature):
@@ -98,20 +99,15 @@ def test_device_separates_transcript_cache_and_drives_vad(tmp_path, monkeypatch)
     with wave.open(str(audio), "wb") as source:
         source.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         source.writeframes(bytes(32000))
-    config = build_config(
-        build_parser().parse_args(
-            [
-                str(audio),
-                str(tmp_path / "out.json"),
-                "--preset",
-                "cohere",
-                "--overwrite",
-                "--artifacts",
-                str(tmp_path / "artifacts"),
-                "--cache-dir",
-                str(tmp_path / "cache"),
-            ]
-        )
+    config = transcription_job(
+        audio,
+        tmp_path / "out.json",
+        "cohere",
+        "--overwrite",
+        "--artifacts",
+        str(tmp_path / "artifacts"),
+        "--cache-dir",
+        str(tmp_path / "cache"),
     )
     config.artifacts_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(pipeline, "require_ffmpeg", lambda: None)
@@ -221,7 +217,7 @@ def test_management_device_options(monkeypatch):
     monkeypatch.setattr(runtime, "install", lambda *, device: calls.append(("install", device)))
     monkeypatch.setattr(runtime, "doctor", lambda *, device: calls.append(("doctor", device)))
     assert local_management.integrated_main(["install", "cohere", "--device", "cpu"]) == 0
-    assert local_management.main(["doctor", "--preset", "cohere", "--device", "cuda"]) == 0
+    assert local_management.integrated_main(["doctor", "cohere", "--device", "cuda"]) == 0
     assert calls == [("install", "cpu"), ("doctor", "cuda")]
     with pytest.raises(SystemExit):
         local_management.integrated_main(["install", "kanaria", "--device", "cuda"])

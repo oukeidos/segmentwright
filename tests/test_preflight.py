@@ -121,6 +121,7 @@ def make_config(
     if create_model_dir:
         model_dir.mkdir(parents=True)
     return AppConfig(
+        language="ja",
         input_path=tmp_path / "input.mp4",
         output_path=tmp_path / "output.srt",
         artifacts_dir=tmp_path / "artifacts",

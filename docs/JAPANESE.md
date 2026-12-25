@@ -20,20 +20,20 @@ From the project root, after installation, try a pre-existing transcript first.
 .venv/bin/segmentwright episode.mkv episode.srt --transcript episode.json --segmentation ja-classic
 ```
 
-For paid Gemini transcription followed by local processing, omit `--transcript`.
-To use an installed local ASR worker, replace `--transcript episode.json` with
-`--asr haas-ja`, `--asr cohere`, `--asr granite` or `--asr kanaria`.
+To transcribe the recording locally, replace `--transcript episode.json` with
+`--asr cohere --language ja`. Other local choices include `haas-ja`, `granite`
+and `kanaria`. For paid Gemini transcription, use `--asr gemini --language ja`.
 The engine repairs short chunks on its working copy and keeps original ASR timestamps
 in `--artifacts DIR` under `asr/transcript_chunks.json`.
 The default for all sources is `speech-syntax`. Select `ja-classic` on the command
 line for each run that requires this editor. Saved language settings have no effect.
 
-The language comes from `--language` or the imported document. The default for built-in
-transcription is Japanese. Conflicting transcript language declarations are rejected.
+If the imported document omits `language`, pass `--language ja`.
+Conflicting transcript language declarations are rejected.
 Missing models cause an error without switching engines. Use `--segmentation keep-lines`
 to keep the supplied lines or `--segmentation llm` to use Ollama for that run.
 
-With the default Gemini source, the integrated engine requests Hydrogen JSON lines. Each chunk's
+With `--asr gemini`, the integrated engine requests Hydrogen JSON lines. Each chunk's
 line breaks are removed before prediction. Text is preserved after transcript parsing.
 The integrated worker uses the audio and text within that chunk to choose both line breaks
 and screen changes. It uses its own Cohere alignment, timing and seam protection. Standard

@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from segmentwright.scribe.cli import main
-from segmentwright.scribe.config import ConfigError, build_config, build_parser
+from segmentwright.cli import main
 from segmentwright.scribe.haas.contract import validate_bounds
 from segmentwright.scribe.haas.pipeline import validate_texts
+
+from .jobs import transcription_job
 
 
 def config(tmp_path, *extra):
@@ -22,22 +23,17 @@ def config(tmp_path, *extra):
         with wave.open(str(source), "wb") as f:
             f.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
             f.writeframes(b"\0\0" * 16000 * 61)
-    return build_config(
-        build_parser().parse_args(
-            [
-                str(source),
-                str(tmp_path / "out.json"),
-                "--preset",
-                "haas-ja",
-                "--language",
-                "ja",
-                "--artifacts",
-                str(tmp_path / "artifacts"),
-                "--overwrite",
-                *extra,
-            ]
-        )
+    job = transcription_job(
+        source,
+        tmp_path / "out.json",
+        "haas-ja",
+        "--overwrite",
+        "--artifacts",
+        str(tmp_path / "artifacts"),
+        *extra,
     )
+    job.artifacts_dir.mkdir(parents=True, exist_ok=True)
+    return job
 
 
 def test_haas_defaults(tmp_path):
@@ -58,7 +54,7 @@ def test_haas_defaults(tmp_path):
     ],
 )
 def test_reject_invalid_haas_before_execution(tmp_path, args):
-    with pytest.raises(ConfigError):
+    with pytest.raises(ValueError):
         config(tmp_path, *args)
 
 
@@ -125,14 +121,14 @@ def test_haas_cloud_isolation_and_cache(tmp_path, monkeypatch):
         Path(cmd[-1]).write_text(json.dumps({"texts": ["日本語"] * len(job["bounds"])}))
 
     monkeypatch.setattr(hp, "execute", execute)
-    pipeline.run_pipeline(c)
-    pipeline.run_pipeline(c)
+    pipeline.transcribe(c)
+    pipeline.transcribe(c)
     assert len(calls) == 1
     assert json.loads((c.artifacts_dir / "run_summary.json").read_text())["cache_hit"]
-    pipeline.run_pipeline(replace(c, haas_batch_size=1))
+    pipeline.transcribe(replace(c, haas_batch_size=1))
     assert len(calls) == 2
     install["profile"] = "other-model-runtime"
-    pipeline.run_pipeline(c)
+    pipeline.transcribe(c)
     assert len(calls) == 3
     assert {job["batch_size"] for job in calls} == {1, 4}
     output = json.loads(c.output_path.read_text())
@@ -140,11 +136,35 @@ def test_haas_cloud_isolation_and_cache(tmp_path, monkeypatch):
     assert output["chunks"][-1]["end"] == 61
 
 
+def test_previous_haas_install_still_checks_its_worker(tmp_path, monkeypatch):
+    from segmentwright.scribe.haas import runtime
+
+    monkeypatch.setattr(runtime, "root", lambda: tmp_path)
+    profile = runtime.profile(before_cli_removal=True)
+    assert profile == "0aa1bbe01602745f2050"
+    directory = tmp_path / "installs" / "previous"
+    python = directory / "runtime/.venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    worker = directory / "worker.py"
+    shutil.copyfile(runtime.PACKAGE / worker.name, worker)
+    identity = dict(profile=profile, directory=str(directory))
+    manifest = directory / "manifest.json"
+    manifest.write_text(json.dumps(dict(**identity, files={worker.name: runtime.digest(worker)})))
+    (tmp_path / "active.json").write_text(
+        json.dumps(dict(**identity, manifest_sha256=runtime.digest(manifest)))
+    )
+    assert runtime.load_installation()["profile"] == profile
+    worker.write_text("changed")
+    with pytest.raises(RuntimeError, match="integrity"):
+        runtime.load_installation()
+
+
 def test_missing_haas_doctor_read_only(tmp_path, monkeypatch, capsys):
     root = tmp_path / "runtime"
     monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(root))
-    assert main(["local", "doctor", "--preset", "haas-ja"]) == 1
-    assert "install --preset haas-ja" in capsys.readouterr().err
+    assert main(["models", "asr", "doctor", "haas-ja"]) == 1
+    assert "models asr install haas-ja" in capsys.readouterr().err
     assert not root.exists()
 
 
@@ -156,8 +176,8 @@ class Block(importlib.abc.MetaPathFinder):
   if name.startswith(("segmentwright.scribe.haas", "nemo", "haas_asr", "triton")):
    raise AssertionError(name)
 sys.meta_path.insert(0, Block())
-from segmentwright.scribe.cli import main
-main(["--list-presets"])
+from segmentwright.cli import main
+main(["--list-asr"])
 """
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

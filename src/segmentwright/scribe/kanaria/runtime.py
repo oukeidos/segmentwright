@@ -17,7 +17,7 @@ from ..progress import TranscriptionProgress
 
 PACKAGE = Path(__file__).parent
 MODEL = json.loads((PACKAGE / "model.json").read_text())
-INSTALL = "segmentwright-scribe local install --preset kanaria"
+INSTALL = "segmentwright models asr install kanaria"
 
 
 def root():

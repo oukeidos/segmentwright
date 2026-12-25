@@ -1,3 +1,1 @@
-"""Transcription providers and the Segmentwright Scribe compatibility CLI."""
-
-from .. import __version__ as __version__
+"""Local and OpenRouter transcription providers for Segmentwright."""

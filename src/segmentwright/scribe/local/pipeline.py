@@ -34,7 +34,7 @@ def run(config) -> ScribeResult:
     supported()
     require_ffmpeg()
     if config.device == "cpu":
-        raise ValueError("--preset granite requires CUDA; use --device auto or cuda.")
+        raise ValueError("--asr granite requires CUDA; use --device auto or cuda.")
     detail("Granite", "checking installed models...")
     installation = load_installation()
     # Never allow job cleanup/output writes to collide with managed installations.

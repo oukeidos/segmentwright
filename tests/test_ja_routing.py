@@ -14,6 +14,11 @@ pytestmark = pytest.mark.usefixtures("isolated_settings")
 
 
 def config(tmp_path, *flags):
+    if "--transcript" not in flags:
+        if "--asr" not in flags:
+            flags = ("--asr", "gemini", *flags)
+        if "--language" not in flags:
+            flags = ("--language", "ja", *flags)
     return build_config(
         build_parser().parse_args([str(tmp_path / "source.wav"), str(tmp_path / "out.srt"), *flags])
     )
@@ -187,6 +192,36 @@ def test_imported_english_uses_default_and_rejects_classic(tmp_path, monkeypatch
     assert seen == [("en", "en", "speech-syntax")]
 
 
+@pytest.mark.parametrize(
+    ("metadata", "options", "expected"),
+    [
+        ({"language": "ja"}, ["--segmentation", "ja-classic"], "ja"),
+        ({}, ["--language", "ko"], "ko"),
+        ({"language": "ko"}, ["--language", "ko"], "ko"),
+        ({"language": "en"}, ["--language", "ko"], None),
+        ({}, [], None),
+    ],
+)
+def test_import_resolves_language_before_preflight(
+    tmp_path, monkeypatch, metadata, options, expected
+):
+    media = tmp_path / "source.wav"
+    media.touch()
+    doc = tmp_path / "input.json"
+    chunks = [dict(start=0, end=1, text="")]
+    doc.write_text(json.dumps(dict(version=1, chunks=chunks, **metadata)))
+    seen = []
+
+    def capture(config, *, reporter, document):
+        seen.append(config.language)
+        return 0
+
+    monkeypatch.setattr(pipeline, "run_pipeline_from_transcript", capture)
+    args = [str(media), str(tmp_path / "out.srt"), "--transcript", str(doc), *options]
+    assert main(args) == (1 if expected is None else 0)
+    assert seen == ([] if expected is None else [expected])
+
+
 def test_default_english_editor_uses_chunk_clock_and_word_spaces(tmp_path, monkeypatch):
     from segmentwright.speech_syntax import runtime
     from segmentwright.vad.base import VadSegment
@@ -249,7 +284,7 @@ def test_default_editor_failure_stops_before_paid_asr(tmp_path, monkeypatch, sou
     monkeypatch.setattr(pipeline.ja_runtime, "runtime_paths", lambda _: pytest.fail("private"))
     monkeypatch.setattr(pipeline, "normalize_to_wav", lambda *a: pytest.fail("late preflight"))
     monkeypatch.setattr(scribe, "transcribe", lambda *_: pytest.fail("unexpected ASR"))
-    assert main([str(media), str(tmp_path / "out.srt"), "--asr", source]) == 1
+    assert main([str(media), str(tmp_path / "out.srt"), "--asr", source, "--language", "ja"]) == 1
     check.assert_called_once()
 
 
@@ -449,7 +484,16 @@ def test_builtin_transcript_uses_selected_editor(tmp_path, monkeypatch, engine):
     monkeypatch.setattr(pipeline, "split_wav", lambda *args: [media])
     gemini = Mock()
     raw = "は\nいそう"
-    args = [str(media), str(out), "--artifacts", str(artifacts)]
+    args = [
+        str(media),
+        str(out),
+        "--asr",
+        "gemini",
+        "--language",
+        "ja",
+        "--artifacts",
+        str(artifacts),
+    ]
     if engine == "ja-classic":
         raw = json.dumps({"lines": [{"text": "は"}, {"text": "いそう"}]})
         args.extend(["--segmentation", "ja-classic"])

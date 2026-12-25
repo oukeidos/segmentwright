@@ -1,4 +1,4 @@
-"""Live, text-free progress shared by the main CLI and standalone Scribe."""
+"""Live, text-free progress for transcription providers."""
 
 from __future__ import annotations
 

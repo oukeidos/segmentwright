@@ -612,6 +612,7 @@ def make_config(tmp_path: Path) -> AppConfig:
     artifacts_dir = tmp_path / "artifacts"
     artifacts_dir.mkdir(exist_ok=True)
     return AppConfig(
+        language="ja",
         input_path=input_path,
         output_path=tmp_path / "out.srt",
         artifacts_dir=artifacts_dir,

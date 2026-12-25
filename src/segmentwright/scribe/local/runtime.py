@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
@@ -25,7 +24,7 @@ MODELS = {
     "vad": ("FireRedTeam/FireRedVAD", "7990aaccc6b7aec1e527743bd30201f2c4a03b8c"),
 }
 PACKAGE = Path(__file__).parent
-INSTALL_HINT = "segmentwright-scribe local install --preset granite"
+INSTALL_HINT = "segmentwright models asr install granite"
 
 
 def digest(path: Path) -> str:
@@ -49,9 +48,14 @@ def profile(
     before_progress: bool = False,
     before_languages: bool = False,
     before_raw_cache: bool = False,
+    before_cli_removal: bool = False,
 ) -> str:
     files = sorted(p for p in PACKAGE.iterdir() if p.suffix in {".py", ".lock"})
     hashes = {p.name: digest(p) for p in files}
+    if before_cli_removal:
+        # Only host CLI dispatch and diagnostics changed. Hash the live workers as usual.
+        hashes["runtime.py"] = "edff03c6c6bb46f577a4a97994c53f227c4bd9fb93bfb8f322fa970a6f129229"
+        hashes["pipeline.py"] = "dd63a77922baafa9022c500349a257de276beed77f4cb28e1c412803419776ff"
     if before_raw_cache:
         # Only the host pipeline and runtime changed, not the isolated workers.
         hashes["runtime.py"] = "5780d60053aa41acf88bcc011afc9ec22841e121e533b15b4944b3afc1e67b14"
@@ -160,7 +164,7 @@ def load_installation(root: Path | None = None) -> dict:
     data = json.loads(active.read_text())
     # Scribe 0.7.1 also hashed the orchestration modules, which moved in 0.4.
     current = profile()
-    current_workers = (current, profile(before_raw_cache=True))
+    current_workers = (current, profile(before_cli_removal=True), profile(before_raw_cache=True))
     if data.get("profile") not in (
         *current_workers,
         profile(before_languages=True),
@@ -225,9 +229,7 @@ def install() -> dict:
     root.mkdir(parents=True, exist_ok=True)
     uv = shutil.which("uv")
     if not uv:
-        raise RuntimeError(
-            "uv is required to install local workers. Install uv, then retry local install."
-        )
+        raise RuntimeError(f"uv is required. Install uv, then run {INSTALL_HINT}")
     with locked_file(root / "install.lock"):
         expected_profile = profile()
         directory = root / "installs" / f"{profile()}-{uuid.uuid4().hex}"
@@ -310,7 +312,7 @@ def install() -> dict:
             }
             installation["probe"] = probe(installation, directory)
             if profile() != expected_profile:
-                raise RuntimeError("Package changed during installation; rerun local install.")
+                raise RuntimeError(f"Package changed during installation. Run: {INSTALL_HINT}")
             atomic_json(directory / "manifest.json", installation)
             atomic_json(
                 root / "active.json",
@@ -358,24 +360,3 @@ def doctor() -> dict:
         "checks": checks,
         "free_disk_bytes": shutil.disk_usage(home()).free,
     }
-
-
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
-        prog="segmentwright-scribe local",
-        description="Manage optional local transcription workers.",
-    )
-    parser.add_argument("command", choices=("install", "doctor"))
-    args = parser.parse_args(argv)
-    try:
-        result = install() if args.command == "install" else doctor()
-        from ..presets import asr_language_hint, asr_languages
-
-        result.update(
-            languages=asr_languages("granite"), language_hint=asr_language_hint("granite")
-        )
-        print(json.dumps(result, indent=2))
-        return 0
-    except (Exception, KeyboardInterrupt) as exc:
-        print(f"segmentwright-scribe local: {exc or 'Cancelled.'}", file=sys.stderr)
-        return 1

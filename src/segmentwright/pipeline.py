@@ -66,6 +66,7 @@ from .transcript_chunks import (
     TranscriptChunksDocument,
     document_from_payload,
     load_transcript_chunks,
+    resolve_transcript_language,
     validate_transcript_chunks,
     write_transcript_chunks,
 )
@@ -188,8 +189,8 @@ def run_pipeline(config: AppConfig) -> None:
     try:
         if config.transcript_path is not None:
             document = load_transcript_chunks(config.transcript_path)
-            if not config.language_explicit and document.language:
-                config = replace(config, language=document.language)
+            language = resolve_transcript_language(document, config.language, SUPPORTED_LANGUAGES)
+            config = replace(config, language=language)
             config = resolve_segmentation(config)
             cue_count = run_pipeline_from_transcript(config, reporter=reporter, document=document)
         elif config.scribe:
@@ -470,8 +471,9 @@ def run_pipeline_from_transcript(
         if config.transcript_path is None:
             raise ValueError("--transcript is required for transcript import mode")
         document = document or load_transcript_chunks(config.transcript_path)
-        if not config.language_explicit and document.language:
-            config = replace(config, language=document.language)
+        if config.language is None:
+            language = resolve_transcript_language(document, None, SUPPORTED_LANGUAGES)
+            config = replace(config, language=language)
     config = resolve_segmentation(replace(config, max_retries=0))
     result = None
     lifecycle = ModelLifecycleRecorder(config.artifacts_dir / "model_lifecycle.json")

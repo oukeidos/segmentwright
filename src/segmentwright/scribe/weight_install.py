@@ -35,7 +35,7 @@ def share_active(preset, *, device=None):
 
         group, hashes = "nemotron", runtime.DIAR_FILES
     else:
-        raise ValueError("Sharing supports --preset cohere or --preset haas-ja")
+        raise ValueError("segmentwright models asr share supports cohere and haas-ja")
 
     with locked_file(runtime.root() / "install.lock"):
         active = runtime.load_installation(device=device) if device else runtime.load_installation()

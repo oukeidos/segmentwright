@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import traceback
 from dataclasses import asdict, is_dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -12,53 +11,11 @@ from ..media import normalize_to_wav, probe_duration, require_ffmpeg, split_wav
 from ..model_download import ensure_vad_directory
 from ..vad import FireRedVadBackend
 from .cache import TranscriptCache, TranscriptCacheKey
-from .config import AppConfig, resolve_openrouter_api_key, validate_asr, validate_config
+from .config import AppConfig, resolve_openrouter_api_key, validate_asr
 from .openrouter import AsrRequest, OpenRouterTranscriber
 from .progress import detail
 from .result import ScribeResult
 from .transcript_chunks import validate_transcript_chunks_payload, write_transcript_chunks
-from .workdir import cleanup_stale_temp_workdirs, temporary_artifacts_dir
-
-
-def run_pipeline(config: AppConfig) -> None:
-    protected = [config.input_path, config.output_path, config.firered_vad_model_dir]
-    if config.artifacts_explicit:
-        protected.append(config.artifacts_dir)
-    if config.cache_explicit:
-        protected.append(config.cache_dir)
-    cleanup_stale_temp_workdirs(protected_paths=tuple(protected))
-    if config.artifacts_explicit:
-        _run_with_artifacts(config)
-        return
-    with temporary_artifacts_dir() as artifacts_dir:
-        runtime_config = replace(
-            config,
-            artifacts_dir=artifacts_dir,
-            cache_dir=config.cache_dir if config.cache_explicit else artifacts_dir / "cache",
-        )
-        validate_config(runtime_config)
-        _run_with_artifacts(runtime_config)
-
-
-def _run_with_artifacts(config: AppConfig) -> None:
-    config.artifacts_dir.mkdir(parents=True, exist_ok=True)
-    config.output_path.parent.mkdir(parents=True, exist_ok=True)
-    stale_error = config.artifacts_dir / "errors.json"
-    if stale_error.exists():
-        stale_error.unlink()
-    try:
-        transcribe(config)
-    except Exception as exc:
-        write_json(
-            config.artifacts_dir / "errors.json",
-            {
-                "schema": "segmentwright_scribe.error.v1",
-                "error_type": type(exc).__name__,
-                "message": str(exc),
-                "traceback": traceback.format_exc(),
-            },
-        )
-        raise
 
 
 def transcribe(config: AppConfig) -> ScribeResult:

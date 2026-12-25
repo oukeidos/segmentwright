@@ -7,11 +7,12 @@ from dataclasses import replace
 
 import pytest
 
-from segmentwright.scribe.cli import main
-from segmentwright.scribe.config import ConfigError, build_config, build_parser
+from segmentwright.cli import main
 from segmentwright.scribe.kanaria import pipeline, runtime, worker
-from segmentwright.scribe.pipeline import run_pipeline
+from segmentwright.scribe.pipeline import transcribe
 from segmentwright.vad import VadResult
+
+from .jobs import transcription_job
 
 
 def config(tmp_path, *extra):
@@ -19,17 +20,17 @@ def config(tmp_path, *extra):
     with wave.open(str(wav), "wb") as f:
         f.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         f.writeframes(bytes(16000 * 2 * 40))
-    args = [
-        str(wav),
-        str(tmp_path / "out.json"),
-        "--preset",
+    job = transcription_job(
+        wav,
+        tmp_path / "out.json",
         "kanaria",
+        "--overwrite",
         "--artifacts",
         str(tmp_path / "artifacts"),
-        "--overwrite",
         *extra,
-    ]
-    return build_config(build_parser().parse_args(args))
+    )
+    job.artifacts_dir.mkdir(parents=True, exist_ok=True)
+    return job
 
 
 def test_cpu_defaults(tmp_path):
@@ -53,19 +54,19 @@ def test_cpu_defaults(tmp_path):
     ],
 )
 def test_invalid(tmp_path, args):
-    with pytest.raises(ConfigError):
+    with pytest.raises(ValueError):
         config(tmp_path, *args)
 
 
 def test_local_commands(tmp_path, monkeypatch, capsys):
     home = tmp_path / "home"
     monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(home))
-    assert main(["local", "doctor", "--preset", "kanaria"]) == 1
+    assert main(["models", "asr", "doctor", "kanaria"]) == 1
     assert runtime.INSTALL in capsys.readouterr().err and not home.exists()
-    with pytest.raises(ConfigError, match="overlap"):
+    with pytest.raises(ValueError, match="overlap"):
         config(tmp_path, "--cache-dir", str(home / "cache"))
     monkeypatch.setattr(runtime, "install", lambda: {"preset": "kanaria"})
-    assert main(["local", "install", "--preset", "kanaria"]) == 0
+    assert main(["models", "asr", "install", "kanaria"]) == 0
     assert json.loads(capsys.readouterr().out)["preset"] == "kanaria"
 
 
@@ -145,19 +146,19 @@ def test_offline_cache_and_empty(local, monkeypatch):
         return dict(texts=["はい。次！"] + [""] * (len(job["bounds"]) - 1), stats={})
 
     monkeypatch.setattr(runtime, "invoke", invoke)
-    run_pipeline(local)
-    run_pipeline(local)
+    transcribe(local)
+    transcribe(local)
     doc = json.loads(local.output_path.read_text())
     assert len(calls) == 1 and doc["metadata"]["cache_hit"]
     assert doc["chunks"][0]["text"] == "はい。\n次！"
     assert doc["chunks"][-1]["text"] == "" and doc["chunks"][-1]["end"] == 40
-    run_pipeline(replace(local, cache_enabled=False))
-    run_pipeline(replace(local, target_chunk_sec=22))
+    transcribe(replace(local, cache_enabled=False))
+    transcribe(replace(local, target_chunk_sec=22))
     assert len(calls) == 3
     for p in local.cache_dir.rglob("*.json"):
         p.write_text('{"key":{}}')
     with pytest.raises(ValueError, match="cache key"):
-        run_pipeline(local)
+        transcribe(local)
 
 
 @pytest.mark.parametrize(
@@ -166,7 +167,7 @@ def test_offline_cache_and_empty(local, monkeypatch):
 def test_bad_worker_result(local, monkeypatch, bad):
     monkeypatch.setattr(runtime, "invoke", lambda *a: bad)
     with pytest.raises(ValueError, match="worker result"):
-        run_pipeline(local)
+        transcribe(local)
     assert not local.output_path.exists()
     assert not list(local.cache_dir.rglob("*.json"))
 

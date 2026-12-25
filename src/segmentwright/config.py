@@ -31,7 +31,6 @@ SUPPORTED_INPUT_EXTENSIONS = {
 
 DEFAULT_ENV_FILE = Path("~/.segmentwright/.env")
 DEFAULT_FIRE_RED_VAD_MODEL_DIR = Path("~/.cache/segmentwright/FireRedVAD/VAD")
-DEFAULT_LANGUAGE = "ja"
 SUPPORTED_LANGUAGES = frozenset(CODES)
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 DEFAULT_JAPANESE_ALIGNMENT_MODEL = "nvidia/parakeet-tdt_ctc-0.6b-ja"
@@ -59,7 +58,7 @@ class AppConfig:
     artifacts_dir: Path
     env_file: Path
     artifacts_explicit: bool = False
-    language: str = DEFAULT_LANGUAGE
+    language: str | None = None  # Pending only while importing a transcript.
     language_explicit: bool = False
     gemini_model: str = DEFAULT_GEMINI_MODEL
     alignment_model: str | None = None
@@ -219,7 +218,7 @@ _SPEECH_ARTIFACTS = (
 )
 
 
-def _validate_layout(config: AppConfig, *, transcript_language_pending: bool) -> None:
+def _validate_layout(config: AppConfig) -> None:
     if config.transcribe_only or config.segmentation not in (None, "speech-syntax"):
         for option in (
             "subtitle_style",
@@ -235,7 +234,7 @@ def _validate_layout(config: AppConfig, *, transcript_language_pending: bool) ->
         if config.strict_cps:
             raise ValueError("--strict-cps requires the speech-syntax editor")
         return
-    if not transcript_language_pending:
+    if config.language is not None:
         from .subtitle_spec import resolve_spec
 
         resolve_spec(config.language, config)
@@ -258,12 +257,10 @@ def _validate_layout(config: AppConfig, *, transcript_language_pending: bool) ->
         )
 
 
-def resolve_segmentation(
-    config: AppConfig, *, transcript_language_pending: bool = False
-) -> AppConfig:
+def resolve_segmentation(config: AppConfig) -> AppConfig:
     """Validate the selected editor using the effective transcript language."""
     mode = config.segmentation if config.segmentation is not None else DEFAULT_SEGMENTATION
-    _validate_layout(config, transcript_language_pending=transcript_language_pending)
+    _validate_layout(config)
     if config.speech_batch_size is not None:
         if config.transcribe_only or mode != "speech-syntax":
             raise ValueError("--speech-batch-size requires the speech-syntax editor")
@@ -293,12 +290,12 @@ def resolve_segmentation(
         raise ValueError(
             f"Invalid segmentation mode {mode!r}. Choose from {', '.join(SEGMENTATION_MODES)}."
         )
-    if mode == "ja-classic" and config.language != "ja":
+    if mode == "ja-classic" and config.language not in (None, "ja"):
         raise ValueError(
             "--segmentation ja-classic supports Japanese (ja) only. "
             "Use speech-syntax, llm or keep-lines for other languages."
         )
-    if mode not in EDITOR_MODES and not transcript_language_pending:
+    if mode not in EDITOR_MODES and config.language is not None:
         resolve_alignment_model(config)
     if mode != "ja-classic" and config.integrated_model_dir is not None:
         raise ValueError("--ja-classic-model-dir requires --segmentation ja-classic")
@@ -377,15 +374,12 @@ def alignment_backend(config: AppConfig) -> str:
 
 
 def validate_config(config: AppConfig) -> None:
-    if config.language not in SUPPORTED_LANGUAGES:
+    pending = config.transcript_path is not None and config.language is None
+    if not pending and config.language not in SUPPORTED_LANGUAGES:
         supported = ", ".join(sorted(SUPPORTED_LANGUAGES))
         raise ValueError(f"Invalid language {config.language!r}; expected one of: {supported}")
 
-    _validate_layout(
-        config,
-        transcript_language_pending=config.transcript_path is not None
-        and not config.language_explicit,
-    )
+    _validate_layout(config)
 
     if config.alignment_model is not None and not config.alignment_model.strip():
         raise ValueError("--alignment-model must not be empty")

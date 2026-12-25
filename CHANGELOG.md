@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Removed the `segmentwright-scribe` command. Use `segmentwright input.wav output.json --transcribe-only --asr cohere --language en` for local transcription. Manage workers with `segmentwright models asr`.
+- `segmentwright` now requires both `--asr` and `--language` when transcribing audio, including with `--transcribe-only`. Add `--asr gemini --language ja` to scripts that relied on both previous defaults. Gemini sends audio to a remote service and may incur charges. With `--transcript FILE`, omit `--asr`. The file can still supply the language. `render` still uses the saved analysis.
 - Fixed a crash in `speech-syntax` when rechecking speaker boundaries favored different word timings from the initial alignment.
 - Local transcription now preserves spacing around decimals, abbreviations and punctuation when splitting Japanese and English text into lines.
 - Cohere now recognizes accented words such as `café` in English repetition checks during transcription and audio rechecks.

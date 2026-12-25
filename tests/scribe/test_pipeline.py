@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import argparse
 import json
 from dataclasses import replace
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,37 +10,26 @@ import pytest
 
 from segmentwright.chunking import PlannedChunk
 from segmentwright.scribe.cache import TranscriptCache
-from segmentwright.scribe.config import build_config
 from segmentwright.scribe.openrouter import AsrResult, OpenRouterTranscriber
 from segmentwright.scribe.pipeline import timeout_for_chunk, transcribe_chunks
+
+from .jobs import transcription_job
 
 
 def make_config(tmp_path: Path):
     input_path = tmp_path / "input.wav"
     input_path.write_bytes(b"wav")
-    args = argparse.Namespace(
-        input=input_path,
-        output=tmp_path / "out.json",
-        language="ja",
-        model="microsoft/mai-transcribe-2",
-        artifacts=tmp_path / "artifacts",
-        env_file=tmp_path / ".env",
-        openrouter_api_key_env="OPENROUTER_API_KEY",
-        openrouter_base_url="https://openrouter.ai/api/v1",
-        target_chunk_sec=180.0,
-        max_chunk_sec=180.0,
-        min_retry_split_sec=30.0,
-        firered_vad_model_dir=tmp_path / "FireRedVAD" / "VAD",
-        no_firered_vad_auto_download=False,
-        device="auto",
-        timeout_sec=None,
-        max_request_retries=3,
-        cache_dir=None,
-        no_cache=False,
-        overwrite=False,
-        verbose=False,
+    return transcription_job(
+        input_path,
+        tmp_path / "out.json",
+        "openrouter",
+        "--openrouter-model",
+        "microsoft/mai-transcribe-2",
+        "--artifacts",
+        str(tmp_path / "artifacts"),
+        "--env-file",
+        str(tmp_path / ".env"),
     )
-    return build_config(args, now=datetime(2026, 6, 27, 1, 2, 3))
 
 
 @pytest.mark.parametrize("preserve", [False, True])
@@ -145,18 +132,33 @@ class FakeTranscriber:
 @pytest.mark.parametrize("preserve_artifacts", [False, True])
 @pytest.mark.parametrize("preserve_cache", [False, True])
 def test_work_file_lifecycle(tmp_path, monkeypatch, failure, preserve_artifacts, preserve_cache):
-    import segmentwright.scribe.pipeline as pipeline
+    from segmentwright import cli, pipeline
+    from segmentwright.scribe import pipeline as providers
+    from segmentwright.scribe.result import ScribeResult
 
-    config = make_config(tmp_path)
-    config = replace(
-        config,
-        artifacts_explicit=preserve_artifacts,
-        cache_explicit=preserve_cache,
-        cache_dir=tmp_path / "external-cache" if preserve_cache else config.cache_dir,
-    )
-    config.firered_vad_model_dir.mkdir(parents=True)
-    model = config.firered_vad_model_dir / "model.pth.tar"
+    source = tmp_path / "input.wav"
+    source.write_bytes(b"wav")
+    output = tmp_path / "out.json"
+    artifacts = tmp_path / "run"
+    cache = tmp_path / "external-cache"
+    model = tmp_path / "vad/model.pth.tar"
+    model.parent.mkdir()
     model.write_bytes(b"model")
+    args = [
+        str(source),
+        str(output),
+        "--asr",
+        "openrouter",
+        "--language",
+        "en",
+        "--transcribe-only",
+        "--firered-vad-model-dir",
+        str(model.parent),
+    ]
+    if preserve_artifacts:
+        args.extend(["--artifacts", str(artifacts)])
+    if preserve_cache:
+        args.extend(["--cache-dir", str(cache)])
     seen = []
 
     def fake_run(runtime):
@@ -166,31 +168,38 @@ def test_work_file_lifecycle(tmp_path, monkeypatch, failure, preserve_artifacts,
         (runtime.cache_dir / "cached.json").write_text("{}")
         if failure:
             raise failure("interrupted")
-        runtime.output_path.write_text("{}")
+        payload = dict(
+            version=1,
+            language="en",
+            chunks=[dict(start=0, end=1, text="")],
+            metadata=dict(source_id="example", backend="openrouter"),
+        )
+        runtime.output_path.write_text(json.dumps(payload))
+        return ScribeResult(payload, source, 1.0, None)
 
     cleanup_calls = []
     monkeypatch.setattr(
-        pipeline, "cleanup_stale_temp_workdirs",
-        lambda **kwargs: cleanup_calls.append(kwargs),
+        cli, "cleanup_stale_temp_workdirs", lambda **kwargs: cleanup_calls.append(kwargs)
     )
-    monkeypatch.setattr(pipeline, "transcribe", fake_run)
-    if failure:
-        with pytest.raises(failure):
-            pipeline.run_pipeline(config)
+    monkeypatch.setattr(pipeline, "run_preflight_checks", lambda _: None)
+    monkeypatch.setattr(providers, "transcribe", fake_run)
+    if failure is KeyboardInterrupt:
+        with pytest.raises(KeyboardInterrupt):
+            cli.main(args)
     else:
-        pipeline.run_pipeline(config)
-        assert config.output_path.read_text() == "{}"
+        assert cli.main(args) == int(failure is not None)
+    assert output.exists() == (failure is None)
     assert len(cleanup_calls) == 1
     protected = cleanup_calls[0]["protected_paths"]
-    assert (config.artifacts_dir in protected) == preserve_artifacts
-    assert (config.cache_dir in protected) == preserve_cache
+    assert (artifacts in protected) == preserve_artifacts
+    assert (cache in protected) == preserve_cache
     runtime = seen[0]
     assert runtime.artifacts_dir.exists() == preserve_artifacts
     assert (runtime.cache_dir / "cached.json").exists() == (preserve_artifacts or preserve_cache)
     assert model.read_bytes() == b"model"
-    assert config.input_path.read_bytes() == b"wav"
+    assert source.read_bytes() == b"wav"
     if preserve_artifacts and failure is RuntimeError:
-        assert (runtime.artifacts_dir / "errors.json").exists()
+        assert (artifacts / "errors.json").exists()
 
 
 @pytest.mark.parametrize("use_preset", [True, False])

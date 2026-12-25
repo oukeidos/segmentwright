@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Set
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -138,13 +139,34 @@ def document_from_payload(raw: dict[str, Any], *, path: Path) -> TranscriptChunk
     )
 
 
+def resolve_transcript_language(
+    document: TranscriptChunksDocument, language: str | None, supported_languages: Set[str]
+) -> str:
+    if language is None:
+        language = document.language
+        if language is None:
+            raise TranscriptChunksError(
+                "Transcript language is required when --language is not provided"
+            )
+    elif document.language is not None and document.language != language:
+        raise TranscriptChunksError(
+            f"Transcript language {document.language!r} conflicts with CLI language {language!r}"
+        )
+    if language not in supported_languages:
+        supported = ", ".join(sorted(supported_languages))
+        raise TranscriptChunksError(
+            f"Unsupported transcript language {language!r}; expected: {supported}"
+        )
+    return language
+
+
 def validate_transcript_chunks(
     document: TranscriptChunksDocument,
     *,
     duration_sec: float,
     language: str,
     language_explicit: bool,
-    supported_languages: set[str],
+    supported_languages: Set[str],
     warn_chunk_sec: float,
     strict: bool = False,
     epsilon_sec: float = 0.05,
@@ -153,18 +175,12 @@ def validate_transcript_chunks(
     warnings: list[str] = []
     chunk_warnings: dict[str, list[str]] = {}
 
-    if document.language is None and not language_explicit:
-        errors.append("Transcript language is required when --language is not provided")
-    if document.language is not None and language_explicit and document.language != language:
-        errors.append(
-            f"Transcript language {document.language!r} conflicts with CLI language {language!r}"
+    try:
+        resolve_transcript_language(
+            document, language if language_explicit else None, supported_languages
         )
-    effective_language = language if language_explicit else document.language or language
-    if effective_language not in supported_languages:
-        supported = ", ".join(sorted(supported_languages))
-        errors.append(
-            f"Unsupported transcript language {effective_language!r}; expected: {supported}"
-        )
+    except TranscriptChunksError as exc:
+        errors.append(str(exc))
 
     if not document.chunks:
         errors.append("Transcript file must contain at least one chunk")

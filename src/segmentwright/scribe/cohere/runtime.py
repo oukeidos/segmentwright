@@ -20,7 +20,7 @@ MODEL = json.loads((PACKAGE / "model.json").read_text())
 MODEL_REPO = MODEL["repo"]
 MODEL_REVISION = MODEL["revision"]
 POLICY = "cohere-dp-r7-v2"
-INSTALL = "segmentwright-scribe local install --preset cohere"
+INSTALL = "segmentwright models asr install cohere"
 
 
 def resolve_device(device: str) -> str:

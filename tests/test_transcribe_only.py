@@ -33,6 +33,7 @@ def test_reject_invalid_export(tmp_path, output, flags, message):
         [
             str(media),
             str(tmp_path / "run" / output),
+            *([] if "--transcript" in flags else ["--asr", "gemini", "--language", "en"]),
             "--transcribe-only",
             "--artifacts",
             str(tmp_path / "run"),
@@ -86,6 +87,8 @@ def test_transcribe_only_round_trip(
         str(media),
         str(output),
         "--transcribe-only",
+        "--asr",
+        "gemini",
         "--response-format",
         response,
         "--prompt-preset",

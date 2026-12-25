@@ -115,6 +115,7 @@ def test_resegment_transcript_respects_line_boundary_setting(
     source = "첫 문장.\n둘째 문장."
     transcript = Transcript(lines=source.splitlines(), raw_json=source)
     config = AppConfig(
+        language="ja",
         input_path=tmp_path / "input.mp4",
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
@@ -241,6 +242,7 @@ def test_resegment_transcript_retries_after_quality_gate_failure(
         raw_json="今日はいい天気です。" * 20,
     )
     config = AppConfig(
+        language="ja",
         input_path=tmp_path / "input.mp4",
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
@@ -291,6 +293,7 @@ def test_resegment_transcript_does_not_retry_too_long_warning(
         raw_json="今日はいい天気です",
     )
     config = AppConfig(
+        language="ja",
         input_path=tmp_path / "input.mp4",
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
@@ -340,6 +343,7 @@ def test_resegment_transcript_uses_fallback_after_retry_exhaustion(
         raw_json="今日はいい天気です。" * 20,
     )
     config = AppConfig(
+        language="ja",
         input_path=tmp_path / "input.mp4",
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
@@ -376,6 +380,7 @@ def test_prepare_alignment_lines_writes_resegmentation_artifacts(
 ) -> None:
     chunk = planned_chunk("1", 0.0, 30.0)
     config = AppConfig(
+        language="ja",
         input_path=tmp_path / "input.mp4",
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",
@@ -431,6 +436,7 @@ def test_prepare_alignment_lines_skips_resegmentation_for_empty_transcript(
 ) -> None:
     chunk = planned_chunk("1", 0.0, 30.0)
     config = AppConfig(
+        language="ja",
         input_path=tmp_path / "input.mp4",
         output_path=tmp_path / "out.srt",
         artifacts_dir=tmp_path / "artifacts",

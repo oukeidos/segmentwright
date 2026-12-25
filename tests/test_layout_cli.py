@@ -14,9 +14,11 @@ from segmentwright.languages import CODES
 pytestmark = pytest.mark.usefixtures("isolated_settings")
 
 
-def job(tmp_path, *flags):
+def job(tmp_path, *flags, language="ja"):
     media = tmp_path / "source.wav"
     media.touch()
+    if "--transcript" not in flags:
+        flags = ("--asr", "cohere", "--language", language, *flags)
     args = cli.build_parser().parse_args([str(media), str(tmp_path / "out.srt"), *flags])
     return cli.build_config(args)
 
@@ -41,7 +43,7 @@ def test_layout_and_analysis_are_opt_in(tmp_path):
     assert default.max_chars_per_line is default.max_lines is default.max_cps is None
     assert default.min_cue_duration is default.max_cue_duration is default.save_analysis is None
     assert not default.strict_cps
-    config = job(tmp_path, "--asr", "cohere", "--save-analysis", "~/saved", *LAYOUT)
+    config = job(tmp_path, "--save-analysis", "~/saved", *LAYOUT)
     assert config.save_analysis == tmp_path / "saved"
     assert config.max_chars_per_line == 28 and config.max_lines == 1
     assert config.max_cps == 12.5 and config.strict_cps
@@ -134,7 +136,8 @@ def test_save_without_artifacts_keeps_explicit_path(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "cleanup_stale_temp_workdirs", cleanup)
     monkeypatch.setattr(cli, "run_pipeline", pipeline)
     (tmp_path / "source.wav").touch()
-    assert cli.main(["~/source.wav", "~/out.srt", "--save-analysis", "~/saved"]) == 0
+    args = ["~/source.wav", "~/out.srt", "--asr", "cohere", "--language", "ja"]
+    assert cli.main([*args, "--save-analysis", "~/saved"]) == 0
     config = pipeline.call_args.args[0]
     assert not config.artifacts_explicit
     assert config.save_analysis == tmp_path / "saved"
@@ -218,7 +221,7 @@ def test_render_rejects_wrong_schema_before_starting_workers(tmp_path, monkeypat
 @pytest.mark.parametrize("language", CODES)
 def test_subtitle_styles_per_language(tmp_path, language):
     def resolve(*flags):
-        config = job(tmp_path, "--language", language, *flags)
+        config = job(tmp_path, *flags, language=language)
         return subtitle_spec.resolve_spec(config.language, config)
 
     east_asian = language in {"ko", "ja", "zh"}

@@ -26,7 +26,7 @@ DIAR_FILES = {
     "processor_config.json": "91726746788a024a2f0f2f699a6c3667f0d74e6a0e9288fc44fe3018e23af68e",
     "model.safetensors": "c074d86335b3b794f8fa5edc25594558f128bdb3914d27806a3a5a2e44963cb6",
 }
-INSTALL_HINT = "segmentwright-scribe local install --preset haas-ja"
+INSTALL_HINT = "segmentwright models asr install haas-ja"
 
 
 def bundle_files() -> list[Path]:
@@ -36,10 +36,18 @@ def bundle_files() -> list[Path]:
 _EARLIER_WORKER = "eab27821858c152a362bdba78602500731e246992b8e02f77b9f469fc40aee7f"
 
 
-def profile(*, legacy_install: bool | None = None, before_progress: bool = False) -> str:
+def profile(
+    *,
+    legacy_install: bool | None = None,
+    before_progress: bool = False,
+    before_cli_removal: bool = False,
+) -> str:
     import hashlib
 
     hashes = {str(p.relative_to(PACKAGE)): digest(p) for p in bundle_files()}
+    if before_cli_removal:
+        # The installation hint changed, but the worker and its dependencies did not.
+        hashes["runtime.py"] = "dbddeda4f8704812415aa8e60d3f8431f366899db849638c6237bee24076059e"
     if before_progress:
         hashes["worker.py"] = _EARLIER_WORKER
         hashes["pipeline.py"] = "78e5e4764b177b830b882dca2ce5023bb2b27bdb19b6c4cab9fb1e94d40ca8ae"
@@ -70,8 +78,8 @@ def load_installation() -> dict:
         raise RuntimeError(f"Haas runtime is not installed. Run: {INSTALL_HINT}")
     data = json.loads(active.read_text())
     # The released Scribe profiles also covered the former chunking/VAD module paths.
-    current = profile()
-    if data.get("profile") != current and data.get("profile") not in {
+    current_workers = (profile(), profile(before_cli_removal=True))
+    if data.get("profile") not in current_workers and data.get("profile") not in {
         profile(legacy_install=release, before_progress=True) for release in (None, False, True)
     }:
         raise RuntimeError(f"Haas runtime is outdated. Run: {INSTALL_HINT}")
@@ -86,7 +94,9 @@ def load_installation() -> dict:
         raise RuntimeError("Haas manifest identity mismatch")
     if not (directory / "runtime/.venv/bin/python").is_file():
         raise RuntimeError(f"Missing Haas worker environment. Run: {INSTALL_HINT}")
-    worker = digest(PACKAGE / "worker.py") if data["profile"] == current else _EARLIER_WORKER
+    worker = (
+        digest(PACKAGE / "worker.py") if data["profile"] in current_workers else _EARLIER_WORKER
+    )
     if result["files"].get("worker.py") != worker:
         raise RuntimeError("Haas worker identity mismatch")
     for name, expected in result["files"].items():

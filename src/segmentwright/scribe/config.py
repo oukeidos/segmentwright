@@ -2,32 +2,22 @@ from __future__ import annotations
 
 import argparse
 import os
-import tempfile
-import uuid
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 from dotenv import dotenv_values
 
 from ..config import (
-    DEFAULT_LANGUAGE,
+    DEFAULT_ENV_FILE,
+    DEFAULT_FIRE_RED_VAD_MODEL_DIR,
     DEFAULT_MAX_CHUNK_SEC,
     DEFAULT_MIN_RETRY_SPLIT_SEC,
     DEFAULT_TARGET_CHUNK_SEC,
     SUPPORTED_INPUT_EXTENSIONS,
     SUPPORTED_LANGUAGES,
 )
-from . import __version__
-from .defaults import (
-    DEFAULT_ENV_FILE,
-    DEFAULT_FIRE_RED_VAD_MODEL_DIR,
-    DEFAULT_MODEL,
-    DEFAULT_OPENROUTER_API_KEY_ENV,
-    DEFAULT_OPENROUTER_BASE_URL,
-    DEFAULT_REQUEST_RETRIES,
-)
-from .presets import PRESETS, asr_language_hint, asr_languages
+from . import defaults
+from .presets import PRESETS, asr_languages
 
 
 class ConfigError(ValueError):
@@ -60,7 +50,6 @@ class AppConfig:
     haas_batch_size: int = 4
     preset: str | None = None
     artifacts_explicit: bool = True
-    cache_explicit: bool = False
     cohere_batch_size: int = 8
     fallback_env_file: Path | None = None
 
@@ -69,200 +58,22 @@ class AppConfig:
         return self.preset is not None and PRESETS[self.preset].output_mode == "local"
 
 
-class ListPresetsAction(argparse.Action):
-    def __call__(self, parser, namespace, values, option_string=None):
-        print("PRESET             MODEL                        DESCRIPTION")
-        for name, preset in PRESETS.items():
-            print(f"{name:<18} {preset.model:<28} {preset.description}")
-            print(f"  {', '.join(asr_languages(name))} ({asr_language_hint(name)})")
-        print("Cloud language support depends on the provider. New cloud languages are unverified.")
-        parser.exit()
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="segmentwright-scribe",
-        description=(
-            "Generate Segmentwright-compatible transcript chunk JSON. Required inputs are the "
-            "positional INPUT media file and OUTPUT .json path; every flag below is optional."
-        ),
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        epilog=(
-            "Credential default: the API key is read from the environment variable named by "
-            "--openrouter-api-key-env. If it is not in the process environment, the same name is "
-            "looked up in --env-file. Local presets need no API key. "
-            "Granite setup: segmentwright-scribe local install --preset granite. "
-            "Diagnostics: segmentwright-scribe local doctor --preset granite."
-        ),
-    )
-    required = parser.add_argument_group("required positional arguments")
-    optional = parser.add_argument_group("optional flags")
-    optional.add_argument(
-        "--version",
-        action="version",
-        version=f"%(prog)s {__version__}",
-        help="Show the installed package version and exit.",
-    )
-    required.add_argument(
-        "input",
-        type=Path,
-        metavar="INPUT",
-        help="Required media file to transcribe.",
-    )
-    required.add_argument(
-        "output",
-        type=Path,
-        metavar="OUTPUT",
-        help="Required Segmentwright transcript JSON path to write; must end with .json.",
-    )
-    optional.add_argument(
-        "--language",
-        choices=sorted(SUPPORTED_LANGUAGES),
-        default=DEFAULT_LANGUAGE,
-        help="Source language. Granite auto-detects speech and uses this for word handling.",
-    )
-    selection = optional.add_mutually_exclusive_group()
-    selection.add_argument("--preset", choices=sorted(PRESETS), help="Model optimization preset.")
-    optional.add_argument(
-        "--list-presets",
-        action=ListPresetsAction,
-        nargs=0,
-        help="List presets and exit without input files or credentials.",
-    )
-    selection.add_argument(
-        "--model",
-        default=None,
-        help=f"OpenRouter audio-input model id (default: {DEFAULT_MODEL}); auto-detected API.",
-    )
-    optional.add_argument(
-        "--artifacts",
-        type=Path,
-        help=(
-            "Preserve run artifacts at this path; omitted uses a temporary directory "
-            "deleted after the run."
-        ),
-    )
-    optional.add_argument(
-        "--env-file",
-        type=Path,
-        default=DEFAULT_ENV_FILE,
-        help="Dotenv file used after process environment lookup.",
-    )
-    optional.add_argument(
-        "--openrouter-api-key-env",
-        default=DEFAULT_OPENROUTER_API_KEY_ENV,
-        help="Environment variable name that contains the OpenRouter API key.",
-    )
-    optional.add_argument(
-        "--openrouter-base-url",
-        default=DEFAULT_OPENROUTER_BASE_URL,
-        help="OpenRouter API base URL.",
-    )
-    optional.add_argument(
-        "--target-chunk-sec",
-        type=float,
-        default=None,
-        help="Preferred chunk duration for the Segmentwright-equivalent planner.",
-    )
-    optional.add_argument(
-        "--max-chunk-sec",
-        type=float,
-        default=None,
-        help="Hard maximum chunk duration before forced splitting.",
-    )
-    optional.add_argument(
-        "--min-retry-split-sec",
-        type=float,
-        default=None,
-        help="Minimum duration considered when forcing fallback chunk splits.",
-    )
-    optional.add_argument(
-        "--firered-vad-model-dir",
-        type=Path,
-        default=DEFAULT_FIRE_RED_VAD_MODEL_DIR,
-        help="Directory containing FireRedVAD model files.",
-    )
-    optional.add_argument(
-        "--no-firered-vad-auto-download",
-        action="store_true",
-        help="Fail if FireRedVAD files are missing instead of downloading them.",
-    )
-    optional.add_argument(
-        "--device",
-        choices=["auto", "cuda", "cpu"],
-        default="auto",
-        help="Device for VAD and Cohere inference. Cohere defaults to CUDA.",
-    )
-    optional.add_argument(
-        "--timeout-sec",
-        type=float,
-        default=None,
-        help="Per-request OpenRouter timeout in seconds; omitted uses httpx default behavior.",
-    )
-    optional.add_argument(
-        "--max-request-retries",
-        type=int,
-        default=DEFAULT_REQUEST_RETRIES,
-        help="Retry count for transient OpenRouter failures.",
-    )
-    optional.add_argument(
-        "--cache-dir",
-        type=Path,
-        help="Preserve transcript cache at this path; omitted means <artifacts>/cache.",
-    )
-    optional.add_argument(
-        "--no-cache",
-        action="store_true",
-        help="Disable transcript cache reads and writes.",
-    )
-    optional.add_argument(
-        "--overwrite",
-        action="store_true",
-        help="Allow replacing an existing OUTPUT file.",
-    )
-    optional.add_argument(
-        "--verbose",
-        action="store_true",
-        help="Print progress details to stderr.",
-    )
-    optional.add_argument(
-        "--haas-batch-size",
-        type=int,
-        default=None,
-        help="Haas inference batch size (default: 4); only for --preset haas-ja.",
-    )
-    optional.add_argument(
-        "--no-haas-speaker-split",
-        action="store_true",
-        help="Use FireRedVAD-only chunks for --preset haas-ja.",
-    )
-    optional.add_argument(
-        "--cohere-batch-size",
-        type=int,
-        help="Cohere inference batch size (CUDA 8, CPU 1). Only for --preset cohere.",
-    )
-    return parser
-
-
-def build_config(args: argparse.Namespace, *, now: datetime | None = None) -> AppConfig:
-    config = parse_config(args, now=now)
-    validate_config(config)
-    return config
-
-
-def parse_config(args: argparse.Namespace, *, now: datetime | None = None) -> AppConfig:
-    preset = getattr(args, "preset", None)
-    if preset and args.model is not None:
-        raise ConfigError("--preset and --model cannot be used together")
+def parse_config(args: argparse.Namespace, *, artifacts_dir: Path) -> AppConfig:
+    """Build provider settings from the unified transcription arguments."""
+    preset = None if args.asr == "openrouter" else args.asr
+    vad_dir = args.firered_vad_model_dir or DEFAULT_FIRE_RED_VAD_MODEL_DIR
+    if args.firered_vad_model_dir is None and not vad_dir.expanduser().exists():
+        if defaults.DEFAULT_FIRE_RED_VAD_MODEL_DIR.expanduser().is_dir():
+            vad_dir = defaults.DEFAULT_FIRE_RED_VAD_MODEL_DIR
     if preset and preset not in PRESETS:
         raise ConfigError(f"Unknown preset: {preset}")
-    if getattr(args, "haas_batch_size", None) is not None and preset != "haas-ja":
-        raise ConfigError("--haas-batch-size requires --preset haas-ja")
-    if getattr(args, "no_haas_speaker_split", False) and preset != "haas-ja":
-        raise ConfigError("--no-haas-speaker-split requires --preset haas-ja")
-    batch = getattr(args, "cohere_batch_size", None)
+    if args.haas_batch_size is not None and preset != "haas-ja":
+        raise ConfigError("--haas-batch-size requires --asr haas-ja")
+    if args.no_haas_speaker_split and preset != "haas-ja":
+        raise ConfigError("--no-haas-speaker-split requires --asr haas-ja")
+    batch = args.cohere_batch_size
     if batch is not None and preset != "cohere":
-        raise ConfigError("--cohere-batch-size requires --preset cohere")
+        raise ConfigError("--cohere-batch-size requires --asr cohere")
     maximum = DEFAULT_MAX_CHUNK_SEC
     target = DEFAULT_TARGET_CHUNK_SEC
     minimum = DEFAULT_MIN_RETRY_SPLIT_SEC
@@ -275,27 +86,31 @@ def parse_config(args: argparse.Namespace, *, now: datetime | None = None) -> Ap
         maximum = args.max_chunk_sec
     input_path = normalize_path(args.input)
     output_path = normalize_path(args.output)
-    artifacts_dir = (
-        normalize_path(args.artifacts)
-        if args.artifacts
-        else default_artifacts_dir(input_path, now=now)
-    )
+    artifacts_dir = normalize_path(artifacts_dir)
     cache_dir = normalize_path(args.cache_dir) if args.cache_dir else artifacts_dir / "cache"
     return AppConfig(
         input_path=input_path,
         output_path=output_path,
         artifacts_dir=artifacts_dir,
         artifacts_explicit=args.artifacts is not None,
-        cache_explicit=args.cache_dir is not None,
-        env_file=normalize_path(args.env_file),
+        env_file=normalize_path(args.env_file or DEFAULT_ENV_FILE),
+        fallback_env_file=defaults.DEFAULT_ENV_FILE.expanduser() if args.env_file is None else None,
         language=args.language,
         model=PRESETS[preset].model
         if preset
-        else (args.model if args.model is not None else DEFAULT_MODEL),
+        else (
+            args.openrouter_model if args.openrouter_model is not None else defaults.DEFAULT_MODEL
+        ),
         preset=preset,
-        openrouter_base_url=args.openrouter_base_url.rstrip("/"),
-        openrouter_api_key_env=args.openrouter_api_key_env,
-        firered_vad_model_dir=normalize_path(args.firered_vad_model_dir),
+        openrouter_base_url=(
+            args.openrouter_base_url
+            if args.openrouter_base_url is not None
+            else defaults.DEFAULT_OPENROUTER_BASE_URL
+        ).rstrip("/"),
+        openrouter_api_key_env=args.openrouter_api_key_env
+        if args.openrouter_api_key_env is not None
+        else defaults.DEFAULT_OPENROUTER_API_KEY_ENV,
+        firered_vad_model_dir=normalize_path(vad_dir),
         firered_vad_auto_download=not args.no_firered_vad_auto_download,
         device=args.device,
         cohere_batch_size=(1 if preset == "cohere" and args.device == "cpu" else 8)
@@ -306,12 +121,12 @@ def parse_config(args: argparse.Namespace, *, now: datetime | None = None) -> Ap
         min_retry_split_sec=(
             args.min_retry_split_sec if args.min_retry_split_sec is not None else minimum
         ),
-        haas_speaker_split=not getattr(args, "no_haas_speaker_split", False),
-        haas_batch_size=(
-            4 if getattr(args, "haas_batch_size", None) is None else args.haas_batch_size
-        ),
+        haas_speaker_split=not args.no_haas_speaker_split,
+        haas_batch_size=(4 if args.haas_batch_size is None else args.haas_batch_size),
         timeout_sec=args.timeout_sec,
-        max_request_retries=args.max_request_retries,
+        max_request_retries=args.max_request_retries
+        if args.max_request_retries is not None
+        else defaults.DEFAULT_REQUEST_RETRIES,
         cache_dir=cache_dir,
         cache_enabled=not args.no_cache,
         overwrite=args.overwrite,
@@ -324,14 +139,6 @@ def normalize_path(path: Path) -> Path:
     if expanded.is_absolute():
         return Path(os.path.realpath(expanded))
     return Path(os.path.realpath(Path.cwd() / expanded))
-
-
-def default_artifacts_dir(input_path: Path, now: datetime | None = None) -> Path:
-    stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
-    stem = input_path.stem or "input"
-    return normalize_path(
-        Path(tempfile.gettempdir()) / f"segmentwright-scribe-{stem}-{stamp}-{uuid.uuid4().hex}"
-    )
 
 
 def validate_asr(config: AppConfig) -> None:
@@ -348,17 +155,17 @@ def validate_asr(config: AppConfig) -> None:
             reason = (
                 f"does not support --language {config.language}. Supported: {', '.join(supported)}"
             )
-        raise ConfigError(f"--preset {config.preset} {reason}. Try --preset cohere instead.")
+        raise ConfigError(f"--asr {config.preset} {reason}. Try --asr cohere instead.")
     if config.preset in ("granite", "haas-ja") and config.device == "cpu":
-        raise ConfigError(f"--preset {config.preset} requires CUDA; use --device auto or cuda")
+        raise ConfigError(f"--asr {config.preset} requires CUDA; use --device auto or cuda")
     if config.preset == "kanaria" and config.device == "cuda":
-        raise ConfigError("--preset kanaria requires --device auto or cpu")
+        raise ConfigError("--asr kanaria requires --device auto or cpu")
 
 
 def validate_config(config: AppConfig) -> None:
     validate_asr(config)
     if not config.model.strip():
-        raise ConfigError("--model must not be empty")
+        raise ConfigError("--openrouter-model must not be empty")
     if not config.openrouter_api_key_env.strip():
         raise ConfigError("--openrouter-api-key-env must not be empty")
     if not config.input_path.exists():

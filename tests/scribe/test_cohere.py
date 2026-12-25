@@ -7,13 +7,14 @@ from dataclasses import replace
 
 import pytest
 
-from segmentwright.scribe.cli import main
+from segmentwright.cli import main
 from segmentwright.scribe.cohere import pipeline, runtime
 from segmentwright.scribe.cohere.contract import validate_bounds, validate_result
 from segmentwright.scribe.cohere.recovery import Transcript, peak, repair, retry_warnings, units
-from segmentwright.scribe.config import ConfigError, build_config, build_parser
-from segmentwright.scribe.pipeline import run_pipeline
+from segmentwright.scribe.pipeline import transcribe
 from segmentwright.vad import VadResult, VadSegment
+
+from .jobs import transcription_job
 
 
 def config(folder, *extra):
@@ -21,20 +22,17 @@ def config(folder, *extra):
     with wave.open(str(audio), "wb") as f:
         f.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         f.writeframes(bytes(2 * 16000 * 61))
-    return build_config(
-        build_parser().parse_args(
-            [
-                str(audio),
-                str(folder / "out.json"),
-                "--preset",
-                "cohere",
-                "--overwrite",
-                "--artifacts",
-                str(folder / "artifacts"),
-                *extra,
-            ]
-        )
+    job = transcription_job(
+        audio,
+        folder / "out.json",
+        "cohere",
+        "--overwrite",
+        "--artifacts",
+        str(folder / "artifacts"),
+        *extra,
     )
+    job.artifacts_dir.mkdir(parents=True, exist_ok=True)
+    return job
 
 
 def test_defaults(tmp_path):
@@ -45,8 +43,8 @@ def test_defaults(tmp_path):
     assert c.cohere_batch_size == 8 and c.model == runtime.MODEL_REPO
     c = config(tmp_path, "--max-chunk-sec", "30", "--cohere-batch-size", "1", "--language", "en")
     assert c.target_chunk_sec == 25.5 and c.cohere_batch_size == 1
-    with pytest.raises(ConfigError, match="requires --preset cohere"):
-        build_config(build_parser().parse_args(["in.wav", "out.json", "--cohere-batch-size", "2"]))
+    with pytest.raises(ValueError, match="requires --asr cohere"):
+        transcription_job("in.wav", "out.json", "openrouter", "--cohere-batch-size", "2")
 
 
 @pytest.mark.parametrize(
@@ -59,19 +57,19 @@ def test_defaults(tmp_path):
     ],
 )
 def test_invalid(tmp_path, args):
-    with pytest.raises(ConfigError):
+    with pytest.raises(ValueError):
         config(tmp_path, *args)
 
 
 def test_management(tmp_path, monkeypatch, capsys):
     home = tmp_path / "runtime"
     monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(home))
-    assert main(["local", "doctor", "--preset", "cohere"]) == 1
+    assert main(["models", "asr", "doctor", "cohere"]) == 1
     assert runtime.INSTALL in capsys.readouterr().err and not home.exists()
-    with pytest.raises(ConfigError, match="overlap"):
+    with pytest.raises(ValueError, match="overlap"):
         config(tmp_path, "--cache-dir", str(home / "cache"))
     monkeypatch.setattr(runtime, "install", lambda: {"status": "ready"})
-    assert main(["local", "install", "--preset", "cohere"]) == 0
+    assert main(["models", "asr", "install", "cohere"]) == 0
 
 
 def test_recovery():
@@ -157,16 +155,16 @@ def test_pipeline_cache(tmp_path, monkeypatch, device):
         return dict(raw=texts, texts=texts, unresolved=[], recovery=[], stats={})
 
     monkeypatch.setattr(runtime, "invoke", invoke)
-    run_pipeline(c)
-    run_pipeline(c)
+    transcribe(c)
+    transcribe(c)
     data = json.loads(c.output_path.read_text())
     assert data["metadata"]["cache_hit"] and len(calls) == 1
     assert data["chunks"][0]["text"] == "はい。\n次！"
     assert data["chunks"][-1]["end"] == 61
-    run_pipeline(replace(c, language="en"))
-    run_pipeline(replace(c, cohere_batch_size=2))
-    run_pipeline(replace(c, target_chunk_sec=25))
-    run_pipeline(replace(c, cache_enabled=False))
+    transcribe(replace(c, language="en"))
+    transcribe(replace(c, cohere_batch_size=2))
+    transcribe(replace(c, target_chunk_sec=25))
+    transcribe(replace(c, cache_enabled=False))
     assert len(calls) == 5
 
     # Seed caches produced by the previous worker without running inference.
@@ -176,14 +174,14 @@ def test_pipeline_cache(tmp_path, monkeypatch, device):
         previous = profile(device=device, before_unicode=True)
         with monkeypatch.context() as patch:
             patch.setattr(runtime, "profile", lambda previous=previous, **kwargs: previous)
-            run_pipeline(job)
+            transcribe(job)
         before = len(calls)
-        run_pipeline(job)
+        transcribe(job)
         assert len(calls) == before + (language == "en")
         assert json.loads(job.output_path.read_text())["metadata"]["cache_hit"] == (
             language != "en"
         )
-        run_pipeline(job)
+        transcribe(job)
         assert json.loads(job.output_path.read_text())["metadata"]["cache_hit"]
 
 
@@ -241,7 +239,7 @@ def test_warning_does_not_populate_cache(tmp_path, monkeypatch, capsys):
         return dict(**repair(rows, "ja", lambda ids: rows), stats={})
 
     monkeypatch.setattr(runtime, "invoke", invoke)
-    run_pipeline(c)
+    transcribe(c)
     assert "accepted retry" in capsys.readouterr().err
     assert not list(c.cache_dir.rglob("*.json"))
     assert json.loads(c.output_path.read_text())["metadata"]["unresolved"]
@@ -261,7 +259,7 @@ def test_worker_failure_never_writes_output(tmp_path, monkeypatch, exception):
 
     monkeypatch.setattr(runtime, "invoke", fail)
     with pytest.raises(type(exception)):
-        run_pipeline(c)
+        transcribe(c)
     assert not c.output_path.exists() and not list(c.cache_dir.rglob("*.json"))
 
 

@@ -55,7 +55,6 @@ transcription = [
 ]
 
 [project.scripts]
-segmentwright-scribe = "segmentwright.scribe.cli:main"
 segmentwright = "segmentwright.cli:main"
 
 [build-system]

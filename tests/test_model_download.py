@@ -129,6 +129,7 @@ def make_config(
     env_file = tmp_path / ".env"
     env_file.write_text("GEMINI_API_KEY=test-key\n", encoding="utf-8")
     return AppConfig(
+        language="ja",
         input_path=tmp_path / "input.mp4",
         output_path=tmp_path / "output.srt",
         artifacts_dir=tmp_path / "artifacts",

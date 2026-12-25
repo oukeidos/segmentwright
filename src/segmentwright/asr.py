@@ -1,4 +1,4 @@
-"""Map Segmentwright options to the same Scribe settings as the compatibility CLI."""
+"""Select the transcription source and validate its job paths."""
 
 from __future__ import annotations
 
@@ -6,12 +6,7 @@ import argparse
 from dataclasses import replace
 from pathlib import Path
 
-from .config import (
-    DEFAULT_ENV_FILE,
-    DEFAULT_FIRE_RED_VAD_MODEL_DIR,
-    DEFAULT_LANGUAGE,
-    AppConfig,
-)
+from .config import AppConfig
 from .scribe import config as scribe
 from .scribe.presets import PRESETS, asr_language_hint, asr_languages
 from .vad import VadResult
@@ -20,7 +15,7 @@ from .vad import VadResult
 class ListASR(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         descriptions = {
-            "gemini": "Gemini (default, --gemini-model MODEL)",
+            "gemini": "Gemini (--gemini-model MODEL)",
             "openrouter": "OpenRouter (--openrouter-model ID, default MAI without preset)",
             **{name: preset.description for name, preset in PRESETS.items()},
         }
@@ -37,13 +32,15 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     group.add_argument(
         "--asr",
         choices=["gemini", "openrouter", *sorted(PRESETS)],
-        help="Choose the transcription source. Defaults to Gemini.",
+        help="Required with --language for transcription. Omit when using --transcript.",
     )
     group.add_argument("--list-asr", action=ListASR, nargs=0, help="List ASR models and exit.")
     group.add_argument("--openrouter-model", help="Model ID for --asr openrouter.")
     group.add_argument("--openrouter-base-url", help="OpenRouter API base URL.")
     group.add_argument("--openrouter-api-key-env", help="Environment variable name for the key.")
-    group.add_argument("--timeout-sec", type=float, help="Scribe request or worker timeout.")
+    group.add_argument(
+        "--timeout-sec", type=float, help="OpenRouter request or local worker timeout in seconds."
+    )
     group.add_argument("--max-request-retries", type=int, help="OpenRouter request retries.")
     group.add_argument("--haas-batch-size", type=int, help="Haas batch size (4).")
     group.add_argument(
@@ -56,9 +53,30 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def parse_source(args: argparse.Namespace) -> scribe.AppConfig | None:
-    if args.transcript and args.asr:
-        raise ValueError("--transcript cannot be combined with --asr")
+def _validate_source(args: argparse.Namespace) -> None:
+    if args.transcript is not None:
+        if args.asr is not None:
+            raise ValueError("--transcript cannot be combined with --asr")
+        if args.transcribe_only:
+            raise ValueError("--transcript cannot be used with --transcribe-only")
+        return
+
+    missing = []
+    if args.asr is None:
+        missing.append("--asr")
+    if args.language is None:
+        missing.append("--language")
+    if missing:
+        output = "output.json --transcribe-only" if args.transcribe_only else "output.srt"
+        alternative = "" if args.transcribe_only else " Or use --transcript FILE instead."
+        raise ValueError(
+            f"Missing required transcription options: {', '.join(missing)}.{alternative}\n"
+            f"Example: segmentwright input.wav {output} --asr cohere --language en"
+        )
+
+
+def parse_source(args: argparse.Namespace, *, artifacts_dir: Path) -> scribe.AppConfig | None:
+    _validate_source(args)
     if args.openrouter_model is not None and args.asr != "openrouter":
         raise ValueError("--openrouter-model requires --asr openrouter")
     preset = PRESETS.get(args.asr)
@@ -72,7 +90,7 @@ def parse_source(args: argparse.Namespace) -> scribe.AppConfig | None:
         )
     ):
         raise ValueError("OpenRouter options require an OpenRouter ASR source")
-    if args.asr in (None, "gemini"):
+    if args.transcript or args.asr == "gemini":
         if args.no_haas_speaker_split or any(
             x is not None
             for x in (
@@ -81,7 +99,7 @@ def parse_source(args: argparse.Namespace) -> scribe.AppConfig | None:
                 args.timeout_sec,
             )
         ):
-            raise ValueError("Scribe options require a Scribe --asr selection")
+            raise ValueError("Worker and timeout options require a local or OpenRouter ASR source")
         return None
     if args.force_gemini or any(
         x is not None
@@ -95,39 +113,16 @@ def parse_source(args: argparse.Namespace) -> scribe.AppConfig | None:
             args.response_format,
         )
     ):
-        raise ValueError("Gemini options require --asr gemini or the default Gemini source")
+        raise ValueError("Gemini options require --asr gemini")
 
-    # Both CLIs must select the same chunk limits, preset and cache profile.
-    options = argparse.Namespace(**vars(args))
-    options.preset = args.asr if preset else None
-    options.model = args.openrouter_model
-    options.language = args.language or DEFAULT_LANGUAGE
-    options.env_file = args.env_file or DEFAULT_ENV_FILE
-    options.firered_vad_model_dir = args.firered_vad_model_dir or DEFAULT_FIRE_RED_VAD_MODEL_DIR
-    if not args.firered_vad_model_dir and not options.firered_vad_model_dir.expanduser().exists():
-        if scribe.DEFAULT_FIRE_RED_VAD_MODEL_DIR.expanduser().is_dir():
-            options.firered_vad_model_dir = scribe.DEFAULT_FIRE_RED_VAD_MODEL_DIR
-    if args.openrouter_api_key_env is None:
-        options.openrouter_api_key_env = scribe.DEFAULT_OPENROUTER_API_KEY_ENV
-    if args.openrouter_base_url is None:
-        options.openrouter_base_url = scribe.DEFAULT_OPENROUTER_BASE_URL
-    if args.max_request_retries is None:
-        options.max_request_retries = scribe.DEFAULT_REQUEST_RETRIES
-    try:
-        source = scribe.parse_config(options)
-    except scribe.ConfigError as error:
-        raise ValueError(str(error).replace("--preset", "--asr")) from error
-    return replace(
-        source,
-        fallback_env_file=(scribe.DEFAULT_ENV_FILE.expanduser() if args.env_file is None else None),
-    )
+    return scribe.parse_config(args, artifacts_dir=artifacts_dir)
 
 
 def job_for(config: AppConfig) -> scribe.AppConfig:
     """Resolve paths only after the CLI has acquired its actual temporary work directory."""
     source = config.scribe
     if source is None:
-        raise ValueError("Scribe source required")
+        raise ValueError("Local or OpenRouter ASR source required")
     artifacts = config.artifacts_dir.resolve() / "asr"
     output = config.output_path.resolve()
     transcript = artifacts / "transcript_chunks.json"
@@ -147,11 +142,8 @@ def job_for(config: AppConfig) -> scribe.AppConfig:
         cache_dir=config.resolved_cache_dir.resolve(),
         output_path=output if config.transcribe_only else transcript,
     )
-    try:
-        scribe.validate_path_collisions(replace(job, output_path=output))
-        scribe.validate_config(job)
-    except scribe.ConfigError as error:
-        raise ValueError(str(error).replace("--preset", "--asr")) from error
+    scribe.validate_path_collisions(replace(job, output_path=output))
+    scribe.validate_config(job)
     return job
 
 

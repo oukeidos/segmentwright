@@ -171,6 +171,7 @@ class FakeProcess:
 
 def app_config() -> AppConfig:
     return AppConfig(
+        language="ja",
         input_path=Path("input.wav"),
         output_path=Path("output.srt"),
         artifacts_dir=Path("artifacts"),
