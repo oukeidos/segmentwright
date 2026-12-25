@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import traceback
-from dataclasses import asdict, dataclass, is_dataclass, replace
+from dataclasses import asdict, dataclass, fields, is_dataclass, replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -2108,10 +2108,8 @@ def transcribe_one_chunk(
         chunk_end_sec=chunk.end_sec,
         chunk_audio_hash=audio_hash,
         gemini_model=config.gemini_model,
-        prompt_preset=prompt_spec.preset,
         prompt_hash=prompt_spec.sha256,
         response_format=config.response_format,
-        segmentation=config.segmentation,
         language=config.language,
         gemini_thinking_level=config.gemini_thinking_level,
         gemini_temperature=config.gemini_temperature,
@@ -2841,20 +2839,7 @@ def build_run_config_report(
             "cache_dir": str(config.resolved_cache_dir),
             "key_fields": None
             if config.scribe
-            else [
-                "source_id",
-                "chunk_start_sec",
-                "chunk_end_sec",
-                "chunk_audio_hash",
-                "gemini_model",
-                "prompt_preset",
-                "prompt_hash",
-                "response_format",
-                "segmentation",
-                "language",
-                "gemini_thinking_level",
-                "gemini_temperature",
-            ],
+            else [field.name for field in fields(TranscriptCacheKey)],
         },
     }
 

@@ -6,9 +6,7 @@ Select `--segmentation ja-classic` for Japanese speech with a Japanese transcrip
 a CUDA GPU with bfloat16 support, the pinned Japanese bundle and the local runtimes below.
 This checkout requires `ja-integrated` v1.0.2. Its 15 files include the boundary
 classifier's vocabulary and the settings used for initial decoding and editor
-recalculation. The trained weights and 647 input dimensions are unchanged.
-Keep earlier bundles for older checkouts. If you set a model directory
-override, point it at the new bundle.
+recalculation. If you set a model directory override, point it at the pinned bundle.
 
 Only accounts with [private repository access](https://github.com/oukeidos/segmentwright-models)
 can download release assets. The public source and Python
@@ -350,8 +348,7 @@ uv pip install --python .venv/alignment-runtimes/ginza/bin/python --require-hash
 ```
 
 Next, [install and verify the bundle and external dependencies](#install-the-private-model-bundle).
-Older installations with the private bundle still need MOSS and the
-isolated Kanaria worker.
+Include MOSS and the isolated Kanaria worker.
 
 ## Licensing and installation scope
 
@@ -474,9 +471,8 @@ Times are absolute milliseconds. For a two-line cue, `speaker_count` is 1, 2 or 
 when uncertain. Check `needs_review`, `best_guess` and `two_speaker_score` before using
 a guess. These are local same/different judgments, not persistent speaker identities.
 A single line has no speaker-count judgment. Use `display_marker` for the
-editor's decision even if prefixes are disabled in the SRT. Older sidecars
-without this key used a count of two and no review flag. Playback does not
-require the JSON.
+editor's decision even if prefixes are disabled in the SRT. Playback does
+not require the JSON.
 
 A `timing_warning` of `no_speech_overlap` means speech detection found no overlap.
 `no_lexical_target` marks a punctuation-only fallback. Neither is a reason to move
@@ -499,11 +495,3 @@ character offsets followed by the decision. Only `split` changes the layout.
 Other decisions explain why the exchange stayed on one screen.
 Inspect `checked`, `kanaria`, `review`, `rollback` and, when present,
 `review_rejected` to distinguish checks from accepted changes.
-
-## Reverting a deployment
-
-Keep the previous installation, runtime paths and original transcript until
-you have reviewed a representative job. To reproduce the previous engine,
-run the prior checkout and its matching environment on that input with a
-different output path. Use the private bundle pinned by that checkout.
-The versioned cache keeps each bundle in a separate directory.

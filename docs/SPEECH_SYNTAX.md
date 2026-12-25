@@ -1,6 +1,6 @@
 # Speech and syntax editor
 
-[`speech-syntax`](../README.md#segmentation-and-alignment) is the default subtitle
+[`speech-syntax`](../README.md#automatic-subtitle-segmentation) is the default subtitle
 editor for [ten languages](../README.md#source-languages). It works with Gemini, a compatible Scribe
 source and saved transcript JSON. The editor uses public models. You can set it
 up without a GitHub login, the private Japanese bundle or Ollama.
@@ -206,4 +206,4 @@ The `run/` directory can contain audio and transcript text. Keep it private.
 
 See [locations and overrides](INSTALLATION.md#locations-and-overrides)
 for worker paths, the shared audio cache, FireRedVAD and syntax packs.
-For the older CUDA-only Japanese editor see [`ja-classic`](JAPANESE.md).
+For other engines, see [optional subtitle engines](SEGMENTATION.md).

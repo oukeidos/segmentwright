@@ -1,10 +1,32 @@
 # Segmentwright
 
-Create SRT subtitles in ten source languages from audio, video or an existing transcript.
+Segmentwright is a command-line **SRT subtitle generator** for audio and video.
+It combines **forced alignment**, **speaker diarization** and **dependency parsing**
+to turn a transcript into timed subtitles. Analyze a recording once, then
+generate two-line subtitles or single-line captions from the same analysis.
 
-An accurate transcript doesn't always make good subtitles. Speech recognizers can split phrases in awkward places, combine different speakers’ lines, and provide rough timestamps or none at all.
+**Transcript segmentation and alignment run entirely on your machine** with
+the default `speech-syntax` engine. Use `--asr cohere` for local speech recognition
+or `--transcript FILE` for an existing transcript. After setup, both work
+offline on an NVIDIA GPU or CPU without an API key.
 
-Segmentwright separates transcription from subtitle layout and timing. Choose a recognizer for its text accuracy, then let Segmentwright split and align the subtitles locally against the recording.
+> **Choose the transcription source explicitly.** Omitting both `--asr` and `--transcript` selects Gemini, which sends audio to a remote service and may incur charges.
+
+## Source languages
+
+Generate subtitles in any of these **10 languages**. Output stays in the spoken language.
+
+| Language | Code | Language | Code |
+| --- | --- | --- | --- |
+| Korean | `ko` | French | `fr` |
+| Japanese | `ja` | Spanish | `es` |
+| Mandarin Chinese | `zh` | Italian | `it` |
+| English | `en` | Portuguese | `pt` |
+| German | `de` | Dutch | `nl` |
+
+[Install](#installation) · [Generate subtitles](#generate-srt-subtitles) · [Align a transcript](#transcribe-once-and-reuse-the-text) · [How it works](#automatic-subtitle-segmentation) · [Change the layout](#subtitle-styles-and-reading-speed) · [Diagnostics](#diagnostics-and-automation)
+
+## Japanese subtitle demo
 
 https://github.com/user-attachments/assets/20a19610-ba92-49d0-846f-fe860eecf832
 
@@ -16,617 +38,376 @@ https://github.com/user-attachments/assets/20a19610-ba92-49d0-846f-fe860eecf832
   <sub>Audio excerpt from <a href="https://www.youtube.com/watch?v=4kEzR6UpPFc&amp;t=112s">【WBC】大谷翔平の打順は何番？井端監督も必ず悩む”特別枠もう1人招集したいあの選手は？”高木豊が考える2026年WBCスタメンを発表！</a> by 高木 豊 Takagi Yutaka (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). Sourced via <a href="https://huggingface.co/datasets/espnet/yodas3.1">YODAS v3.1</a> (<a href="https://www.isca-archive.org/interspeech_2026/chen26d_interspeech.html">Chen et al., 2026</a>, dataset under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Converted to mono, resampled, amplified, faded out and subtitled.</sub>
 </p>
 
-The default [speech and syntax editor](docs/SPEECH_SYNTAX.md) uses publicly available models for all ten languages. It checks speaker changes and grammatical boundaries to decide which words belong on each line, when to change screens and how long to show each cue. By default, you get a single SRT file.
-
-[Installation](#installation) · [Source languages](#source-languages) · [Usage](#usage) · [Segmentation and alignment](#segmentation-and-alignment) · [Tips](#tips)
-
 ## Installation
 
-On **Linux x86_64**, install [uv](https://docs.astral.sh/uv/) and FFmpeg.
-Make sure `ffmpeg` and `ffprobe` are on your `PATH`. The installer uses uv
-to get Python 3.12. By default it targets an NVIDIA GPU with CUDA and native
-bfloat16 support.
+On **Linux x86_64**, install [uv](https://docs.astral.sh/uv/) and FFmpeg. Make sure `ffmpeg` and `ffprobe` are on your `PATH`. The installer uses Python 3.12 and downloads public models for all ten languages. Allow about 11.2 GB for models plus space for Python packages and caches.
 
 ```bash
 git clone https://github.com/oukeidos/segmentwright.git
 cd segmentwright
-./install
-source .venv/bin/activate
-segmentwright input.mp4 english.srt --asr cohere --language en
 ```
 
-`./install` creates the environment, installs local Cohere transcription and
-the default editor for all ten languages, then verifies the setup. Allow
-about 11.2 GB for the model files, plus space for Python environments and
-download caches. Run `./install --dry-run` to preview your selection.
-Installation needs an internet connection. The example processes your media
-locally without an API key. Activate the environment again in each new shell.
+Choose one installation command.
 
-**CPU only** — After cloning, use these commands in the checkout. Include
-`--device cpu` on each job.
-
-```bash
-./install --device cpu
-source .venv/bin/activate
-segmentwright input.mp4 english.srt --asr cohere --language en --device cpu
-```
-
-To install fewer syntax packs, repeat `--language`, for example
-`./install --language en --language ja`. To check an existing installation,
-run `segmentwright doctor` or `segmentwright doctor --device cpu`.
-
-See the [installation guide](docs/INSTALLATION.md) for additional recognizers,
-other editors, model checks, cache locations and manual installation.
-
-## Source languages
-
-Use `--language` to identify the speech in the recording. Segmentwright keeps
-subtitles in that language. Use `zh` for Mandarin Chinese. Script choice follows
-the transcript. The default is Japanese. When importing JSON, Segmentwright
-uses the language in the file. If you specify `--language`, it must match that
-language or supply a missing one.
-
-| Source | Code | Local transcription |
+| Hardware | Install | Run |
 | --- | --- | --- |
-| Korean | `ko` | Cohere |
-| Japanese | `ja` | Cohere, Granite, Haas-ja, Kanaria |
-| Mandarin Chinese | `zh` | Cohere |
-| English | `en` | Cohere, Granite |
-| German | `de` | Cohere, Granite |
-| French | `fr` | Cohere, Granite |
-| Spanish | `es` | Cohere, Granite |
-| Italian | `it` | Cohere, Granite |
-| Portuguese | `pt` | Cohere, Granite |
-| Dutch | `nl` | Cohere |
+| NVIDIA GPU with CUDA and native bfloat16 | `./install` | Use the GPU examples as written. |
+| CPU only | `./install --device cpu` | Add `--device cpu` to each transcription or subtitle job. |
 
-If you installed a subset, add languages with `setup`. The default editor
-needs the matching syntax pack even with saved transcripts.
+Activate the environment from the checkout in each new shell.
 
 ```bash
-segmentwright setup --language ko --language zh
-segmentwright recording.wav korean.srt --asr cohere --language ko
+source .venv/bin/activate
 ```
-
-Run `segmentwright --list-asr` to see the accepted source codes and how each
-preset uses them. Granite detects the language itself, so select the actual
-source language for editing. Gemini and OpenRouter support depends on the
-provider and selected model. No fallback to another service occurs for an
-unsupported local language.
-
-## Usage
-
-Use `--asr cohere` for local transcription. To reuse a [saved transcript](#transcribe-once-and-reuse-the-text),
-supply `--transcript FILE`. Both options work without API keys after setup.
-
-```bash
-segmentwright input.mp4 japanese.srt --asr cohere --language ja
-segmentwright input.wav aligned.srt --transcript transcript.json
-```
-
-**Omitting both options selects Gemini.** Gemini and OpenRouter send audio to
-a provider and may incur charges. [Configure an API key](docs/INSTALLATION.md#api-key-files)
-before using either service.
-
-```bash
-segmentwright input.mkv english.srt --language en
-```
-
-| Option | When to use it |
-| --- | --- |
-| `--asr NAME` | List sources with `--list-asr`. Gemini defaults to `gemini-4-hydrogen`. |
-| `--transcribe-only` | Save a transcript as JSON and stop before segmentation and alignment. |
-| `--transcript FILE` | Load a transcript for the words. The file supplies the language unless specified. The default editor still checks short audio excerpts locally. |
-| `--segmentation ENGINE` | Choose `speech-syntax` (default), `llm`, `keep-lines` or Japanese-only `ja-classic`. |
-| `--artifacts DIR` | Keep intermediate audio, text and diagnostics. The two editors include `DIR/speakers.json`. Temporary files are otherwise removed. |
-| `--overwrite` | Replace existing output or reuse a nonempty artifacts directory. |
-
-### Local transcription
-
-The default installation includes Cohere. To add a local recognizer,
-install it once with `setup` and select it again on each job.
-
-```bash
-segmentwright setup --asr granite
-segmentwright input.mp4 english.srt --asr granite --language en
-```
-
-See [local recognizers](docs/INSTALLATION.md#local-recognizers) for device
-requirements and Japanese options.
-
-Progress appears on standard error by default. Each local preset reports model loading, the
-active chunk or batch, and each completed chunk with its audio time range and elapsed time.
-Cohere and Haas process chunks in batches, so several completion lines can appear together.
-Retries keep the original chunk number. A cache hit skips decoding and reports the number of
-reused chunks. The default editor then reports eight steps from alignment through final validation.
 
 <details>
-<summary>All transcript sources and examples</summary>
+<summary>Install selected languages, add a language or verify model files</summary>
 
-| Source | Behavior |
-| --- | --- |
-| Omitted or `--asr gemini` | Gemini uses `gemini-4-hydrogen` by default. `--gemini-model` alone overrides it. |
-| `--transcript FILE` | Use the text and language in the JSON. The default editor still needs the local Scribe Cohere worker. |
-| `--asr openrouter` | Standard `microsoft/mai-transcribe-2.5` request. Set `--openrouter-model ID` for a different audio model. |
-| `--asr mai-transcribe-2.5` | MAI with verbatim transcription, speaker detection and one line per returned segment. |
-| `--asr scribe-v2` | Scribe v2 with line breaks at speaker changes. |
-| `--asr qwen-audio-3.1-asr-flash` | Plain ASR text, retaining empty chunks for no-speech responses. |
-| `--asr astra`, `--asr qwen-3.8-omni-flash` | Subtitle lines from an OpenRouter chat model. |
-| `--asr granite` | Local automatic language detection with selective gap repair on CUDA. Supports `ja en de fr es it pt`. |
-| `--asr cohere` | Local transcription in all ten languages with one retry for repeated speech. CUDA by default, CPU with `--device cpu`. |
-| `--asr haas-ja` | Local Japanese with speaker detection. Requires CUDA. |
-| `--asr kanaria` | Local Japanese on CPU. |
-
-`--asr` and `--transcript` are mutually exclusive. With `keep-lines` and `llm`, select the transcription and alignment
-models independently. For example, `--asr granite --segmentation keep-lines --alignment-model cohere` uses Granite to
-recognize speech and Cohere to time the subtitles. Only Gemini supports transcription retries triggered by alignment QA. A failed provider never switches to another provider automatically.
+For an English and Japanese installation, use the following in place of `./install`. Add Korean later without reinstalling the shared models.
 
 ```bash
-segmentwright input.mp4 output.srt --gemini-model gemini-3.5-flash-lite
-segmentwright input.mp4 output.srt --asr mai-transcribe-2.5 --segmentation llm
-segmentwright input.mp4 output.srt --asr astra --segmentation keep-lines
-segmentwright input.mp4 output.srt --asr cohere --language en
-segmentwright input.mp4 transcript.json --asr kanaria --transcribe-only
+./install --language en --language ja
+source .venv/bin/activate
+segmentwright setup --language ko
+segmentwright doctor --language ko
+segmentwright models list
+segmentwright models verify
 ```
 
-To share verified weights from existing installations, run `segmentwright models asr share cohere` or `segmentwright models asr share haas-ja`.
-The worker directory is `~/.local/share/segmentwright-scribe/local` (or
-`SEGMENTWRIGHT_SCRIBE_LOCAL_HOME`). Use `--device auto` to combine CPU Kanaria with
-GPU alignment. A CPU transcription preset makes no guarantee about the alignment device.
+On CPU, add `--device cpu` to `./install`, `setup` and `doctor`. Inventory and checksum commands work offline on either device.
+
+- Preview components and estimated model downloads with `./install --dry-run`.
+- `models list` checks file sizes. `models verify` checks SHA-256 for shared models and installed language packs. Use `--all` to require all ten.
+- `doctor` checks the runtime and models without installing anything. Rerun `setup` with the required languages after resolving any reported errors.
+
+See the [installation guide](docs/INSTALLATION.md) for cache locations, manual installation and additional models.
 
 </details>
 
-## Segmentation and alignment
+## Generate SRT subtitles
 
-A **cue** is one screen of subtitles. A line break shows both lines at once. A cue change replaces the text.
+### Convert MP4 to SRT with local speech recognition
 
-| Engine | What happens | Requirements |
+```bash
+segmentwright interview.mp4 interview.srt --asr cohere --language en
+```
+
+To convert a Japanese podcast from MP3 to SRT on CPU, run the following.
+
+```bash
+segmentwright podcast.mp3 podcast.srt --asr cohere --language ja --device cpu
+```
+
+The default job writes a single SubRip (`.srt`) file. Supported inputs are `.mp4`, `.mkv`, `.mov`, `.webm`, `.mp3`, `.m4a` and `.wav`. Set `--language` to the spoken language. Transcription defaults to Japanese.
+
+<details>
+<summary>Choose a local ASR model or reduce GPU memory use</summary>
+
+Automatic speech recognition (ASR) supplies the transcript. The default installation includes Cohere. Use `setup` to add a recognizer and `--asr` to select it on a job.
+
+| Local model | Languages | Device |
 | --- | --- | --- |
-| `speech-syntax` (default) | Choose lines, cues, times and speaker changes from the audio and transcript. Input line breaks can move. | CUDA or CPU and [public audio and text models](docs/SPEECH_SYNTAX.md) |
-| `llm` | A local LLM adds breaks before alignment. Existing line breaks are preserved by default. | Ollama and a standalone aligner |
-| `keep-lines` | Align the supplied lines. Use when they are already subtitle-sized. | Standalone aligner |
-| `ja-classic` | Use the [classic Japanese editor](#japanese-subtitle-editor) for Japanese speech. | CUDA and the private Japanese model bundle |
-
-All transcript sources use `speech-syntax` unless you choose another engine on the command line. If a required model or device is unavailable, the job stops. Both editors use Cohere alignment and their own timing rules.
-
-Gemini requests plain text for `speech-syntax` and `llm`, and JSON lines for `keep-lines`, `ja-classic` and `--transcribe-only`. You can override the prompt and response format.
-
-### Reuse speech analysis for different subtitle layouts
-
-With the default `speech-syntax` editor, save the analysis once and generate a
-separate SRT for each layout. Choose a style with `--subtitle-style`.
-
-| Style | Lines per cue | Characters per line (ko, ja, zh) | Characters per line (other languages) | Cue duration |
-| --- | ---: | ---: | ---: | --- |
-| `standard` (default) | 1–2 | 16 | 42 | 0.5–7 s |
-| `compact` | 1 | 20 | 48 | 0.5–4 s |
-
-Both styles use the same reading speed target for each language. Compact
-keeps the subtitle on one line, so cues may change more often in fast dialogue.
+| `cohere` | All ten | CUDA or CPU |
+| `granite` | `ja en de fr es it pt` | CUDA |
+| `haas-ja` | `ja` | CUDA |
+| `kanaria` | `ja` | CPU |
 
 ```bash
-segmentwright talk.mp4 standard.srt --language en --asr cohere --save-analysis talk.sw.gz
-segmentwright render talk.sw.gz compact.srt --subtitle-style compact
-segmentwright render talk.sw.gz narrow.srt --subtitle-style compact --max-chars-per-line 36
+segmentwright --list-asr
+segmentwright setup --asr granite
+segmentwright lecture.mkv lecture.srt --asr granite --language de
 ```
 
-You can pass the same flags to the initial subtitle job. Individual [layout
-options](docs/SPEECH_SYNTAX.md#layout-options) override the style in any order.
-Each render defaults to `standard`, so repeat any style and custom settings
-you want to keep. The CPU recalculates line
-breaks, cue grouping and display times. It reuses the transcript, speaker
-decisions, timing evidence and syntax. Rendering needs the installed editor
-libraries but no media file, model weights, API key or GPU.
+Granite detects the language for transcription. Specify the matching `--language` for subtitle processing. Kanaria transcribes on CPU even if the subtitle engine uses CUDA. An unsupported local language stops the job without switching providers.
 
-**Keep this file private.** It contains the transcript, short retranscriptions
-and speech analysis, including speaker boundaries. It contains no audio.
-Use `--artifacts DIR` for diagnostics, or `--overwrite` to replace an existing
-output. A [transcript JSON](#transcribe-once-and-reuse-the-text) saves text and
-chunk times only and still requires the media and analysis models.
-
-### Standalone alignment
-
-To align an existing transcript without changing its line breaks, install
-the standalone aligner and select `keep-lines` for the job.
+On CUDA, the default engine runs model workers in sequence. To lower peak VRAM use, reduce the initial Cohere batch and the batches used for MOSS and short audio checks separately.
 
 ```bash
-segmentwright setup --segmentation keep-lines
-segmentwright input.mp4 aligned.srt --transcript transcript.json --segmentation keep-lines
+segmentwright talk.mp4 talk.srt --asr cohere --language en \
+  --cohere-batch-size 2 --speech-batch-size 2
 ```
 
-For local splitting, use `segmentwright setup --segmentation llm`, install
-[Ollama](https://ollama.com/) and pull the model separately. See
-[standalone alignment](docs/INSTALLATION.md#standalone-alignment) for
-the Ollama command and the Cohere, Parakeet and Nemotron options.
+A smaller batch leaves chunk lengths unchanged. If one long imported chunk still exceeds memory, split its time range and the corresponding text. See [batch sizes and memory](docs/SPEECH_SYNTAX.md#memory-and-batch-sizes).
 
-Both engines use Cohere Transcribe 2.0 by default. Timing repair checks
-suspect edges and can delay a premature start after a pause. Use
-`--no-repair` to skip those corrections. Model decoding and SRT
-stabilization still run.
+</details>
 
-## Japanese subtitle editor
+<details>
+<summary>Use Gemini or OpenRouter for transcription and process the transcript locally</summary>
 
-The optional `ja-classic` editor models film and TV subtitling conventions. It drafts cues, listens again when a reply seems to belong to the wrong speaker, then replays the exchange to check the neighboring lines. The parsed transcript stays intact.
+These providers receive audio and may charge for requests. Set up the [API key file](docs/INSTALLATION.md#api-key-files) first. After transcription, the default engine performs segmentation, speaker analysis and timing locally. Cloud transcription still requires the local subtitle models when generating SRT.
 
-```mermaid
-flowchart TD
-  T["Transcript and original audio"] --> A["Align words and analyze speech and language"]
-  A --> D["Draft screens, line breaks and times"]
-  T --> M["Analyze speakers across the recording"]
-  M --> E["Match turns to text and edit nearby cues"]
-  D --> E
-  E --> C["Optimize neighboring display times"]
-  C --> K["Listen again to selected short exchanges"]
-  K --> V["Review changes, revert damage and retime"]
-  V --> S["Check text and times, write SRT"]
+```bash
+segmentwright lecture.mp4 lecture.srt --asr gemini --language fr
+segmentwright panel.wav panel.srt --asr openrouter --language es
 ```
 
-| An editor would… | Segmentwright uses |
+| Provider | Selection and controls |
 | --- | --- |
-| Check what was said and when | The chosen transcript for the words, Cohere for alignment, speech and voice activity for context |
-| Fit the dialogue on screen | Language and acoustic models to choose one or two lines of up to 16 characters each |
-| Listen for a short answer from someone else | MOSS across the recording, then Kanaria on selected excerpts to test the proposed split |
-| Replay the result | Joint timing and local checks for lost speech, early replies and damage to adjacent cues |
+| Gemini | `--asr gemini` uses `gemini-4-hydrogen` by default. Select a model with `--gemini-model ID`. |
+| OpenRouter | `--asr openrouter` uses `microsoft/mai-transcribe-2.5` by default. Set `--openrouter-model ID` for another model. |
+| OpenRouter presets | Use `--asr` with `mai-transcribe-2.5`, `scribe-v2`, `qwen-audio-3.1-asr-flash`, `astra` or `qwen-3.8-omni-flash`. |
 
-Two speakers can share a marked cue or appear on separate screens. If a voice is missing from the transcript, the editor cannot add its words.
+Gemini accepts `--prompt-preset plain-transcript` or `subtitle-lines`, a custom `--prompt-file` or `--prompt-text`, and `--response-format plain_text` or `json_lines`. Its target and maximum chunk lengths default to 180 seconds. Use `--target-chunk-sec` and `--max-chunk-sec` to change them.
 
-You need a CUDA GPU with bfloat16 support and access to `ja-integrated` v1.0.2. After [installation and verification](docs/JAPANESE.md#install-on-linux), run the following from the checkout.
+Use the same `--cache-dir DIR` across jobs to reuse Gemini transcripts when switching segmentation engines. Switching engines can change the default prompt and response format. Set both explicitly to keep the request identical for the same audio chunks, language, model and generation settings.
 
-```bash
-.venv/bin/segmentwright input.mp4 output.srt --transcript transcript.json --segmentation ja-classic
-```
+Only Gemini supports transcription retries triggered by alignment quality checks. Use `--max-retries` for retry passes and `--max-retry-work-items` for additional chunks. OpenRouter uses `--max-request-retries` for request failures. Language support depends on the provider and model.
 
-[Architecture and examples](docs/JAPANESE.md#how-the-editor-works) · [Speaker diagnostics](docs/JAPANESE.md#review-the-output) · [Training guide](docs/ja-training.md)
-
-## Tips
+</details>
 
 ### Transcribe once and reuse the text
 
+Export a timed transcript, correct any words in the JSON, then **align the transcript to the original audio**. This is useful for interviews with names, numbers or technical terms that need manual correction.
+
 ```bash
-segmentwright input.mkv transcript.json --transcribe-only
-segmentwright input.mkv auto.srt --transcript transcript.json
-segmentwright input.mkv lines.srt --transcript transcript.json --segmentation keep-lines
-segmentwright input.mkv split.srt --transcript transcript.json --segmentation llm
+segmentwright interview.mp4 interview.json --asr cohere --language en --transcribe-only
+segmentwright interview.mp4 corrected.srt --transcript interview.json
 ```
 
-The JSON keeps chunk times and line breaks. Export skips segmentation, alignment and SRT generation. For a minimal install, see [transcription only](docs/INSTALLATION.md#transcription-only-environment). Use `--cache-dir DIR` to reuse matching transcripts or `--artifacts DIR` to keep diagnostics, including Gemini token usage.
+`--transcribe-only` stops after writing JSON. If you already have a transcript in this format, run just the second command. `--transcript` skips initial transcription but still requires the recording and local Cohere worker for alignment and boundary verification.
 
 <details>
-<summary>Transcript JSON format and chunk limits</summary>
+<summary>Import a transcript from another ASR tool or a manually edited script</summary>
 
-Use a saved Scribe v1 transcript or generate the same JSON format with another ASR tool.
-The original JSON is preserved. The default editor may merge a nonempty chunk
-shorter than 500 ms with a contiguous neighbor. It joins input lines without a
-separator for Japanese and Mandarin and with a space for the other languages.
-It records merges in
-`external_transcript/speech-syntax_merges.json` with `--artifacts DIR`. The classic
-Japanese editor has its own [reading limits](docs/JAPANESE.md#short-imported-chunks).
-
-Scribe 0.7.1 and later can [share verified model weights](docs/JAPANESE.md#shared-external-weights)
-with Segmentwright. The default Cohere aligner can reuse the shared weights when no
-explicit or runtime-local model is configured.
-
-For built-in Gemini transcription, Segmentwright plans chunks at 180 seconds by default
-(`--target-chunk-sec 180`, `--max-chunk-sec 180`). External transcript JSON uses the chunk times you
-provide. Very long chunks can increase forced-alignment VRAM use, so keep external transcript
-chunks reasonably sized for your GPU. If alignment runs out of memory, split the transcript into
-shorter chunks.
+Supply UTF-8 JSON with chunk times in seconds from the start of the media. You only need timestamps for each chunk. Segmentwright computes word timing and subtitle boundaries within it.
 
 ```json
 {
   "version": 1,
-  "language": "ja",
+  "language": "en",
   "chunks": [
     {
-      "id": "chunk_0001",
+      "id": "part-1",
       "start": 0.0,
-      "end": 4.0,
-      "text": "窓を開けてもいい？\nどうぞ。"
+      "end": 4.5,
+      "text": "Did you send the revised schedule? Yes, this morning."
     }
   ]
 }
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `version` | Format version. Use `1`. |
-| `language` | A [source language code](#source-languages). |
-| `chunks` | Ordered transcript chunks. |
-| `start` | Chunk start time in media seconds. |
-| `end` | Chunk end time in media seconds. |
-| `text` | Transcript text for that chunk. Empty text is allowed for no-speech chunks. |
+- Set `language` in the file or pass `--language`. If both are present they must match.
+- Provide at least one chunk. Use increasing, non-overlapping time ranges within the media. Optional IDs must be unique. Use `"text": ""` for silence.
+- The default engine can move line breaks. It trims lines and joins them with a space except in Japanese and Mandarin, where it joins them directly. It keeps spaces within lines.
+- Very short or dense chunks may need a contiguous neighbor. The importer can merge them before analysis and records those changes with `--artifacts DIR`. The input file stays intact.
+- `--transcript-chunk-warning-sec` sets the long-chunk warning threshold (180 seconds by default). `--strict-transcript-chunks` turns validation warnings into errors.
 
-Optional chunk fields such as `source`, `confidence`, or `notes` may be present. Segmentwright keeps
-only the fields it needs.
+For plain text covering a short clip, put the text in one chunk with the clip's actual duration. For a long recording, use timed sections to bound alignment memory. Changing the chunk boundaries can change the resulting cues.
+
+</details>
+
+## Automatic subtitle segmentation
+
+The default `--segmentation speech-syntax` engine separates **speaker changes** from **screen changes**. It locates utterances and speaker turns in the transcript before applying line width, reading speed or duration limits. You can change those limits without changing which words belong to each turn.
+
+A **cue** is one block of text with a start and end time. A line break keeps two lines visible together. A cue boundary replaces the text.
+
+### From speech to subtitle boundaries
+
+The eight rows follow the progress messages for a new analysis.
+
+| Stage | Evidence | How it affects subtitles |
+| --- | --- | --- |
+| 1. Forced alignment | FireRedVAD speech activity and Cohere Transcribe 2.0 word timings | Match the supplied words to the audio. Check whether a gap between aligned words contains speech. |
+| 2. Speaker diarization | NVIDIA Nemotron estimates speaker activity frame by frame | Locate possible speaker changes, including those with little or no pause. |
+| 3. Speaker attribution | MOSS produces timed, speaker-labelled transcripts in overlapping windows | Associate speaker changes with specific words, including short replies. |
+| 4. Punctuation prediction | Kaname scores punctuation at eligible token boundaries across the chunk | Rank possible phrase breaks even in unpunctuated text. Predicted punctuation stays out of the SRT. |
+| 5. Boundary verification | Cohere retranscribes short excerpts around selected boundaries | Compare the recognized fragments with the original words to refine the split position and timing. |
+| 6. Cue layout and timing | Speech intervals, required breaks, punctuation scores and display limits | Compare complete sequences of timed cues so that moving one break also accounts for the neighboring cues. |
+| 7. Dependency parsing | UDMono identifies words and grammatical dependencies within the established speech boundaries | Detect breaks inside a word or between closely related words. |
+| 8. Final layout and validation | Alternative breaks, speaker boundaries and timing constraints | Adjust line and cue breaks while retaining required separations and checking text coverage. |
+
+**The transcript supplies the words.** The engine preserves the parsed text in order. A short retranscription can move a boundary but cannot insert a reply missing from the transcript. Correct missing or misrecognized words in the JSON before alignment.
+
+The final check requires complete text coverage, non-overlapping timestamps and a line or cue boundary at every required split. The engine reports a failure if it cannot fit the text within the mandatory limits.
+
+<details>
+<summary>How the engine resolves conflicting audio and text evidence</summary>
+
+A speaker can pause inside a name or answer a question without a pause. Those cases need different boundaries even when a silence detector suggests the opposite.
+
+- **Time and text.** The [audio workers](src/segmentwright/speech_syntax/audio_worker.py) process 16 kHz mono audio. Cohere aligns the chunk's supplied words. Character times within a word are estimates. Nemotron supplies frame-level activity. MOSS supplies timed speech segments in windows of up to 24 seconds, normally spaced 12 seconds apart. The engine compares speaker labels within each window.
+- **Break probabilities.** [Kaname](src/segmentwright/speech_syntax/text_kaname.py) uses text on both sides of a candidate, independently of acoustic cuts. The engine [ranks the probabilities within each chunk](src/segmentwright/speech_syntax/_solver/punctuation.py). A likely punctuation mark can support a line break without implying a speaker change.
+- **Short replies.** The engine checks both edges of a possible reply, [reuses identical audio excerpts](src/segmentwright/speech_syntax/worker.py) within the chunk and maps the results back to transcript positions. A required separation can remain unmarked when evidence for a change of speaker is insufficient.
+- **Layout search.** The [speaker analysis](src/segmentwright/speech_syntax/_solver/speech.py) and [display search](src/segmentwright/speech_syntax/_solver/display.py) each run in three rounds with separate budgets based on chunk duration. The engine can retain [up to four combinations of acoustic boundaries](src/segmentwright/speech_syntax/_solver/joint.py) and compare alternative layouts across neighboring cues. Its [costs](src/segmentwright/speech_syntax/_solver/cost.py) penalize revealing a reply too early, displaying it late, cutting it short or holding it across a pause.
+- **Local adjustments.** The [syntax pass](src/segmentwright/speech_syntax/_solver/syntax.py) can move a break within one cue or across two neighboring cues. It checks for lost speech coverage and newly combined speakers before accepting a change. A long word may still need an internal break to satisfy a hard width limit.
+
+The [pipeline](src/segmentwright/speech_syntax/runner.py) uses the same stages in all ten languages. The [language profiles](src/segmentwright/languages.py) set spacing, parser packs, line width and reading time. See the [technical guide](docs/SPEECH_SYNTAX.md) for model requirements and per-language settings.
+
+</details>
+
+### Speaker changes in dialogue
+
+For example, suppose a second speaker says “Yes, this morning.” A confirmed speaker change must stay at a line or cue boundary. Here are two possible layouts for the same exchange, with illustrative timings.
+
+**Two lines in one cue**
+
+```srt
+1
+00:00:00,000 --> 00:00:04,500
+- Did you send the revised schedule?
+- Yes, this morning.
+```
+
+**One line per cue**
+
+```srt
+1
+00:00:00,000 --> 00:00:02,700
+Did you send the revised schedule?
+
+2
+00:00:02,700 --> 00:00:04,500
+Yes, this morning.
+```
+
+Segmentwright adds `- ` to both lines when two speakers share a cue. Separate cues need no added marker. The engine detects local speaker changes without assigning a persistent name to each voice. Overlapping speech and very short replies can still be ambiguous.
+
+<details>
+<summary>Hide dialogue markers or inspect individual speaker changes</summary>
+
+```bash
+segmentwright interview.mp4 review.srt --transcript interview.json \
+  --no-speaker-markers --artifacts review
+```
+
+Hiding markers changes only SRT formatting. Layout still reserves space for them. In `review/speakers.json`, `display_marker` records the two-speaker decision even when the prefixes are hidden. A null `speaker_count` leaves the number of speakers unspecified.
+
+</details>
+
+## Subtitle styles and reading speed
+
+Use `--subtitle-style` for a preset or set individual limits. These controls apply to `speech-syntax`.
+
+| Style | Lines per cue | Characters per line (`ko`, `ja`, `zh`) | Characters per line (others) | Cue duration |
+| --- | ---: | ---: | ---: | ---: |
+| `standard` (default) | 1–2 | 16 | 42 | 0.5–7 s |
+| `compact` | 1 | 20 | 48 | 0.5–4 s |
+
+### Generate multiple SRT files from one analysis
+
+Save the analysis while generating a standard subtitle track. Then generate single-line captions or a narrower layout for the same recording.
+
+```bash
+segmentwright talk.mp4 standard.srt --asr cohere --language en --save-analysis talk.sw.gz
+segmentwright render talk.sw.gz compact.srt --subtitle-style compact
+segmentwright render talk.sw.gz narrow.srt --subtitle-style compact --max-chars-per-line 36
+```
+
+`render` runs on CPU without the media, model weights, API keys or a GPU. It reuses the transcript, speaker decisions, timing evidence and dependency parse. It recomputes line breaks, cue grouping and display times. Each render starts from `standard` unless you select another style.
+
+<details>
+<summary>Set line width, line count, characters per second and cue duration</summary>
+
+```bash
+segmentwright render talk.sw.gz broadcast.srt \
+  --max-chars-per-line 38 --max-lines 2 --max-cps 17 \
+  --min-cue-duration 0.8 --max-cue-duration 6 --strict-cps
+```
+
+You can use the same options during the initial job. Explicit limits override the preset in any argument order.
+
+| Option | Rule |
+| --- | --- |
+| `--max-chars-per-line` | 1–255 Unicode code points, including spaces and speaker markers. A player may wrap the text further. |
+| `--max-lines` | 1 or 2. A required speaker change starts a new cue in single-line mode. |
+| `--max-cps` | Target maximum characters per second. Counts source characters, including spaces, excluding added speaker prefixes. |
+| `--strict-cps` | Require the speed limit. Without this flag, dense speech can trigger a warning and a faster reading rate for that chunk. |
+| `--min-cue-duration`, `--max-cue-duration` | Seconds from 0.001 to 60 in whole millisecond steps. |
+
+Both styles budget 100 ms per character for Japanese and Mandarin, 83 ms for Korean and 50 ms for the other languages. Width, line count and duration are mandatory. If a chunk cannot fit, try a wider line, two lines or a shorter minimum duration. See [layout constraints](docs/SPEECH_SYNTAX.md#layout-options).
 
 </details>
 
 <details>
-<summary>Upgrading existing commands</summary>
+<summary>Choose between transcript JSON and saved analysis</summary>
 
-### Choosing the engine
+| Save | Contents | Reuse when |
+| --- | --- | --- |
+| `--transcribe-only` → `.json` | Editable text, chunk times and source metadata | You need to correct words or try a different segmentation engine. Supply the original recording with `--transcript`. |
+| `--save-analysis FILE` → `.sw.gz` | Transcript, short retranscriptions, audio timing, speaker decisions, punctuation scores and syntax | You want another layout for the same words and recording. Run `segmentwright render`. |
 
-The default is now `speech-syntax` for all ten languages with Gemini, a compatible Scribe
-source or `--transcript`. Saved per-language engine settings in the environment and API
-key file are ignored. Keep your API keys in place. Use `--segmentation` for each job
-that needs a different engine. The previous engine names are no longer accepted.
+Keep both files private. The analysis is compressed JSON Lines and contains no recorded audio. Changes to the recording, language or transcript require a new analysis.
 
-If a script reads `episode.speakers.json` next to `episode.srt`, add `--artifacts run`
-and read `run/speakers.json` instead. Segmentwright leaves existing files at the old
-location untouched, even with `--overwrite`.
+</details>
 
-| If you used | Use now |
+## Other segmentation engines
+
+Use `--segmentation` to select an alternative to [`speech-syntax`](#automatic-subtitle-segmentation). See the [optional engines guide](docs/SEGMENTATION.md) for setup, parameters and examples.
+
+| Engine | Use it to |
 | --- | --- |
-| Gemini with the previous default or `direct` | `--segmentation keep-lines` |
-| Scribe or imported JSON with the previous default, `gemma` or `resegmentation` | `--segmentation llm` |
-| `integrated` or a saved selection of the Japanese editor | `--segmentation ja-classic` |
-| `--integrated-model-dir DIR` | `--segmentation ja-classic --ja-classic-model-dir DIR` |
+| [`keep-lines`](docs/SEGMENTATION.md#keep-existing-lines) | Align subtitle-sized lines you have already split. |
+| [`llm`](docs/SEGMENTATION.md#split-with-a-local-llm) | Request line breaks from a configured Ollama server before forced alignment. |
+| [`ja-classic`](docs/SEGMENTATION.md#classic-japanese-editor) | Use the Japanese film and TV models with CUDA and the private model bundle. |
 
-For 0.2.x commands remove `--preset`. Use `--segmentation keep-lines` for the former
-`quality-baseline` behavior. To reproduce `lite-experimental`, specify
-`--gemini-model gemini-3.5-flash-lite --segmentation llm`.
+## Diagnostics and automation
 
-### Upgrading from Scribe 0.7.1
+Progress goes to standard error. A normal subtitle job writes only the SRT. Use `--artifacts DIR` to keep intermediate files for review. They can include audio and transcript text.
 
-Run [the installer](#installation) in the Segmentwright checkout. Keep any standalone Scribe environment separate
-to avoid overlapping console scripts. Both commands ship with Segmentwright.
-The compatibility command still reads the original Scribe env file and writes JSON by default.
+<details>
+<summary>Track progress, inspect timing and resume after a failure</summary>
 
-| Scribe command | Unified command |
+```bash
+segmentwright meeting.webm meeting.srt --asr cohere --language en \
+  --artifacts meeting-run --cache-dir transcript-cache
+```
+
+Local transcription reports chunk or batch progress and elapsed time. The default engine then reports eight processing steps. Use `--verbose` for additional logs.
+
+| File under `meeting-run/` | What to check |
 | --- | --- |
-| `segmentwright-scribe in.wav out.json` | `segmentwright in.wav out.json --asr openrouter --transcribe-only` |
-| `segmentwright-scribe in.wav out.json --model ID` | `segmentwright in.wav out.json --asr openrouter --openrouter-model ID --transcribe-only` |
-| `segmentwright-scribe in.wav out.json --preset NAME` | `segmentwright in.wav out.json --asr NAME --transcribe-only` |
-| `segmentwright-scribe local doctor --preset NAME` | `segmentwright models asr doctor NAME` |
+| `asr/transcript_chunks.json` | The local transcript and chunk times before segmentation. |
+| `speech-syntax.json` | Chosen boundaries, timings and any `reading_time_relaxation`. |
+| `speakers.json` | Original lines, marker decisions, absolute times in milliseconds and timing warnings. |
+| `external_transcript/speech-syntax_merges.json` | Imported chunks combined before analysis. |
+| `final_assembly.json` | Final cue timing checks. |
+| `errors.json` | Failure details when available. |
+
+If segmentation fails after the transcript was saved, fix the reported issue and resume with the same recording.
+
+```bash
+segmentwright meeting.webm resumed.srt \
+  --transcript meeting-run/asr/transcript_chunks.json --artifacts resumed-run
+```
+
+Use a fresh output name and artifacts directory for each run. `--overwrite` permits replacement. Use `--cache-dir` to reuse matching transcript results or `--no-cache` to disable the transcript cache. Without `--artifacts`, temporary working files are removed even on failure.
 
 </details>
 
 <details>
-<summary>Diagnostics, recovery and timing records</summary>
+<summary>Batch convert a folder of MP4 files on Linux</summary>
 
-Use the same `--cache-dir` to reuse matching transcripts. Gemini cache keys include the
-engine choice. To reuse the text across different engines, export a transcript first.
-With `--artifacts run`, a Scribe
-subtitle job retains `run/asr/transcript_chunks.json` before segmentation. If alignment fails,
-resume with `--transcript run/asr/transcript_chunks.json` and the same media in a new work
-directory. For example, use `--segmentation keep-lines` to skip resegmentation. Without
-`--artifacts`, temporary files are removed even on failure.
+This Bash loop processes one file at a time and skips existing subtitles. It stops on the first failed job. Change the language for your recordings.
 
-Important preserved artifact files include `run_config.json`, `run_summary.json`,
-`chunk_manifest.json`, `transcripts.json`, `token_usage.json`, `alignment.json`, `qa_report.json`,
-`retry_trace.json`, and `errors.json` when a run fails. Check `run_config.json` for retry settings,
-`retry_trace.json` for scheduling decisions and budget skips, and `run_summary.json` for totals.
-
-For `keep-lines` and `llm`, Segmentwright joins punctuation-only lines to neighboring text in
-the same chunk, even with `--no-repair`. For example, separate lines `青い鳥!` and `?`
-become one cue, `青い鳥!?`. Opening brackets and leading punctuation attach to the
-following line when possible. A chunk containing only punctuation produces a warning
-and no timed cue. The original transcript remains in `transcripts.json`.
-
-In `alignment.json`, `punctuation` maps each detached mark's source line to its
-alignment line, or to null when there is no text. Source lines are numbered from 1
-within the chunk after segmentation and before joining punctuation. Alignment errors
-include the model backend, chunk ID and time range. When the backend identifies
-specific lines, the console shows the first one and `errors.json` lists all of them
-under `error.alignment.failed_lines`.
-
-In `alignment.json`, Cohere and Nemotron store `token_spans` on each entry in `records`.
-Parakeet stores them on each entry in `line_spans`. These are the original alignment units
-in seconds from the start of the source media. Timing repair may move a subtitle boundary
-past an original unit. Unit sizes vary by model and language. A null score means the
-aligner supplied no unit score.
-
-`final_assembly.json` records the final onset decisions under `onset_repair`. With
-`--repair`, the last speech region overlapping a cue becomes a candidate if it
-starts at least 400 ms after the cue starts. The `corrections` and `holds` lists
-give the one-based SRT cue number, original start, corrected or proposed start
-and reason for each decision. For example, `short_first_unit` means the first
-alignment unit lasted less than 500 ms and the original start was kept. The final
-`qa_report.json` uses the assembled subtitle times. Chunk diagnostics retain the
-alignment results from before the final onset check.
+```bash
+(
+  mkdir -p subtitles || exit 1
+  for media in ./*.mp4; do
+    [ -f "$media" ] || continue
+    name=${media##*/}
+    output="subtitles/${name%.mp4}.srt"
+    [ -e "$output" ] && continue
+    segmentwright "$media" "$output" --asr cohere --language en || exit 1
+  done
+)
+```
 
 </details>
 
 <details>
-<summary>Command-line reference</summary>
-
-### Main Options
-
-| Flag | Description |
-| --- | --- |
-| `INPUT` | Input audio or video file. Supported extensions: `.mp4`, `.mkv`, `.mov`, `.webm`, `.mp3`, `.m4a`, `.wav`. |
-| `OUTPUT` | Output `.srt` path or `.json` with `--transcribe-only`. |
-| `--transcribe-only` | Export the selected ASR result as version 1 JSON for later use with `--transcript`. |
-| `--version` | Print the installed version and exit. |
-| `--env-file` | Read API keys from this file. Defaults to `~/.segmentwright/.env`. |
-| `--language` | Use a [source language code](#source-languages). Defaults to `ja` unless the transcript provides a language. |
-| `--overwrite` | Replace an existing output file, and allow reuse of a non-empty explicit artifacts directory. |
-| `--verbose` | Show detailed Segmentwright and third-party model logs in the terminal. |
-| `--device` | Choose `cuda` (default for `speech-syntax` and Cohere) or `cpu`. The `auto` setting follows each engine’s default. `ja-classic` requires CUDA. |
-| `--cohere-batch-size N` | Initial Cohere transcription batch size. Defaults to 8 on CUDA or 1 on CPU. |
-| `--speech-batch-size N` | Limit MOSS and Cohere verification batches in `speech-syntax`. |
-
-### Scribe transcription
-
-See [sources](#usage) for `--asr`, `--list-asr` and OpenRouter options.
-
-| Flag | Purpose |
-| --- | --- |
-| `--timeout-sec` | Per-request or worker timeout in seconds. |
-| `--max-request-retries` | OpenRouter request retries, default 3. |
-| `--haas-batch-size` | Haas batch size, default 4. |
-| `--no-haas-speaker-split` | Use FireRedVAD alone for Haas chunks. |
-
-Haas targets 25 seconds with a 29.5 second limit. Cohere and Kanaria default to a
-32 second limit. Granite uses its own 17 second target and 20 second maximum.
-
-### Gemini Transcription
-
-These flags apply only to the Gemini source.
-
-| Flag | Description |
-| --- | --- |
-| `--gemini-model` | Select the Gemini transcription model. Defaults to `gemini-4-hydrogen`. |
-| `--prompt-preset` | Built-in prompt: `subtitle-lines` or `plain-transcript`. |
-| `--prompt-file` | Read a custom UTF-8 prompt from a file. Mutually exclusive with `--prompt-text`. |
-| `--prompt-text` | Use a custom prompt string. Mutually exclusive with `--prompt-file`. |
-| `--response-format` | Gemini response format: `json_lines` or `plain_text`. |
-| `--gemini-thinking-level`, `--thinking-level` | Optional Gemini thinking level: `minimal`, `low`, `medium`, or `high`. |
-| `--gemini-temperature`, `--temperature` | Optional Gemini sampling temperature. Valid range: `0.0` to `2.0`. |
-
-### External Transcript Input
-
-| Flag | Description |
-| --- | --- |
-| `--transcript` | Use a pre-generated chunk-level transcript JSON and skip Gemini. |
-| `--strict-transcript-chunks` | Treat transcript chunk validation warnings as errors. |
-| `--transcript-chunk-warning-sec` | Warn when an imported transcript chunk is longer than this many seconds. Default: same as `--max-chunk-sec`. |
-
-### Segmentation and Ollama
-
-With `speech-syntax` and `ja-classic`, each line of a marked two-speaker cue gets a
-`- ` prefix. Use `--no-speaker-markers` to disable this formatting. The editor still
-checks speaker changes. For a per-cue record of those decisions, use
-`--artifacts DIR` and open `DIR/speakers.json`.
-
-| Flag | Description |
-| --- | --- |
-| `--segmentation` | Choose `speech-syntax` (default), `llm`, `keep-lines` or `ja-classic` (Japanese only). |
-| `--save-analysis FILE` | Save reusable speech and syntax data along with a successful SRT job. Use [`segmentwright render`](#reuse-speech-analysis-for-different-subtitle-layouts) for subsequent layouts. |
-| `--subtitle-style` | Choose `standard` (default) or `compact` for single-line subtitles. |
-| `--max-chars-per-line N` | Maximum source characters per displayed line, including spaces and dialogue markers. |
-| `--max-lines N` | Override the style's line limit with one or two lines per cue. |
-| `--max-cps CPS` | Target maximum source characters per second. Fast speech can trigger a warning and a faster rate for that chunk. |
-| `--strict-cps` | Stop if the reading rate cannot be met. |
-| `--min-cue-duration SEC`, `--max-cue-duration SEC` | Override the style's minimum and maximum cue duration in seconds. |
-| `--ja-classic-model-dir` | Use a verified local Japanese bundle at this path with `--segmentation ja-classic`. |
-| `--speaker-markers`, `--no-speaker-markers` | Enable or disable two-speaker prefixes in the two editors’ SRT output. Enabled by default. |
-| `--resegmentation-model`, `--ollama-model` | Ollama model for local resegmentation. Default: `gemma4:12b`. |
-| `--resegmentation-ollama-url` | Ollama base URL. Default: `http://localhost:11434`. |
-| `--resegmentation-prompt` | Local segmentation prompt: `short`, `medium`, `long`, or `full`. Default: `medium`. |
-| `--no-resegmentation-preserve-line-breaks` | Allow local resegmentation to merge across existing line boundaries. By default, original line boundaries are mandatory and the local LLM can only add splits within them. |
-| `--resegmentation-max-retries` | Maximum local resegmentation retries after a quality-gate failure. Default: `3`. |
-| `--ollama-auto-pull` | Pull the configured Ollama model automatically if it is missing. |
-| `--ollama-start-timeout-sec` | Seconds to wait for an auto-started Ollama server. Default: `30`. |
-
-Analysis export and the layout controls require `speech-syntax`. See
-[layout options](docs/SPEECH_SYNTAX.md#layout-options) for units and limits.
-
-With `--segmentation llm`, Segmentwright sends `think=false` and `num_ctx=4096` to Ollama. For
-`gemma3:4b-it-qat` and `gemma3:12b-it-qat`, it also sends `temperature=0.0`. Other sampling
-settings are left to the selected model defaults.
-
-### Forced Alignment
-
-The following choices apply to `llm` and `keep-lines`. Both editors use built-in Cohere alignment and handle timing internally.
-
-| Flag | Description |
-| --- | --- |
-| `--repair` / `--no-repair` | Enable or skip timing correction (default on). Cohere and Nemotron verify suspect edges locally. Parakeet uses the token-gap guard. All three share the final onset check. Model decoding and SRT stabilization run in both modes. |
-| `--alignment-model` | `cohere` (default), `parakeet` (legacy, ja/en only), or `nemotron` (experimental). Full checkpoint IDs are accepted and custom legacy IDs use the Parakeet loader. |
-
-### VAD and Chunk Planning
-
-| Flag | Description |
-| --- | --- |
-| `--target-chunk-sec` | Target chunk duration in seconds. Default: `180`. |
-| `--max-chunk-sec` | Maximum chunk duration in seconds. Default: `180`. |
-| `--min-retry-split-sec` | Minimum chunk length used when splitting a retry item. Default: `30`. |
-| `--firered-vad-model-dir` | Local FireRedVAD model directory. Default: `~/.cache/segmentwright/FireRedVAD/VAD`. |
-| `--no-firered-vad-auto-download` | Disable automatic FireRedVAD model download. |
-
-### QA and Retry
-
-| Flag | Description |
-| --- | --- |
-| `--long-omission-sec` | Long omission threshold in seconds. Default: `60`. |
-| `--coverage-gap-merge-sec` | Merge nearby uncovered gaps within this many seconds. Default: `2`. |
-| `--max-retries` | Maximum Gemini retry passes for flagged chunks. Default: `1`. |
-| `--max-split-depth` | Maximum split depth for retry chunks. Default: `2`. |
-| `--max-retry-work-items` | Optional limit on additional retry children. Initial chunks do not count and default: unlimited. |
-
-### Artifacts, Cache, and Logging
-
-| Flag | Description |
-| --- | --- |
-| `--artifacts DIR` | Preserve diagnostics and intermediate files in DIR, including `speakers.json` for `speech-syntax` and `ja-classic`. By default the working directory is temporary. |
-| `--cache-dir` | Store transcript cache entries outside the temporary workdir. |
-| `--no-cache` | Disable transcript cache reads and writes. |
-| `--force-gemini` | Force fresh Gemini calls even when cached transcripts exist. |
-
-</details>
-
-<details>
-<summary>Troubleshooting</summary>
-
-### FFmpeg is missing
-
-Install FFmpeg and make sure both `ffmpeg` and `ffprobe` are available on `PATH`.
-
-### Gemini key is missing
-
-See [API key files](docs/INSTALLATION.md#api-key-files). Check that `GEMINI_API_KEY` or `GOOGLE_API_KEY` is set in `~/.segmentwright/.env`, or pass a
-different file with `--env-file`. `--transcript` mode does not need a Gemini key.
-
-### Ollama model is missing
-
-Pull the model before using `--segmentation llm`.
+<summary>Find commands, defaults and machine-readable outputs</summary>
 
 ```bash
-ollama pull gemma4:12b
+segmentwright --help
+segmentwright --list-asr
+segmentwright setup --help
+segmentwright doctor --help
+segmentwright models --help
+segmentwright render --help
 ```
 
-Or let Segmentwright pull it.
-
-```bash
-.venv/bin/segmentwright input.mkv output.srt --segmentation llm --ollama-auto-pull
-```
-
-### Local resegmentation runs out of RAM or VRAM
-
-Use a smaller Ollama model.
-
-```bash
-.venv/bin/segmentwright input.mkv output.srt \
-  --segmentation llm \
-  --ollama-model gemma3:4b-it-qat
-```
-
-You can also use `--segmentation keep-lines` to skip local resegmentation when your transcript already
-has acceptable line breaks.
-
-### Forced alignment runs out of VRAM
-
-For the default editor, reduce the inference batches first. This preserves the requested transcription chunk limits.
-
-```bash
-segmentwright input.mkv output.srt --asr cohere --cohere-batch-size 2 --speech-batch-size 2
-```
-
-Omit `--cohere-batch-size` with a saved transcript or other ASR. For long audio windows during Gemini transcription, you can also reduce the chunk limits.
-
-```bash
-.venv/bin/segmentwright input.mkv output.srt \
-  --target-chunk-sec 60 \
-  --max-chunk-sec 60
-```
-
-To keep the default editor, follow the [CPU setup](#installation) and use `--device cpu`. To keep supplied line breaks instead, use the [standalone aligner](#standalone-alignment).
-
-```bash
-.venv/bin/segmentwright input.mkv output.srt --segmentation keep-lines --device cpu
-```
-
-CPU alignment is usually slower.
-
-### First run is slow
-
-The first run may download FireRedVAD and selected alignment model files. Later runs reuse local caches unless
-you change cache locations or remove the downloaded files.
-
-### Output file or artifacts directory already exists
-
-Pass `--overwrite` if you want Segmentwright to replace an existing output file or reuse a non-empty
-explicit artifacts directory.
+For automation, pass an explicit source and language, check the exit status and read the requested file. Use the [transcript schema](src/segmentwright/transcript_chunks.py) for editable JSON and the [analysis format](src/segmentwright/speech_syntax/analysis_store.py) for layout reuse.
 
 </details>
 
@@ -635,9 +416,6 @@ explicit artifacts directory.
 Segmentwright and the integrated Scribe code use the [MIT License](LICENSE).
 The bundled [Haas-ASR source](src/segmentwright/scribe/haas/vendor/ORIGIN.json)
 retains its [Apache-2.0 license](src/segmentwright/scribe/haas/vendor/LICENSE).
-Model weights are installed separately. Public access to this repository does
-not grant access to the private Japanese bundle or permission to redistribute it.
-
-See [third-party notices](THIRD_PARTY_NOTICES.md) for component licenses,
-attribution and distribution guidance. See [usage notes](DISCLAIMER.md) for
-media rights, local processing and remote service considerations.
+Model weights are installed separately. See [third-party notices](THIRD_PARTY_NOTICES.md)
+for licenses, attribution and distribution terms and [usage notes](DISCLAIMER.md) for
+media rights and remote services.

@@ -11,15 +11,15 @@ from .transcript import Transcript, parse_plain_text_transcript, parse_transcrip
 
 @dataclass(frozen=True)
 class TranscriptCacheKey:
+    """Identify the audio chunk and resolved Gemini request, independent of layout."""
+
     source_id: str
     chunk_start_sec: float
     chunk_end_sec: float
     chunk_audio_hash: str
     gemini_model: str
-    prompt_preset: str | None
     prompt_hash: str
     response_format: str
-    segmentation: str | None
     language: str = "ja"
     gemini_thinking_level: str | None = None
     gemini_temperature: float | None = None
@@ -48,13 +48,39 @@ class TranscriptCache:
     def path_for(self, key: TranscriptCacheKey) -> Path:
         return self.cache_dir / "gemini_transcripts" / f"{key.digest()}.json"
 
+    def _existing_path(self, key: TranscriptCacheKey) -> Path | None:
+        path = self.path_for(key)
+        if path.is_file():
+            return path
+
+        # Earlier keys also hashed two local labels. Probe only those exact filenames
+        # without scanning the cache or changing any of the request fields.
+        request = asdict(key)
+        for engine in (
+            "direct",
+            "gemma",
+            "integrated",
+            "resegmentation",
+            "speech-syntax",
+            "llm",
+            "keep-lines",
+            "ja-classic",
+            None,
+        ):
+            for preset in ("subtitle-lines", "plain-transcript", None):
+                digest = _digest({**request, "segmentation": engine, "prompt_preset": preset})
+                candidate = path.with_name(f"{digest}.json")
+                if candidate.is_file():
+                    return candidate
+        return None
+
     def load(self, key: TranscriptCacheKey) -> Transcript | None:
         entry = self.load_entry(key)
         return entry.transcript if entry is not None else None
 
     def load_entry(self, key: TranscriptCacheKey) -> CachedTranscript | None:
-        path = self.path_for(key)
-        if not path.exists():
+        path = self._existing_path(key)
+        if path is None:
             return None
         data = json.loads(path.read_text(encoding="utf-8"))
         raw_json = data.get("raw_json")

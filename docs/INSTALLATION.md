@@ -114,7 +114,8 @@ provided the words or you use `--transcript`.
 
 Use `keep-lines` to preserve subtitle-sized lines, or `llm` to let a local
 Ollama model add breaks. Both use the standalone Cohere aligner by default.
-Choose the engine at setup and at run time.
+Choose the engine at setup and at run time. See [optional subtitle engines](SEGMENTATION.md)
+for splitting rules, model options and timing diagnostics.
 
 ```bash
 segmentwright setup --segmentation keep-lines
@@ -143,7 +144,7 @@ segmentwright input.wav timed.srt --transcript input.json --segmentation keep-li
 | --- | --- |
 | `cohere` | Cohere Transcribe 2.0 2B works in all ten languages. It can reuse shared Cohere weights. |
 | `nemotron` | The experimental Nemotron Ultra V2 forced aligner has its own runtime and weights, separate from Nemotron diarization. |
-| `parakeet` | Legacy CTC timing in the main NeMo environment. Japanese uses `nvidia/parakeet-tdt_ctc-0.6b-ja`, English uses `nvidia/parakeet-ctc-0.6b`. |
+| `parakeet` | CTC timing in the main NeMo environment. Japanese uses `nvidia/parakeet-tdt_ctc-0.6b-ja`, English uses `nvidia/parakeet-ctc-0.6b`. |
 
 A standalone backend may download its model when first used. The
 `speech-syntax` and `ja-classic` editors use their own alignment path.
@@ -170,7 +171,8 @@ GitHub authentication, manual setup and offline verification.
 
 Gemini and OpenRouter send audio to a provider and may incur charges.
 The installer leaves your credentials unchanged. For Gemini, set
-`GEMINI_API_KEY` or `GOOGLE_API_KEY` in the shell or the file below.
+`GEMINI_API_KEY` or `GOOGLE_API_KEY` in `~/.segmentwright/.env` or the file
+selected with `--env-file FILE`. The Gemini client reads the key from that file.
 For local Cohere or `--transcript FILE`, skip this section.
 
 ### API key files
@@ -197,8 +199,8 @@ permission tools.
 
 OpenRouter sends audio to the selected provider and may incur charges. The CLI queries
 model metadata to select transcription or chat. Set `OPENROUTER_API_KEY` in your shell or
-`~/.segmentwright/.env`. The shell wins, followed by that file and then the previous
-`~/.segmentwright-scribe/.env`. An explicit `--env-file` replaces both default files.
+`~/.segmentwright/.env`. The shell takes precedence over the file.
+Use `--env-file FILE` to select a different file.
 Use `--openrouter-api-key-env NAME` for a different variable name. Keep keys out of command
 arguments. `--openrouter-base-url` changes the destination of both credentials and audio.
 
@@ -232,8 +234,7 @@ PYTHONPATH=src .venv-transcription/bin/python -m segmentwright.cli input.wav out
 Set the same overrides during setup, checks and use. Worker paths under
 `.venv` are relative to the active environment. Setup checks explicit
 interpreter and overlay overrides. To let it manage a worker, unset its
-override. Compatible legacy standalone interpreters under
-`alignment-runtimes/<name>/bin/python` can be reused. When a standalone
+override. When a standalone
 Cohere environment already has a Python library tree, setup can use
 `alignment-runtimes/cohere/overlay` for editor libraries.
 CPU jobs can reuse a compatible CUDA UDMono interpreter when there is no
@@ -261,7 +262,7 @@ automatic worker setup, complete only the first step and run
 
 Choose one of the following blocks. Keep the shell variables for the
 subsequent commands. The `speech` extra provides shared dependencies for
-both subtitle editors. The original `ja` extra remains an alias. Keep the
+both subtitle editors. Keep the
 extra when resyncing the main environment.
 
 **CUDA**
@@ -304,7 +305,7 @@ uv pip install --python .venv/bin/python --no-deps --require-hashes \
   --target .venv/alignment-runtimes/moss/lib -r src/segmentwright/runtime_specs/moss.lock
 ```
 
-If a legacy standalone Cohere environment already occupies this path,
+If a standalone Cohere environment already occupies this path,
 use `segmentwright setup` to keep its libraries separate. For
 `ja-classic`, continue with [GiNZA and the private bundle](JAPANESE.md#manual-runtime-setup).
 For `speech-syntax`, continue below.
@@ -375,6 +376,4 @@ segmentwright doctor --segmentation keep-lines --alignment-model "$aligner" --de
 For an existing worker, use its own interpreter for the install command.
 The pinned [Transformers revision](https://github.com/huggingface/transformers/commit/7e9e270f4cc745639346a7a334924d672c1866fd)
 restores characters encoded as multiple byte tokens during Japanese
-alignment. Older Cohere workers using Transformers 5.27.0 need this
-update even after syncing the main environment. The old checkout
-`requirements-*.txt` files point to the packaged specifications.
+alignment.

@@ -164,10 +164,8 @@ def test_plain_text_empty_transcript_cache_round_trips(tmp_path: Path) -> None:
         chunk_end_sec=10.0,
         chunk_audio_hash="audio-hash",
         gemini_model="gemini-test",
-        prompt_preset="plain-transcript",
         prompt_hash="prompt-hash",
         response_format="plain_text",
-        segmentation="speech-syntax",
     )
     transcript = Transcript(lines=[], raw_json="")
 
