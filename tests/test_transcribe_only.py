@@ -101,6 +101,7 @@ def test_transcribe_only_round_trip(
         str(artifacts),
     ]
     assert main(args) == 0
+    assert gemini.call_args.kwargs["model"] == "gemini-4-helium"
     document = load_transcript_chunks(output)
     assert document.language == "en"
     assert [(c.start_sec, c.end_sec, c.text) for c in document.chunks] == [

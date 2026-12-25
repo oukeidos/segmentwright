@@ -143,7 +143,7 @@ segmentwright panel.wav panel.srt --asr openrouter --language es
 
 | Provider | Selection and controls |
 | --- | --- |
-| Gemini | `--asr gemini` uses `gemini-4-hydrogen` by default. Select a model with `--gemini-model ID`. |
+| Gemini | `--asr gemini` uses `gemini-4-helium` by default. Select a model with `--gemini-model ID`. |
 | OpenRouter | `--asr openrouter` uses `microsoft/mai-transcribe-2.5` by default. Set `--openrouter-model ID` for another model. |
 | OpenRouter presets | Use `--asr` with `mai-transcribe-2.5`, `scribe-v2`, `qwen-audio-3.1-asr-flash`, `astra` or `qwen-3.8-omni-flash`. |
 

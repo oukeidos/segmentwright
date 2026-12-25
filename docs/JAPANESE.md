@@ -33,7 +33,7 @@ Conflicting transcript language declarations are rejected.
 Missing models cause an error without switching engines. Use `--segmentation keep-lines`
 to keep the supplied lines or `--segmentation llm` to use Ollama for that run.
 
-With `--asr gemini`, the integrated engine requests Hydrogen JSON lines. Each chunk's
+With `--asr gemini`, the integrated engine requests subtitle lines in JSON from Helium by default. Each chunk's
 line breaks are removed before prediction. Text is preserved after transcript parsing.
 The integrated worker uses the audio and text within that chunk to choose both line breaks
 and screen changes. It uses its own Cohere alignment, timing and seam protection. Standard
