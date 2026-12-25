@@ -77,7 +77,7 @@ def run(config) -> ScribeResult:
     if config.cache_enabled and not hit:
         atomic_json(cache, dict(key=key, result=result))
     atomic_json(output / "raw_transcript.json", texts)
-    chunks = transcript_chunks(bounds, texts, "kanaria-local")
+    chunks = transcript_chunks(bounds, texts, "kanaria-local", language=config.language)
     empty = [c["id"] for c in chunks if not c["text"]]
     if empty:
         print(f"Kanaria warning: empty chunks {empty}", file=sys.stderr)

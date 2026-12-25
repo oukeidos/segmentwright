@@ -56,14 +56,25 @@ def run(config) -> ScribeResult:
         "profile": installation["profile"],
         "policy": POLICY,
     }
-    digest = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
-    cache = config.cache_dir / "local_transcripts" / f"{digest}.json"
+
+    def cache_path(settings):
+        digest = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+        return config.cache_dir / "local_transcripts" / f"{digest}.json"
+
+    cache_key = dict(key, chunks="raw-v1")
+    cache = cache_path(cache_key)
+    # Legacy JA/EN entries lost separators during formatting.
+    if config.cache_enabled and not cache.exists() and config.language not in ("ja", "en"):
+        previous = cache_path(key)
+        if previous.is_file():
+            cache = previous
+            cache_key = key
     cached = json.loads(cache.read_text()) if config.cache_enabled and cache.exists() else None
     vad_result = None
     if cached is not None:
-        if cached.get("key") != key:
+        if cached.get("key") != cache_key:
             raise ValueError("Local cache key mismatch.")
-        chunks = cached["chunks"]
+        chunks = format_chunks(cached, config.language)
         audit = cached["audit"]
         cache_hit("Granite", len(chunks))
     else:
@@ -117,7 +128,7 @@ def run(config) -> ScribeResult:
         )
         validate_coverage(chunks, duration)
         if config.cache_enabled:
-            atomic_json(cache, {"key": key, "chunks": chunks, "audit": audit})
+            atomic_json(cache, {"key": cache_key, "chunks": result["chunks"], "audit": audit})
     metadata = {
         "producer": "segmentwright-scribe",
         "backend": "granite",

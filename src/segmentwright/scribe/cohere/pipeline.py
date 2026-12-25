@@ -57,11 +57,17 @@ def run(config) -> ScribeResult:
         timing="audio_chunk_boundaries",
     )
     key = dict(**metadata, bounds=bounds, planner=asdict(planner), language=config.language)
-    previous = ()
-    if config.language in ("ja", "en"):
-        previous = (
-            runtime.profile(device=build, before_languages=True),
-            runtime.profile(device=build, before_progress=True),
+    # English retry decisions changed. Other cached results still contain the
+    # unformatted text and can use the current formatter.
+    previous = []
+    if config.language != "en":
+        previous.append(runtime.profile(device=build, before_unicode=True))
+    if config.language == "ja":
+        previous.extend(
+            (
+                runtime.profile(device=build, before_languages=True),
+                runtime.profile(device=build, before_progress=True),
+            )
         )
     cache, key = transcript_cache(config, key, *previous)
     fingerprint = cache.stem

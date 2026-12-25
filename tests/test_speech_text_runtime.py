@@ -106,7 +106,8 @@ def test_display_width_counts_only_new_markers(language, width):
         runtime.prediction(dict(req, text="a" * (width + 1)), language, data)
 
 
-def test_relisten_keeps_indices_and_selectively_retries(monkeypatch, tmp_path):
+@pytest.mark.parametrize("loop", ["x " * 15, "café cafe\u0301 " * 5])
+def test_relisten_keeps_indices_and_selectively_retries(monkeypatch, tmp_path, loop):
     path = tmp_path / "silence.wav"
     with wave.open(str(path), "wb") as wav:
         wav.setparams((1, 2, 16_000, 0, "NONE", "NONE"))
@@ -116,7 +117,7 @@ def test_relisten_keeps_indices_and_selectively_retries(monkeypatch, tmp_path):
 
     def decode(worker, processor, model, audio, language, retry):
         calls.append((retry, list(map(len, audio))))
-        words = ["fixed"] if retry else ["x " * 15, "short", "long"]
+        words = ["fixed"] if retry else [loop, "short", "long"]
         return [recovery.Transcript(word, True) for word in words]
 
     monkeypatch.setattr(relisten, "_decode", decode)

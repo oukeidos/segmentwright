@@ -30,14 +30,12 @@ def transcript_cache(config, key, *previous_profiles):
 
 
 def clean(text, language="ja"):
-    # Keep the original JA/EN line contract. New profiles only split where
-    # joining the two lines reconstructs the source separator exactly.
-    if language in ("ja", "en"):
-        pattern = r"(?<=[.!?。！？])\s*|\n+"
-    elif LANGUAGES[language].spaced:
+    # Only replace a separator that join_text will reconstruct exactly.
+    if LANGUAGES[language].spaced:
         pattern = r"(?<=[.!?。！？]) (?=\S)|\n+"
     else:
-        pattern = r"(?<=[.!?。！？])(?=\S)|\n+"
+        # Keep dots inside decimal numbers and Latin initials in the same line.
+        pattern = r"(?:(?<=[!?。！？])|(?<=\.)(?![A-Za-z0-9]))(?=[^\s.!?。！？])|\n+"
     return "\n".join(s.strip() for s in re.split(pattern, text) if s.strip())
 
 

@@ -44,10 +44,18 @@ _PRE_LANGUAGE_UNITS = "2e3d7c5c8abef84cf56dd5a6d1d0499c6924f6c276f91cf01500ff88a
 
 
 def profile(
-    *, scribe_071: bool = False, before_progress: bool = False, before_languages: bool = False
+    *,
+    scribe_071: bool = False,
+    before_progress: bool = False,
+    before_languages: bool = False,
+    before_raw_cache: bool = False,
 ) -> str:
     files = sorted(p for p in PACKAGE.iterdir() if p.suffix in {".py", ".lock"})
     hashes = {p.name: digest(p) for p in files}
+    if before_raw_cache:
+        # Only the host pipeline and runtime changed, not the isolated workers.
+        hashes["runtime.py"] = "5780d60053aa41acf88bcc011afc9ec22841e121e533b15b4944b3afc1e67b14"
+        hashes["pipeline.py"] = "0e2f9607b9f15620ba919a910c0a4fae5c6e4e2728cafb567a7555ad23a22d32"
     if before_languages or before_progress or scribe_071:
         hashes["worker_granite.py"] = _PRE_LANGUAGE_WORKER
         hashes["worker_units.py"] = _PRE_LANGUAGE_UNITS
@@ -152,8 +160,9 @@ def load_installation(root: Path | None = None) -> dict:
     data = json.loads(active.read_text())
     # Scribe 0.7.1 also hashed the orchestration modules, which moved in 0.4.
     current = profile()
+    current_workers = (current, profile(before_raw_cache=True))
     if data.get("profile") not in (
-        current,
+        *current_workers,
         profile(before_languages=True),
         profile(before_progress=True),
         profile(scribe_071=True),
@@ -170,7 +179,7 @@ def load_installation(root: Path | None = None) -> dict:
         raise RuntimeError("Granite manifest identity mismatch")
     for name in ("worker_granite.py", "worker_probe.py", "worker_units.py", "worker_beam.py"):
         expected = digest(PACKAGE / name)
-        if data["profile"] != current:
+        if data["profile"] not in current_workers:
             # Keep verifying the original filenames and contents in the isolated
             # install. Jobs execute the current package's worker under that Python.
             if name == "worker_granite.py":

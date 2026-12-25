@@ -10,7 +10,7 @@ import pytest
 from segmentwright.scribe.cli import main
 from segmentwright.scribe.cohere import pipeline, runtime
 from segmentwright.scribe.cohere.contract import validate_bounds, validate_result
-from segmentwright.scribe.cohere.recovery import Transcript, peak, repair, retry_warnings
+from segmentwright.scribe.cohere.recovery import Transcript, peak, repair, retry_warnings, units
 from segmentwright.scribe.config import ConfigError, build_config, build_parser
 from segmentwright.scribe.pipeline import run_pipeline
 from segmentwright.vad import VadResult, VadSegment
@@ -130,8 +130,9 @@ def test_contract():
         validate_result({"texts": ["a"], "raw": [None]}, 1)
 
 
-def test_pipeline_cache(tmp_path, monkeypatch):
-    c = config(tmp_path)
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_pipeline_cache(tmp_path, monkeypatch, device):
+    c = config(tmp_path, "--device", device, "--cache-dir", str(tmp_path / "cache"))
     monkeypatch.setattr(runtime, "select_installation", lambda device: (tmp_path, device))
     monkeypatch.setattr(pipeline, "require_ffmpeg", lambda: None)
     monkeypatch.setattr(pipeline, "normalize_to_wav", shutil.copyfile)
@@ -163,10 +164,27 @@ def test_pipeline_cache(tmp_path, monkeypatch):
     assert data["chunks"][0]["text"] == "はい。\n次！"
     assert data["chunks"][-1]["end"] == 61
     run_pipeline(replace(c, language="en"))
-    run_pipeline(replace(c, cohere_batch_size=1))
+    run_pipeline(replace(c, cohere_batch_size=2))
     run_pipeline(replace(c, target_chunk_sec=25))
     run_pipeline(replace(c, cache_enabled=False))
     assert len(calls) == 5
+
+    # Seed caches produced by the previous worker without running inference.
+    for language in ("ja", "de", "en"):
+        job = replace(c, language=language, cache_dir=tmp_path / f"legacy-{language}")
+        profile = runtime.profile
+        previous = profile(device=device, before_unicode=True)
+        with monkeypatch.context() as patch:
+            patch.setattr(runtime, "profile", lambda previous=previous, **kwargs: previous)
+            run_pipeline(job)
+        before = len(calls)
+        run_pipeline(job)
+        assert len(calls) == before + (language == "en")
+        assert json.loads(job.output_path.read_text())["metadata"]["cache_hit"] == (
+            language != "en"
+        )
+        run_pipeline(job)
+        assert json.loads(job.output_path.read_text())["metadata"]["cache_hit"]
 
 
 def test_failed_install_preserves_activation(tmp_path, monkeypatch):
@@ -258,3 +276,45 @@ def test_retry_unicode_uses_language_word_policy(lang, token):
     repaired = repair(rows, lang, lambda ids: [Transcript("OK", True)])
     assert repaired["texts"] == [token, "OK"]
     assert not repaired["unresolved"]
+
+
+def test_english_recovery_uses_unicode_without_rewriting_the_transcript():
+    text = "Café, résumé ＷＯＲＤ rock’n’roll"
+    assert units(text, "en") == units(text, "fr") == ["café", "résumé", "word", "rock'n'roll"]
+    distinct = Transcript("café cafè " * 5, True)
+    repeated = Transcript("café cafe\u0301 " * 5, True)
+    assert peak("café " * 9, "en") == 9
+    assert peak(distinct.text, "en") < 10
+    assert peak(repeated.text, "en") == 10
+
+    def retry(ids):
+        assert ids == [1]
+        return [Transcript("fixed", True)]
+
+    assert repair([distinct, repeated, Transcript(text, True)], "en", retry)["texts"] == [
+        distinct.text,
+        "fixed",
+        text,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("build", "released"),
+    [
+        ("cpu", "7927de4d6575a06ea9ac75cafbf6668036c61a3f0768cca79c6c974d0cefea27"),
+        ("cuda", "c1450a6323af166c0c9f8aea958f6519440dc57a292fc3070e065942788246ee"),
+    ],
+)
+def test_before_unicode_uses_existing_models(tmp_path, monkeypatch, build, released):
+    assert runtime.profile(device=build, before_unicode=True) == released
+    assert runtime.profile(device=build) != released
+    monkeypatch.setenv("SEGMENTWRIGHT_SCRIBE_LOCAL_HOME", str(tmp_path))
+    directory = runtime.root() / "installs" / "old"
+    python = directory / "env/bin/python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    runtime._active(build).write_text(json.dumps(dict(id="old", profile=released)))
+    verified = []
+    monkeypatch.setattr(runtime, "verify", lambda path, build: verified.append((path, build)))
+    assert runtime.select_installation(build) == (directory, build)
+    assert verified == [(directory, build)]

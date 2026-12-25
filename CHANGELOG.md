@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Local transcription now preserves spacing around decimals, abbreviations and punctuation when splitting Japanese and English text into lines.
+- Cohere now recognizes accented words such as `café` in English repetition checks during transcription and audio rechecks.
+- The first run after upgrading skips older English Cohere and Japanese or English Granite transcript caches. Subsequent runs reuse the new entries.
+
 ## [0.6.0] - 2026-12-25
 
 - The default [`speech-syntax` engine](docs/SPEECH_SYNTAX.md) now aligns and splits transcripts locally in ten languages, using speaker changes and grammatical structure to place breaks.

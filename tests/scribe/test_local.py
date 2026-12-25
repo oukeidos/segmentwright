@@ -1,8 +1,10 @@
 """Optional runtime isolation, safe routing, and repair regression tests."""
 
+import hashlib
 import importlib.abc
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -133,7 +135,7 @@ def test_granite_format_preserves_chunk_times_and_empty_chunks():
         {"start": 1, "end": 2, "text": ""},
     ]
     formatted = format_chunks({"chunks": chunks})
-    assert formatted == [dict(chunks[0], text="本当？\nそう。"), chunks[1]]
+    assert formatted == [dict(chunks[0], text="本当？ そう。"), chunks[1]]
 
 
 def test_install_failure_keeps_active_manifest(tmp_path, monkeypatch):
@@ -177,7 +179,8 @@ def test_runtime_collision_rejected_before_writing(tmp_path, monkeypatch):
     assert not (tmp_path / "runtime").exists()
 
 
-def test_local_cache_hit_skips_all_workers(tmp_path, monkeypatch):
+@pytest.mark.parametrize("language", ["ja", "en", "de"])
+def test_local_cache_hit_skips_all_workers(tmp_path, monkeypatch, language):
     import segmentwright.scribe.local.pipeline as local
 
     source = tmp_path / "input.wav"
@@ -189,6 +192,8 @@ def test_local_cache_hit_skips_all_workers(tmp_path, monkeypatch):
                 str(tmp_path / "out.json"),
                 "--preset",
                 "granite",
+                "--language",
+                language,
                 "--artifacts",
                 str(tmp_path / "artifacts"),
                 "--cache-dir",
@@ -222,6 +227,19 @@ def test_local_cache_hit_skips_all_workers(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr(local, "FireRedVadBackend", VAD)
+    # Seed a formatted entry from before the raw cache. Affected languages
+    # must decode again. Other languages can still use their formatted data.
+    key = dict(
+        source=hashlib.sha256(b"normalized").hexdigest(),
+        language=language,
+        profile="test",
+        policy=local.POLICY,
+    )
+    fingerprint = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
+    folder = config.cache_dir / "local_transcripts"
+    folder.mkdir(parents=True)
+    legacy = dict(id="chunk_1", start=0, end=2, text="old", source="local")
+    atomic_json(folder / f"{fingerprint}.json", dict(key=key, chunks=[legacy], audit=[]))
     calls = []
 
     def execute(command, **kwargs):
@@ -229,18 +247,24 @@ def test_local_cache_hit_skips_all_workers(tmp_path, monkeypatch):
         assert Path(command[2]).name == "worker_granite.py"
         assert json.loads(Path(command[-2]).read_text())["bounds"] == [[0, 32000]]
         result = {
-            "chunks": [{"id": "chunk_1", "start": 0, "end": 2, "text": "hello", "source": "local"}],
+            "chunks": [dict(legacy, text="7.35. Done.")],
             "audit": [],
         }
         Path(command[-1]).write_text(json.dumps(result))
 
     monkeypatch.setattr(local, "execute", execute)
     local.run(config)
-    assert len(calls) == 1
+    assert len(calls) == (0 if language == "de" else 1)
+    if calls:
+        (raw,) = [json.loads(p.read_text()) for p in folder.glob("*.json") if p.stem != fingerprint]
+        assert raw["chunks"][0]["text"] == "7.35. Done."
     monkeypatch.setattr(local, "execute", lambda *a, **k: pytest.fail("worker on cache hit"))
     monkeypatch.setattr(local, "FireRedVadBackend", lambda **k: pytest.fail("VAD on cache hit"))
     local.run(config)
-    metadata = json.loads(config.output_path.read_text())["metadata"]
+    data = json.loads(config.output_path.read_text())
+    metadata = data["metadata"]
+    expected = {"ja": "7.35. Done.", "en": "7.35.\nDone.", "de": "old"}
+    assert data["chunks"][0]["text"] == expected[language]
     assert metadata["cache_hit"]
     assert metadata["preset"] == metadata["backend"] == "granite"
 
@@ -326,3 +350,50 @@ def test_local_format_does_not_introduce_or_remove_spaces(language, text):
     from segmentwright.scribe.local_dp import clean
 
     assert join_text(clean(text, language).splitlines(), language) == text
+
+
+def test_all_local_profiles_preserve_source_separators():
+    from segmentwright.languages import LANGUAGES, join_text
+    from segmentwright.scribe.local_dp import clean, transcript_chunks
+
+    for language in LANGUAGES:
+        for text in (
+            "7.35. Finish!",
+            "E.U. policy",
+            'Done?" Wait.',
+            "A.  B.",
+            "A.\tB.",
+            "A.\u00a0B.",
+            "東京。 Hello!",
+            "日本語。次です。",
+            "What?! Yes.",
+        ):
+            line = transcript_chunks([[0, 16000]], [text], "local", language=language)[0]["text"]
+            assert join_text(line.splitlines(), language) == text
+            assert clean(line, language) == line
+            assert "7.\n35" not in line and "E.\nU" not in line
+    assert clean("Go. Stop.", "en") == "Go.\nStop."
+    assert clean("行こう。次へ。", "ja") == "行こう。\n次へ。"
+
+
+def test_previous_granite_install_still_checks_its_workers(tmp_path):
+    from segmentwright.scribe.local import runtime
+
+    profile = runtime.profile(before_raw_cache=True)
+    assert profile == "fc8bdfe756de7b7acbb7"
+    directory = tmp_path / "installs" / "old"
+    python = directory / "granite/bin/python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    for name in ("worker_granite.py", "worker_probe.py", "worker_units.py", "worker_beam.py"):
+        shutil.copyfile(runtime.PACKAGE / name, directory / name)
+    manifest = directory / "manifest.json"
+    atomic_json(manifest, dict(profile=profile))
+    atomic_json(
+        tmp_path / "active.json",
+        dict(profile=profile, directory=str(directory), manifest_sha256=runtime.digest(manifest)),
+    )
+    assert load_installation(tmp_path)["profile"] == profile
+    (directory / "worker_units.py").write_text("changed")
+    with pytest.raises(RuntimeError, match="integrity"):
+        load_installation(tmp_path)

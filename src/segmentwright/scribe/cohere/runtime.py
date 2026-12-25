@@ -40,9 +40,13 @@ def profile(
     legacy_recovery=False,
     before_progress=False,
     before_languages=False,
+    before_unicode=False,
 ):
     dependencies = ["worker.py", "contract.py", "recovery.py", _lock(device), "model.json"]
     hashes = [digest(PACKAGE / p) for p in dependencies]
+    if before_unicode:
+        # The installed dependencies are unchanged. Recovery runs from this package.
+        hashes[2] = "f4b8a515e2526bfa439b97c09d3ce6bb20976c54b4ec8f00c1b60ffcde08cf5e"
     if before_languages or before_progress or legacy_worker:
         # Only worker and recovery changed for new languages. The old JA/EN
         # settings and all environment dependencies remain identical.
@@ -109,6 +113,7 @@ def select_installation(device: str) -> tuple[Path, str]:
     directory = (root() / "installs" / data["id"]).resolve()
     allowed = {
         profile(device=build),
+        profile(device=build, before_unicode=True),
         profile(device=build, before_languages=True),
         profile(device=build, before_progress=True),
     }

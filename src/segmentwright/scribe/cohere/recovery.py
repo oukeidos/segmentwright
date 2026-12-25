@@ -25,8 +25,6 @@ class Transcript:
 
 
 def units(text: str, language: str) -> list[str]:
-    if language == "en":
-        return re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", text.lower().replace("’", "'"))
     normalized = unicodedata.normalize("NFKC", text).lower()
     if LANGUAGES[language].spaced:
         return re.findall(r"[^\W_]+(?:'[^\W_]+)*", normalized.casefold().replace("’", "'"))
