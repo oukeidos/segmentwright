@@ -26,7 +26,7 @@ Generate subtitles in any of these **10 languages**. Output stays in the spoken 
 
 ## Japanese subtitle demo
 
-https://github.com/user-attachments/assets/20a19610-ba92-49d0-846f-fe860eecf832
+https://github.com/user-attachments/assets/c9cc33a3-57ee-42a9-8a89-3944161ceba1
 
 <p align="center">
   <sub>The scrolling text is a manually reviewed Japanese transcript without punctuation or timestamps. The subtitles below show Segmentwright’s original output, including line breaks and timing.</sub>
