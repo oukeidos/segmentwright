@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.0] - 2026-12-26
 
 - `segmentwright` now requires both `--asr` and `--language` when transcribing audio, including with `--transcribe-only`. Add `--asr gemini --language ja` to scripts that relied on both previous defaults. Gemini sends audio to a remote service and may incur charges. With `--transcript FILE`, omit `--asr`. The file can still supply the language. `render` still uses the saved analysis.
 - Removed the `segmentwright-scribe` command. Use `segmentwright input.wav output.json --transcribe-only --asr cohere --language en` for local transcription. Manage workers with `segmentwright models asr`.

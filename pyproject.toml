@@ -1,6 +1,6 @@
 [project]
 name = "segmentwright"
-version = "0.6.0"
+version = "0.7.0"
 description = "Generate locally aligned subtitles from speech media."
 readme = "README.md"
 license-files = [
