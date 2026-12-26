@@ -11,6 +11,7 @@ from ..scribe.cohere.runtime import load_installation
 from ..subtitle_spec import Layout, resolve_spec
 from . import LAYOUTS, audio, text, text_models
 from .progress import IntegratedProgress as IntegratedProgress
+from .reading import validate_adjustments
 
 if TYPE_CHECKING:
     from ..config import AppConfig
@@ -19,14 +20,14 @@ if TYPE_CHECKING:
 def engine_info() -> dict:
     return {
         "model": "speech-syntax",
-        "version": "1",
+        "version": "2",
         "text_models": dict(text_models.REVISIONS),
     }
 
 
 def check_layout_runtime() -> None:
     """The CPU layout workers run without any of the inference runtimes."""
-    for name in ("numba", "regex"):
+    for name in ("numba", "regex", "scipy"):
         if importlib.util.find_spec(name) is None:
             raise RuntimeError(f"Speech layout requires {name}. Install the speech extra.")
 
@@ -103,7 +104,11 @@ def prediction(request: dict, language: str, data: dict, *, spec: Layout | None 
         raise ValueError("Invalid speech boundary")
     cuts, wraps, clock, cues = [], [], [], []
     position = previous_end = 0
-    for row in data["t"]:
+    rows = data["t"]
+    losses = data.get("reading_shortfalls_ms", [0] * len(rows))
+    if type(losses) is not list or any(type(t) is not int for t in losses):
+        raise ValueError("Invalid speech reading time adjustments")
+    for row, loss in zip(rows, losses, strict=True):
         if len(row) != 5 or any(type(value) is not int for value in row):
             raise ValueError("Expected five integers in a speech editor row")
         i, j, start, end, p = row
@@ -114,7 +119,7 @@ def prediction(request: dict, language: str, data: dict, *, spec: Layout | None 
             or (p and (layout.max_lines == 1 or not i < p < j or p not in boundaries))
         ):
             raise ValueError(f"Invalid speech cue range at character {position}")
-        minimum = max(layout.min_ms, (j - i) * ms_per_character)
+        minimum = max(layout.min_ms, (j - i) * ms_per_character - loss)
         if start < previous_end or end > limit or not minimum <= end - start <= layout.max_ms:
             raise ValueError(f"Invalid speech cue timing at character {i}")
 
@@ -147,6 +152,9 @@ def prediction(request: dict, language: str, data: dict, *, spec: Layout | None 
     if position != len(source) or required.difference(cuts, wraps):
         raise ValueError("Speech cues must cover all text and preserve required boundaries")
     result = dict(cuts=cuts[:-1], lines=wraps, clock=clock, cues=cues, limit=limit)
+    validate_adjustments(clock, losses, ms_per_character, layout)
+    if any(losses):
+        result["reading_shortfalls_ms"] = losses
     if ms_per_character < standard:
         result["reading_time_relaxation"] = {
             "standard_ms_per_character": standard,

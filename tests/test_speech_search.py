@@ -235,6 +235,9 @@ def test_saved_speech_renders_without_media_or_models(tmp_path, monkeypatch, cap
     assert b"test.wav" not in raw and b"RIFF" not in raw
     header, first, second = map(json.loads, raw.splitlines())
     assert header["language"] == "en" and header["chunks"] == 2
+    assert header["schema"] == "segmentwright.speech-analysis.v2"
+    assert "states" not in first and len(first["snapshot"]["ac"]) == 3
+    assert isinstance(first["evidence"], list)
     assert first["text"] == second["text"] == sample
     assert second["offset_ms"] == 5000
     assert not archive.stat().st_mode & 0o077
@@ -271,6 +274,7 @@ def test_saved_speech_renders_without_media_or_models(tmp_path, monkeypatch, cap
     )
     compact = json.loads((compact_dir / "speech-syntax.json").read_text())
     engine = compact["engine"]
+    assert engine["version"] == "2"
     assert engine["subtitle_style"] == "compact"
     assert (engine["width"], engine["max_lines"], engine["max_ms"]) == (48, 1, 4000)
     for chunk in compact["chunks"]:
@@ -294,6 +298,13 @@ def test_saved_speech_renders_without_media_or_models(tmp_path, monkeypatch, cap
     assert "Reduced reading time" in capsys.readouterr().err
     assert archive.read_bytes() == data
     previous = target.read_bytes()
+    first["evidence"] = [[0, len(sample), 1, 2]]
+    archive.write_bytes(
+        gzip.compress(b"".join(json.dumps(v).encode() + b"\n" for v in (header, first, second)))
+    )
+    assert main([*cmd, "--overwrite"]) == 1
+    assert target.read_bytes() == previous
+    assert "speaker" in capsys.readouterr().err
     archive.write_bytes(data[:-5])
     assert main([*cmd, "--overwrite"]) == 1
     assert previous == target.read_bytes()

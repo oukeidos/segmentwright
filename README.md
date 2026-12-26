@@ -211,11 +211,11 @@ The eight rows follow the progress messages for a new analysis.
 | 1. Forced alignment | FireRedVAD speech activity and Cohere Transcribe 2.0 word timings | Match the supplied words to the audio. Check whether a gap between aligned words contains speech. |
 | 2. Speaker diarization | NVIDIA Nemotron estimates speaker activity frame by frame | Locate possible speaker changes, including those with little or no pause. |
 | 3. Speaker attribution | MOSS produces timed, speaker-labelled transcripts in overlapping windows | Associate speaker changes with specific words, including short replies. |
-| 4. Punctuation prediction | Kaname scores punctuation at eligible token boundaries across the chunk | Rank possible phrase breaks even in unpunctuated text. Predicted punctuation stays out of the SRT. |
+| 4. Punctuation prediction | Horizon Small scores punctuation at eligible token boundaries across the chunk | Rank possible phrase breaks even in unpunctuated text. Predicted punctuation stays out of the SRT. |
 | 5. Boundary verification | Cohere retranscribes short excerpts around selected boundaries | Compare the recognized fragments with the original words to refine the split position and timing. |
-| 6. Cue layout and timing | Speech intervals, required breaks, punctuation scores and display limits | Compare complete sequences of timed cues so that moving one break also accounts for the neighboring cues. |
+| 6. Speech boundaries | Aligned intervals, speaker activity and rechecked words | Fix required separations and distinguish marked turns from unlabelled breaks. |
 | 7. Dependency parsing | UDMono identifies words and grammatical dependencies within the established speech boundaries | Detect breaks inside a word or between closely related words. |
-| 8. Final layout and validation | Alternative breaks, speaker boundaries and timing constraints | Adjust line and cue breaks while retaining required separations and checking text coverage. |
+| 8. Global layout and timing | Speaker evidence, syntax and display limits | Optimize timed cues across the chunk, then adjust their times together to keep speech visible. |
 
 **The transcript supplies the words.** The engine preserves the parsed text in order. A short retranscription can move a boundary but cannot insert a reply missing from the transcript. Correct missing or misrecognized words in the JSON before alignment.
 
@@ -227,10 +227,11 @@ The final check requires complete text coverage, non-overlapping timestamps and 
 A speaker can pause inside a name or answer a question without a pause. Those cases need different boundaries even when a silence detector suggests the opposite.
 
 - **Time and text.** The [audio workers](src/segmentwright/speech_syntax/audio_worker.py) process 16 kHz mono audio. Cohere aligns the chunk's supplied words. Character times within a word are estimates. Nemotron supplies frame-level activity. MOSS supplies timed speech segments in windows of up to 24 seconds, normally spaced 12 seconds apart. The engine compares speaker labels within each window.
-- **Break probabilities.** [Kaname](src/segmentwright/speech_syntax/text_kaname.py) uses text on both sides of a candidate, independently of acoustic cuts. The engine [ranks the probabilities within each chunk](src/segmentwright/speech_syntax/_solver/punctuation.py). A likely punctuation mark can support a line break without implying a speaker change.
+- **Break probabilities.** [Horizon Small](src/segmentwright/speech_syntax/text_horizon.py) uses text on both sides of a candidate, independently of acoustic cuts. The engine [ranks the probabilities within each chunk](src/segmentwright/speech_syntax/_solver/punctuation.py). A likely punctuation mark can support a line break without implying a speaker change.
 - **Short replies.** The engine checks both edges of a possible reply, [reuses identical audio excerpts](src/segmentwright/speech_syntax/worker.py) within the chunk and maps the results back to transcript positions. A required separation can remain unmarked when evidence for a change of speaker is insufficient.
-- **Layout search.** The [speaker analysis](src/segmentwright/speech_syntax/_solver/speech.py) and [display search](src/segmentwright/speech_syntax/_solver/display.py) each run in three rounds with separate budgets based on chunk duration. The engine can retain [up to four combinations of acoustic boundaries](src/segmentwright/speech_syntax/_solver/joint.py) and compare alternative layouts across neighboring cues. Its [costs](src/segmentwright/speech_syntax/_solver/cost.py) penalize revealing a reply too early, displaying it late, cutting it short or holding it across a pause.
-- **Local adjustments.** The [syntax pass](src/segmentwright/speech_syntax/_solver/syntax.py) can move a break within one cue or across two neighboring cues. It checks for lost speech coverage and newly combined speakers before accepting a change. A long word may still need an internal break to satisfy a hard width limit.
+- **Speaker continuity.** The [speaker model](src/segmentwright/speech_syntax/_solver/speaker_cost.py) compares possible speaker sequences across the chunk. When a local reply check and the sequence both support a turn, the stronger cost applies once. This can favor a separate cue without adding a dialogue marker.
+- **Global layout.** The editor [scores line breaks](src/segmentwright/speech_syntax/_solver/screen_graph.py) within each possible cue. It keeps the cheapest break for each span with the same timing conditions. [Dynamic programming](src/segmentwright/speech_syntax/_solver/screen.py) then compares sequences of cues across the chunk, including the timing consequences of each transition.
+- **Joint timing.** With the text and line breaks fixed, a [linear program](src/segmentwright/speech_syntax/_solver/fit_timing.py) can move adjacent cue times together to cover the start or end of speech. It protects existing coverage and limits how much reading time consecutive cues can lose.
 
 The [pipeline](src/segmentwright/speech_syntax/runner.py) uses the same stages in all ten languages. The [language profiles](src/segmentwright/languages.py) set spacing, parser packs, line width and reading time. See the [technical guide](docs/SPEECH_SYNTAX.md) for model requirements and per-language settings.
 
@@ -312,7 +313,7 @@ You can use the same options during the initial job. Explicit limits override th
 | `--max-chars-per-line` | 1–255 Unicode code points, including spaces and speaker markers. A player may wrap the text further. |
 | `--max-lines` | 1 or 2. A required speaker change starts a new cue in single-line mode. |
 | `--max-cps` | Target maximum characters per second. Counts source characters, including spaces, excluding added speaker prefixes. |
-| `--strict-cps` | Require the speed limit. Without this flag, dense speech can trigger a warning and a faster reading rate for that chunk. |
+| `--strict-cps` | Require the speed limit. Without it, the editor can relax the target for dense chunks or shorten individual cues to keep speech visible. Both trigger a warning. |
 | `--min-cue-duration`, `--max-cue-duration` | Seconds from 0.001 to 60 in whole millisecond steps. |
 
 Both styles budget 100 ms per character for Japanese and Mandarin, 83 ms for Korean and 50 ms for the other languages. Width, line count and duration are mandatory. If a chunk cannot fit, try a wider line, two lines or a shorter minimum duration. See [layout constraints](docs/SPEECH_SYNTAX.md#layout-options).
@@ -358,7 +359,7 @@ Local transcription reports chunk or batch progress and elapsed time. The defaul
 | File under `meeting-run/` | What to check |
 | --- | --- |
 | `asr/transcript_chunks.json` | The local transcript and chunk times before segmentation. |
-| `speech-syntax.json` | Chosen boundaries, timings and any `reading_time_relaxation`. |
+| `speech-syntax.json` | Chosen boundaries, timings, chunk-level `reading_time_relaxation` and per-cue `reading_shortfalls_ms` when applicable. |
 | `speakers.json` | Original lines, marker decisions, absolute times in milliseconds and timing warnings. |
 | `external_transcript/speech-syntax_merges.json` | Imported chunks combined before analysis. |
 | `final_assembly.json` | Final cue timing checks. |

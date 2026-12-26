@@ -333,19 +333,24 @@ and checksums. The source distribution and wheel contain no model weights.
 
 | Component | Upstream terms and notices |
 | --- | --- |
-| [Kaname punctuation restoration](https://huggingface.co/kanameaijp/punct-restore-multilingual-small/tree/19c1e7bc6f57f7634ea172dc0d3f3dec4d5c3330) | MIT. The installer keeps the upstream LICENSE and NOTICE. |
+| [Horizon Small punctuation restoration](https://huggingface.co/Horizon-Labs/punctuation-restoration-small/tree/23399c0377ed6202a3b8a79265087db6f92bafc8) | Apache-2.0. The installer keeps LICENSE and NOTICE, including the MIT notice for mmBERT-small. |
 | [UDMono](https://huggingface.co/TurkuNLP/udmono-models#licenses) | The authors release the models under Apache-2.0. Review the model card's guidance for your jurisdiction and use. Source treebanks have separate licenses, listed below. |
 | [XLM-R large](https://huggingface.co/FacebookAI/xlm-roberta-large) | MIT. The UDMono packs share this encoder. |
 
-The installer fetches published model files directly from the authors. Training
-corpora are separate. The pinned catalog identifies these source treebanks.
+The installer fetches published files directly from the authors. Horizon uses
+the [mmBERT-small](https://huggingface.co/jhu-clsp/mmBERT-small#model-architecture)
+tokenizer, which the base model card identifies as Gemma 2. Review the
+[Gemma terms](https://ai.google.dev/gemma/terms) before redistributing tokenizer
+files. Segmentwright packages contain no Horizon weights or tokenizer files.
+
+Training corpora are separate. The pinned catalog identifies these source treebanks.
 
 - [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) covers [Spanish AnCora](https://universaldependencies.org/treebanks/es_ancora/).
 - [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) covers [Korean KAIST](https://universaldependencies.org/treebanks/ko_kaist/), [Japanese GSD](https://universaldependencies.org/treebanks/ja_gsd/), [Chinese GSDSimp](https://universaldependencies.org/treebanks/zh_gsdsimp/), [English EWT](https://universaldependencies.org/treebanks/en_ewt/), [German GSD](https://universaldependencies.org/treebanks/de_gsd/), [French GSD](https://universaldependencies.org/treebanks/fr_gsd/), [Italian ParlaMint](https://universaldependencies.org/treebanks/it_parlamint/), [Portuguese Bosque](https://universaldependencies.org/treebanks/pt_bosque/) and [Dutch Alpino](https://universaldependencies.org/treebanks/nl_alpino/).
 
 The [UDMono Python worker](https://pypi.org/project/udmono/) has its own
-[runtime requirements](requirements-speech-text.txt). The Python layout solver uses Numba,
-which ships in the ja extra. For FireRedVAD, the Cohere
+[runtime requirements](requirements-speech-text.txt). The layout and timing
+solvers use Numba and SciPy from the `speech` extra. For FireRedVAD, the Cohere
 aligner, Nemotron diarization and MOSS, see [model provenance](#model-provenance).
 For audio rechecks see the [Cohere worker](#optional-cohere-worker).
 

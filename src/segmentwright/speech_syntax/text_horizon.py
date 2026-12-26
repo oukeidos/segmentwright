@@ -43,14 +43,13 @@ class Markers(NamedTuple):
 
 
 def _view(text: str) -> tuple[str, list[int], dict[int, int]]:
-    """Lowercase without length changes. Keep an offset for every removed stop."""
+    """Retain case and keep an offset for every removed stop."""
     clean = []
     offsets = [0]
     for i, char in enumerate(text):
         stop = TERMINAL.fullmatch(char) or CONT.fullmatch(char)
         if not stop or interior(text, i):
-            lower = char.lower()
-            clean.append(lower if len(lower) == 1 else char)
+            clean.append(char)
         offsets.append(len(clean))
     # Use the same canonical position per lexical gap as the acoustic graph.
     # Punctuation can otherwise give a single gap two different offsets.
@@ -101,7 +100,7 @@ def _load(folder: Path, device: str, *, check_only: bool = False):
     from tokenizers import Tokenizer
 
     if version("transformers") != "4.57.6":
-        raise RuntimeError("Kaname requires transformers==4.57.6 in the main environment")
+        raise RuntimeError("Horizon Small requires transformers==4.57.6 in the main environment")
     from transformers import ModernBertConfig, ModernBertForTokenClassification
 
     tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
@@ -117,10 +116,9 @@ def _load(folder: Path, device: str, *, check_only: bool = False):
     config.global_rope_theta = rope["full_attention"]["rope_theta"]
     config.local_rope_theta = rope["sliding_attention"]["rope_theta"]
     config.reference_compile = False
-    classes = ("O", "COMMA", "PERIOD", "QUESTION", "EXCLAIM", "COLON")
-    expected = [f"{label}|{case}" for label in classes for case in ("lc", "uc")]
+    expected = ["0", ".", ",", "?", "-", ":"]
     if [config.id2label[i] for i in range(config.num_labels)] != expected:
-        raise ValueError("Unsupported punctuation and casing labels")
+        raise ValueError("Unsupported punctuation labels")
     if check_only:
         return
     model, info = ModernBertForTokenClassification.from_pretrained(
@@ -143,13 +141,13 @@ def run(request: dict) -> dict:
     if device == "cuda":
         if not torch.cuda.is_available():
             raise RuntimeError(
-                "Kaname needs CUDA-enabled PyTorch and a visible GPU in the main env"
+                "Horizon Small needs CUDA-enabled PyTorch and a visible GPU in the main env"
             )
         if not torch.cuda.is_bf16_supported(including_emulation=False):
             raise RuntimeError("Speech editing requires native CUDA BF16. Use --device cpu.")
         torch.empty(1, device=device)
     elif device != "cpu":
-        raise ValueError(f"Unsupported Kaname device {device!r}")
+        raise ValueError(f"Unsupported Horizon Small device {device!r}")
     if not request["texts"]:
         _load(Path(request["models"]), device, check_only=True)
         return {}
@@ -168,8 +166,8 @@ def run(request: dict) -> dict:
             ids = [seq + (markers.pad,) * (width - len(seq)) for seq in batch]
             x = torch.tensor(ids, device=device)
             logits = model(input_ids=x, attention_mask=x.ne(markers.pad).long()).logits
-            # Sum over casing first, then over all non-empty punctuation classes.
-            probs = logits.float().softmax(-1).unflatten(-1, (-1, 2)).sum(-1)
+            # Class zero denotes no mark. All five other classes support a break.
+            probs = logits.float().softmax(-1)
             for window, rows in zip(batch, probs.cpu().tolist(), strict=True):
                 for key, position, index in pending[window]:
                     results[key]["scores"][position]["p"] = sum(rows[index][1:])

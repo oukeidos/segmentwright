@@ -87,11 +87,11 @@ emit(stage, 2, 2)
         assert "MOSS chunk 1/2, windows 0/7" in output
         assert "Cohere chunk 1/2, re-listening to 2 windows" in output
         assert "Cohere re-listening: 2/2 chunks complete" in output
-    assert output.index("Kaname") < output.index("Cohere re-listening")
+    assert output.index("Horizon Small") < output.index("Cohere re-listening")
     assert output.index("Acoustic timing: 2/2 chunks complete") < output.index(
-        "Draft layout: 2/2 chunks complete"
+        "Speaker boundaries: 2/2 chunks complete"
     )
-    assert output.index("UDMono") < output.index("Final layout and validation")
+    assert output.index("UDMono") < output.index("Global layout and timing")
     assert "  chunk 1/2\n  chunk 2/2\n" in output
 
 

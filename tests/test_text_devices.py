@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from segmentwright.speech_syntax import text, text_kaname, text_models, text_ud
+from segmentwright.speech_syntax import text, text_horizon, text_models, text_ud
 
 
 @pytest.mark.parametrize(
@@ -38,7 +38,7 @@ def test_workers_use_matching_environments(monkeypatch, tmp_path, device, venv):
         text.preflight("ja", device=device)
     text.dependencies({"x": "a"}, {"x": [0, 1]}, "en", device=device)
     text.punctuation({"x": "a"}, "en", device=device)
-    assert calls == [("text_ud.py", python), ("text_kaname.py", Path(sys.executable))] * 2
+    assert calls == [("text_ud.py", python), ("text_horizon.py", Path(sys.executable))] * 2
 
 
 def test_bad_device_fails_before_worker_launch():
@@ -46,7 +46,7 @@ def test_bad_device_fails_before_worker_launch():
         text.preflight("en", device="auto")
 
 
-@pytest.mark.parametrize("worker", [text_ud, text_kaname])
+@pytest.mark.parametrize("worker", [text_ud, text_horizon])
 def test_cuda_never_silently_falls_back_to_cpu(worker, monkeypatch):
     torch = pytest.importorskip("torch")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
@@ -60,7 +60,7 @@ def test_cpu_preflight_skips_cuda_and_checkpoint_loading(monkeypatch):
 
     def load(folder, device, *, check_only):
         assert check_only and device == "cpu"
-        seen.append("kaname")
+        seen.append("horizon")
 
     def pipeline(**kw):
         assert kw["device"] == "cpu"
@@ -70,14 +70,14 @@ def test_cpu_preflight_skips_cuda_and_checkpoint_loading(monkeypatch):
     versions = {"udmono": "0.3.0", "transformers": "5.6.0", "peft": "0.19.1"}
     monkeypatch.setattr(torch.cuda, "is_available", lambda: pytest.fail("Unexpected CUDA probe"))
     monkeypatch.setattr("importlib.metadata.version", versions.__getitem__)
-    monkeypatch.setattr(text_kaname, "_load", load)
+    monkeypatch.setattr(text_horizon, "_load", load)
     monkeypatch.setitem(sys.modules, "udmono", SimpleNamespace(Pipeline=pipeline))
     monkeypatch.setitem(sys.modules, "udmono.rawtext", SimpleNamespace(align=None))
     monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(XLMRobertaModel=None))
     monkeypatch.setitem(sys.modules, "peft", SimpleNamespace(LoraConfig=None))
     request = {"device": "cpu", "texts": {}, "models": ".", "pack": "en_ewt"}
-    assert text_kaname.run(request) == text_ud.run(request) == {}
-    assert seen == ["kaname", "udmono"]
+    assert text_horizon.run(request) == text_ud.run(request) == {}
+    assert seen == ["horizon", "udmono"]
 
 
 def test_padding_cannot_modify_short_turn_logits_or_leak_hooks():

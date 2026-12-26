@@ -112,10 +112,8 @@ def recheck(lay, diag, resync):
     lay.fetch = pl.snapshot
 
 
-def render(w, dim, root, raw, primary):
-    from . import overlap_guard as clear28
-    from . import reserve as reserve30
-    from . import retain_groups as pack28
+def prepare(w, dim, root, raw):
+    """Freeze speech decisions without building any draft screens."""
 
     # This historical snapshot key contains no display layout. All widths
     # and reading rates reuse the same acoustic decisions.
@@ -135,6 +133,16 @@ def render(w, dim, root, raw, primary):
         log, moves = [], manifest["realigned"][w]
     else:
         log, moves = sound(w, anchor, d, raw)
+    return d, lay, log, moves
+
+
+def render(w, dim, root, raw, primary):
+    """Replay archives made by the first version of the speech editor."""
+    from . import overlap_guard as clear28
+    from . import reserve as reserve30
+    from . import retain_groups as pack28
+
+    d, lay, log, moves = prepare(w, dim, root, raw)
     v.src36 = d
     ledger = []
     diag = []

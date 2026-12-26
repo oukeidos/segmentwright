@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- The default `speech-syntax` editor now uses Horizon Small for punctuation. Run `segmentwright setup` to download it. Add `--device cpu` on CPU-only machines.
+- The editor now sets required speech boundaries and runs UDMono before building any cues. When local speaker evidence and the chunk-wide speaker sequence both favor a cue break, only the stronger penalty applies.
+- A global search replaces the draft-and-revise workflow. The editor scores all legal line breaks and keeps the lowest-cost layout for each text span under equivalent timing constraints. Dynamic programming then selects timed cues across the chunk.
+- A linear program adjusts cue start and end times together to reduce late starts and early cutoffs. It preserves line breaks, speaker markers and existing speech coverage while limiting overlap with neighboring speech.
+- The editor reports per-cue reading time reductions and caps the combined reduction across two or three consecutive cues. Use `--strict-cps` to enforce the speed limit throughout. Saved analyses still render with their original layout engine.
 - Fixed a crash in `speech-syntax` when a detected speaker change had no valid split point, such as when it fell inside a word. The engine keeps the word intact and reviews the turn without forcing a split.
 - `--asr gemini` now uses `gemini-4-helium` by default. To keep using Hydrogen, pass `--gemini-model gemini-4-hydrogen`.
 - Removed the `segmentwright-scribe` command. Use `segmentwright input.wav output.json --transcribe-only --asr cohere --language en` for local transcription. Manage workers with `segmentwright models asr`.

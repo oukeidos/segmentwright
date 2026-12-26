@@ -54,7 +54,7 @@ def _ordered(value):
     return sorted(value)
 
 
-def pack_snapshot(path: Path) -> dict:
+def read_worker_snapshot(path: Path):
     """Export a trusted worker snapshot. Never pass a user-supplied path here."""
     from ._solver.graph import Graph, Source
 
@@ -64,6 +64,12 @@ def pack_snapshot(path: Path) -> dict:
     x = _WorkerReader(io.BytesIO(data)).load()
     _require(type(x) is Source and vars(x).keys() == _FIELDS | _DERIVED)
     _require(type(x.graph) is Graph and x.graph.x is x)
+    return x
+
+
+def pack_snapshot(path: Path) -> dict:
+    """Serialize the validated fields, without worker-specific objects."""
+    x = read_worker_snapshot(path)
     # JSON converts tuples to arrays and integer position keys to strings.
     fields = {k: v for k, v in vars(x).items() if k in _FIELDS}
     encoded = json.dumps(fields, default=_ordered, ensure_ascii=False, allow_nan=False)

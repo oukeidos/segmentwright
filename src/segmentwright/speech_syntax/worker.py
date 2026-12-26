@@ -112,11 +112,25 @@ def _layout(stage: str, key: str) -> None:
     if stage == "display":
         from ._solver import editor, profile
 
-        editor.render(key, profile.primary)
-    elif stage == "syntax":
-        from ._solver import finalize
+        if profile.manifest.get("legacy_layout"):
+            editor.render(key, profile.primary)
+        else:
+            from ._solver import compose
 
-        finalize.run(key)
+            compose.prepare(
+                key, profile.primary, profile.D / "layout", profile.D / "acoustics/local"
+            )
+    elif stage == "syntax":
+        from ._solver import profile
+
+        if profile.manifest.get("legacy_layout"):
+            from ._solver import finalize
+
+            finalize.run(key)
+        else:
+            from ._solver import layout
+
+            layout.run(key)
     else:
         raise ValueError("Unknown speech stage")
 

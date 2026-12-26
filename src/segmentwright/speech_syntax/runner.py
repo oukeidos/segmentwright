@@ -141,14 +141,18 @@ def _result(root, key, request, lang, spec, log):
     pred = prediction(request, lang, data, spec=spec)
     if relaxation := pred.get("reading_time_relaxation"):
         log.write(json.dumps({"chunk": key, **relaxation}).encode() + b"\n")
+    if losses := pred.get("reading_shortfalls_ms"):
+        log.write(json.dumps({"chunk": key, "reading_shortfalls_ms": losses}).encode() + b"\n")
     return pred
 
 
 def render_saved(root, requests, lang, spec, log_path, progress):
-    """Run only CPU display search and syntax validation on restored decisions."""
+    """Render directly from speech decisions, without starting model workers."""
+    legacy = json.loads((root / "chunks.json").read_bytes()).get("legacy_layout", False)
 
     def render(key):
-        execute("display", key)
+        if legacy:
+            execute("display", key)
         execute("syntax", key)
 
     with log_path.open("wb") as log, ThreadPoolExecutor(max_workers=3) as pool:
@@ -197,7 +201,7 @@ def run(
                 with audio_log.open("rb") as source:
                     shutil.copyfileobj(source, log)
             raise RuntimeError(f"Speech analysis failed. See {log_path}") from exc
-        with phase(status, "kaname"):
+        with phase(status, "horizon"):
             for key, scores in text.punctuation(texts, lang, device=device).items():
                 _write(root / "scores/input" / f"{key}.json", scores)
         with phase(status, "observe") as receive:

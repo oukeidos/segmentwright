@@ -37,7 +37,7 @@ does not configure remote services or change other ASR presets' requirements.
 
 On CUDA, each model runs on the GPU in turn. FireRedVAD detects speech.
 Cohere alignment uses the encoder and timing heads, leaving its unused decoder
-in host memory. Nemotron, MOSS, Kaname, Cohere verification and UDMono each
+in host memory. Nemotron, MOSS, Horizon Small, Cohere verification and UDMono each
 release their worker before the next model starts. UDMono batches separate
 utterances in FP32 and masks padding at both convolution layers. Audio preparation,
 tokenization, search and Numba layout calculations still use the CPU.
@@ -109,8 +109,12 @@ Specific delivery formats may have different requirements.
 
 If fast speech leaves too little time, the editor keeps the transcript and
 speaker decisions and tries the longest feasible reading time on the available
-paths for that chunk. Check warnings and the `reading_time_relaxation` field
-in `speech-syntax.json` with `--artifacts DIR`. Review dense chunks before use.
+paths for that chunk. This changes the chunk budget (`reading_time_relaxation`).
+Timing adjustments can also use a small part of individual cues' reading time
+to avoid cutting off speech. Check the warnings and open `speech-syntax.json`
+with `--artifacts DIR`. The optional `reading_shortfalls_ms` array lists the
+additional milliseconds used in cue order, with zero for unaffected cues.
+Review dense chunks at normal playback speed.
 A chunk shorter than 500 ms may require a contiguous neighbor. If even the
 minimum cue duration or line width cannot be satisfied, check the input timing.
 
@@ -147,6 +151,19 @@ it reports the failing chunk and leaves the SRT untouched. Try a wider line,
 a second line or a shorter minimum duration. Changing these options keeps
 the analyzed audio chunks and speaker decisions fixed.
 
+For unusually long transcripts, the editor limits each chunk to two million
+candidate spans and two million search states. If you reach either limit,
+split the input into shorter timed chunks and repeat the analysis.
+
+Without `--strict-cps`, the final timing adjustment can use up to 200 ms
+or 10% of a cue's applied reading budget, whichever is smaller. A prior
+chunk-wide reduction counts toward the 10% limit on the original target.
+If the chunk already needs a larger reduction, the timing adjustment
+cannot take more. Each pair and triple of consecutive cues has a combined
+limit of 5% of its applied reading budget. The same 5% limit applies to
+the first and last cue of each chunk. The adjustment never shortens a
+subsecond cue or takes a longer cue below one second.
+
 For example, save the default SRT and its analysis before trying tighter limits.
 
 ```bash
@@ -163,7 +180,12 @@ weights and API keys. Keep the file with the same editor version for
 reproducibility. Changes to the transcript, input language or recording
 require fresh analysis. Saving is opt-in and independent of the ASR cache.
 
-`render` runs the CPU layout and final syntax checks. It does not transcribe,
+New archives retain the final acoustic state and speaker evidence used by
+the global layout engine. Archives saved by the first editor still render
+with that editor. Run the initial analysis again with the source audio
+and transcript to use the new engine.
+
+`render` runs layout and timing on CPU. It does not transcribe,
 open the recording, redetect speakers or call a model. It writes one SRT per
 invocation. To inspect the chosen layout, pass `--artifacts DIR` and open
 `speech-syntax.json` and `speakers.json`. Use a separate directory for each
@@ -174,14 +196,27 @@ layout. Run `segmentwright render --help` for the full command.
 1. The editor aligns the supplied words to the audio. It checks voice activity,
    speaker changes and short Cohere retranscriptions before choosing line lengths.
    These checks can move a boundary while preserving the supplied text.
-2. Kaname scores possible breaks throughout the transcript. The editor compares
-   complete cue sequences over three rounds, using the same speech evidence for
-   competing layouts. The [break scores](../src/segmentwright/speech_syntax/_solver/graph.py)
-   and [layout penalties](../src/segmentwright/speech_syntax/_solver/cost.py)
-   are explicit rules in the source. They require no private parameter file.
-3. UDMono checks word boundaries and grammatical dependencies within the
-   established speech boundaries. The final check enforces text coverage,
-   speaker changes, line width and reading time.
+2. Horizon Small estimates punctuation probabilities independently of acoustic
+   boundaries. UDMono identifies words and their dependencies. These signals
+   contribute to the cost of breaking an expression.
+3. The [speaker sequence](../src/segmentwright/speech_syntax/_solver/speaker_cost.py)
+   uses voice activity, pauses, grammar and speaker changes observed within
+   each MOSS window. An unknown state allows uncertain words to stay unassigned.
+   When both a local and a sequence-level check favor a separate screen, only
+   the larger penalty applies. These preferences cannot introduce a marker.
+4. The [screen graph](../src/segmentwright/speech_syntax/_solver/screen_graph.py)
+   scores possible line breaks for each text span, including speaker prefixes
+   in the width check. It retains the cheapest layout among alternatives with
+   the same timing conditions. [Dynamic programming](../src/segmentwright/speech_syntax/_solver/screen.py)
+   compares complete paths through the chunk. Its state includes the text
+   position, the previous cue's end time and whether it lasted under one second.
+   A preliminary pass bounds the search cost without fixing any breaks.
+5. The [timing optimizer](../src/segmentwright/speech_syntax/_solver/fit_timing.py)
+   moves starts and ends together with a linear program. It keeps the chosen
+   text spans, line breaks and speaker markers fixed. It preserves existing
+   overlap with the aligned speech of each letter or digit and limits extensions
+   at speech assigned to a neighboring cue. Final checks enforce text coverage,
+   required breaks, duration and reading constraints.
 
 Keep chunk boundaries and timestamps fixed when comparing two runs. A single
 long imported paragraph gives the aligner different context from several

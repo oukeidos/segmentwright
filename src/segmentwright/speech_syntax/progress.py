@@ -13,11 +13,11 @@ _PHASES = {
     "cohere": "Cohere speech alignment",
     "nemotron": "Nemotron speaker analysis",
     "moss": "MOSS audio analysis",
-    "kaname": "Kaname punctuation scoring",
+    "horizon": "Horizon Small punctuation scoring",
     "observe": "Cohere re-listening",
-    "layout": "Acoustic timing and draft layout",
+    "layout": "Acoustic timing and speaker boundaries",
     "udmono": "UDMono dependency parsing",
-    "syntax": "Final layout and validation",
+    "syntax": "Global layout and timing",
 }
 
 
@@ -47,7 +47,7 @@ def phase(status: IntegratedProgress | None, name: str) -> Iterator[Receiver | N
     started = monotonic()
     detail(f"{title}...")
     tasks = (
-        {"acoustics": "Acoustic timing", "display": "Draft layout"}
+        {"acoustics": "Acoustic timing", "display": "Speaker boundaries"}
         if name == "layout"
         else {name: label}
     )

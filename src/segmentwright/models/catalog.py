@@ -12,13 +12,13 @@ from .pins import FILES, SOURCES
 # Bytes of the upstream files at text.REVISIONS, checked against text.FILES.
 # Keep these separate from verification, which always uses the pinned hashes.
 _SHARED = {
-    text.KANAME: {
-        "LICENSE": 1067,
-        "NOTICE": 782,
-        "config.json": 2446,
-        "model.safetensors": 562598800,
+    text.HORIZON: {
+        "LICENSE": 11358,
+        "NOTICE": 1567,
+        "config.json": 2110,
+        "model.safetensors": 562589552,
         "tokenizer.json": 34363286,
-        "tokenizer_config.json": 574,
+        "tokenizer_config.json": 46440,
     },
     text.ENCODER: {
         "README.md": 5241,

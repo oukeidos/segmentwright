@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ..languages import LANGUAGES
 
-KANAME = "kanameaijp/punct-restore-multilingual-small"
+HORIZON = "Horizon-Labs/punctuation-restoration-small"
 ENCODER = "FacebookAI/xlm-roberta-large"
 UDMONO = "TurkuNLP/udmono-models"
 PACKS = {code: language.pack for code, language in LANGUAGES.items()}
@@ -23,18 +23,18 @@ DEFAULT_LANGUAGES = ("ja", "en")
 
 # Upstream Hub revisions and SHA-256 digests of the unmodified published files.
 REVISIONS = {
-    KANAME: "19c1e7bc6f57f7634ea172dc0d3f3dec4d5c3330",
+    HORIZON: "23399c0377ed6202a3b8a79265087db6f92bafc8",
     ENCODER: "c23d21b0620b635a76227c604d44e43a9f0ee389",
     UDMONO: "36ee6c0db24cf3d17c5db7598bc071477fa2d610",
 }
 FILES = {
-    KANAME: {
-        "LICENSE": "db4ecceaad89f88bcbb4356788d0bb1eba0743417f9c18ccde67fa0cad75e07e",
-        "NOTICE": "9f3e43ce0197afbcf89864f6938e78ad61d7bd2b20a98f21914426ad3d694d27",
-        "config.json": "6397aa6c99862d4bc3525898a39ac337127e903b2948b685c997f16bc9b085a4",
-        "model.safetensors": "6b3d7808a99bc90523c09e7d71a2b76f4b700f34ad9708a4916f00b5b7ae1e8d",
-        "tokenizer.json": "4379fe7f4a7af10b1ac15ffc8ae90f446f92082393699e9dd54b8c3b5ec0abad",
-        "tokenizer_config.json": "14b147f2a4f939d9b12ab36e9633917040dd948fa78ce283b03402e4cf2c9cba",
+    HORIZON: {
+        "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "NOTICE": "74b3592d7abe959e9f2c3693203a60e3844d482742aaffb599105ec063b30af3",
+        "config.json": "f457c77954f0720ff2c0624b92714fb551bd19c42fba0625ee7af1740df49e05",
+        "model.safetensors": "85f724b61415c131afa1eb308bafefa99799221b1fbade5e59568e55b3dc6e48",
+        "tokenizer.json": "f34b44a6dc8a0eef651bfa10e8325057530152606a69d9c3b6ae02efb1558f0a",
+        "tokenizer_config.json": "ea349495764b24570b4560fe2e4a557e5c0a47e6bce782c2409b1d6445cf8633",
     },
     ENCODER: {
         "README.md": "91cd3a7fe31e0695240283d76aad420bbbca29fe5fcc45f7c260362c2949beb9",

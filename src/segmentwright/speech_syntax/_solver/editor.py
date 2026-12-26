@@ -1,4 +1,4 @@
-"""Build a text-independent acoustic timeline, then a bounded display search."""
+"""Build the acoustic timeline and support layout replay for older archives."""
 
 import gzip
 import hashlib

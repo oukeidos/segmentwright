@@ -50,7 +50,7 @@ def _worker(script: str, request: dict, device: str) -> dict:
             )
         models.verify(root, models.UDMONO, pack=request["pack"])
     else:
-        models.verify(root, models.KANAME)
+        models.verify(root, models.HORIZON)
 
     result = subprocess.run(
         [str(python), "-IB", str(Path(__file__).with_name(script).resolve())],
@@ -72,7 +72,7 @@ def _worker(script: str, request: dict, device: str) -> dict:
 def punctuation(texts: dict[str, str], language: str, *, device: str = "cuda") -> dict[str, dict]:
     """Return raw punctuation probabilities at source code-point boundaries."""
     _pack(language)
-    return _worker("text_kaname.py", {"texts": texts, "models": models.KANAME}, device)
+    return _worker("text_horizon.py", {"texts": texts, "models": models.HORIZON}, device)
 
 
 def dependencies(
@@ -111,5 +111,5 @@ def preflight(
         detail(f"Checking UDMono ({language}, {device})...")
     dependencies({}, {}, language, device=device)
     if detail:
-        detail(f"Checking Kaname ({device})...")
+        detail(f"Checking Horizon Small ({device})...")
     punctuation({}, language, device=device)

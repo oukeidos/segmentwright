@@ -33,6 +33,8 @@ def render_file(analysis: Path, output: Path, *, args: Namespace) -> None:
         reporter.stage_start("Restore speech and syntax")
         header, rows, layout = restore(analysis, root, args)
         language = header["language"]
+        if header["legacy_layout"]:
+            reporter.detail("Using the original layout engine for this saved analysis.")
         duration = header["duration_sec"]
         reporter.stage_end("Restore speech and syntax", details=f"{language}, {len(rows)} chunks")
         config = AppConfig(
@@ -83,6 +85,7 @@ def render_file(analysis: Path, output: Path, *, args: Namespace) -> None:
             [VadSegment(*span) for span in header["speech"]],
             duration,
             reporter,
+            legacy_layout=header["legacy_layout"],
         )
         reporter.stage_end(name)
         reporter.run_success(output_path=output, artifacts_dir=args.artifacts, cue_count=len(cues))

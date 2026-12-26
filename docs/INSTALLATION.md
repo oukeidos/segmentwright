@@ -363,7 +363,7 @@ module accepts `--verify` for offline text checks. Use an explicit
 selection in scripts.
 
 The [text manifest](../src/segmentwright/speech_syntax/text_models.py)
-pins Kaname punctuation, language-specific UDMono packs and their shared
+pins Horizon Small punctuation, language-specific UDMono packs and their shared
 XLM-R large encoder. Keep the directory structure intact so the parser
 can find its encoder offline. The editor uses word spans, part-of-speech
 tags and dependency heads. It skips optional lemma dictionaries.

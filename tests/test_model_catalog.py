@@ -70,9 +70,9 @@ def test_estimate_counts_missing_files_once(audio):
     assert catalog.missing_bytes(("en", "en")) == shared + english
     (audio["vad"] / "weight").unlink()
     assert catalog.missing_bytes(("en",)) == shared + english + 2
-    path = text.model_root() / text.KANAME / "NOTICE"
+    path = text.model_root() / text.HORIZON / "NOTICE"
     path.parent.mkdir(parents=True)
-    path.write_bytes(bytes(catalog._SHARED[text.KANAME]["NOTICE"]))
+    path.write_bytes(bytes(catalog._SHARED[text.HORIZON]["NOTICE"]))
     assert catalog.missing_bytes(("en",)) == shared + english + 2 - path.stat().st_size
 
 

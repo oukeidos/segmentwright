@@ -1071,6 +1071,14 @@ def warn_reading_time(reporter: ConsoleReporter, chunk_id: str, pred: dict) -> N
             "Review this chunk for readability."
         )
 
+    if losses := pred.get("reading_shortfalls_ms"):
+        count = sum(v > 0 for v in losses)
+        unit = "cue" if count == 1 else "cues"
+        reporter.warning(
+            f"{chunk_id}: reduced reading time on {count} {unit} "
+            f"to keep speech visible (up to {max(losses)} ms). Use --strict-cps to disable."
+        )
+
 
 def export_editor(
     config: AppConfig,
@@ -1079,6 +1087,8 @@ def export_editor(
     speech_segments: list[VadSegment],
     duration_sec: float,
     reporter: ConsoleReporter | None,
+    *,
+    legacy_layout: bool = False,
 ) -> list[SrtCue]:
     """Shared final timing checks, speaker markers and output for live and saved jobs."""
     speaker_path = config.speaker_path
@@ -1128,6 +1138,9 @@ def export_editor(
 
             profile = LANGUAGES[config.language]
             layout = resolve_spec(config.language, config)
+            if legacy_layout:
+                # The first archive schema did not record model revisions.
+                info = {"model": "speech-syntax", "version": "1"}
             info = dict(
                 info,
                 language=profile.code,

@@ -10,7 +10,7 @@ from segmentwright.languages import LANGUAGES
 from segmentwright.resegmentation.import_repair import editor_text
 from segmentwright.resegmentation.ja_runtime import display_rows
 from segmentwright.scribe.cohere.recovery import Transcript
-from segmentwright.speech_syntax import LAYOUTS, audio_worker, relisten, runtime, text_kaname
+from segmentwright.speech_syntax import LAYOUTS, audio_worker, relisten, runtime, text_horizon
 from segmentwright.speech_syntax._solver.capacity import (
     DisplayCapacityError,
     ReadingTimeShortfall,
@@ -112,9 +112,9 @@ def test_expanded_characters_have_one_source_time_interval(monkeypatch):
 
 
 def test_boundaries_respect_nonbreaking_spaces_and_graphemes():
-    assert text_kaname.boundaries("Deux\xa0mots ici") == {9}
-    assert text_kaname.boundaries("Oui\u202f! Encore") == {5}
-    assert text_kaname.boundaries("3\u202f000 euros") == {5}
+    assert text_horizon.boundaries("Deux\xa0mots ici") == {9}
+    assert text_horizon.boundaries("Oui\u202f! Encore") == {5}
+    assert text_horizon.boundaries("3\u202f000 euros") == {5}
     with pytest.raises(ValueError, match="range"):
         runtime.prediction(
             dict(text="a\u0301bc", duration_ms=1000),
@@ -127,27 +127,27 @@ def test_boundaries_respect_nonbreaking_spaces_and_graphemes():
 def test_spaced_punctuation_stays_with_the_preceding_speech(stop):
     left = "Oui" + stop
     source = left + " Encore"
-    assert text_kaname.boundaries(source) == {len(left)}
+    assert text_horizon.boundaries(source) == {len(left)}
     assert View(source).at(3) == len(left)
 
 
 @pytest.mark.parametrize("right", [" ¿Cómo?", " ¡Hola!", " - Hello"])
 def test_opening_marks_stay_with_the_following_speech(right):
-    assert text_kaname.boundaries("A." + right) == {2}
+    assert text_horizon.boundaries("A." + right) == {2}
 
 
 @pytest.mark.parametrize("text", ["day- and nightwear", "Yes… — no", "One … two", "A - B"])
 def test_punctuation_queries_use_the_same_gap_as_the_editor(text):
     from segmentwright.speech_syntax._solver.unicode import View
 
-    sites = text_kaname._view(text)[2]
+    sites = text_horizon._view(text)[2]
     assert set(sites.values()) <= set(View(text).slots.values())
 
 
 def test_suspended_compound_keeps_its_hyphen():
     text = "day- and nightwear"
-    assert text_kaname.boundaries(text) == {4, 8}
-    assert 4 in text_kaname._view(text)[2].values()
+    assert text_horizon.boundaries(text) == {4, 8}
+    assert 4 in text_horizon._view(text)[2].values()
 
 
 def test_reading_relaxation_uses_largest_feasible_rate_with_mandatory_cues():

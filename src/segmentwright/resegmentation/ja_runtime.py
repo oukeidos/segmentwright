@@ -186,7 +186,13 @@ def display_rows(
     rows = []
     pos = previous_end = 0
     cuts, breaks = [], []
-    for cue, clock in zip(pred["cues"], pred["clock"], strict=True):
+    losses = [0] * len(pred["clock"])
+    if layout and "reading_shortfalls_ms" in pred:
+        from ..speech_syntax.reading import validate_adjustments
+
+        losses = pred["reading_shortfalls_ms"]
+        validate_adjustments(pred["clock"], losses, int(1000 / rate), layout)
+    for cue, clock, loss in zip(pred["cues"], pred["clock"], losses, strict=True):
         i, j, p, a, b = clock
         lines = cue["lines"]
         expected = [text[i:p], text[p:j]] if p else [text[i:j]]
@@ -201,7 +207,7 @@ def display_rows(
             or any(not (1 <= len(x) <= width) for x in lines)
             or a < previous_end
             or b > pred["limit"]
-            or b - a < required_ms(j - i, rate, layout.min_ms if layout else 500)
+            or b - a < max(layout.min_ms if layout else 500, required_ms(j - i, rate, 0) - loss)
             or (layout and (b - a > layout.max_ms or len(lines) > layout.max_lines))
         ):
             raise ValueError(f"Invalid {mode} cue at character {pos}")
