@@ -54,3 +54,36 @@ def publish(group: str, hashes: dict[str, str], source: Callable[[str], Path]) -
                     raise
     verify(target, hashes)
     return target
+
+
+def publish_ms(
+    group: str,
+    hashes: dict[str, str],
+    repo: str,
+    revision: str,
+    *,
+    sizes: dict[str, int] | None = None,
+    snapshot: Path | None = None,
+    direct: bool = False,
+) -> Path:
+    """Reuse local upstream files and stage missing ones beside the shared cache."""
+    from .model_source import download_ms, fetch_ms
+
+    fetch = download_ms if direct else fetch_ms
+    target = cache_path(group, hashes)
+    if target.exists() or target.is_symlink():
+        verify(target, hashes)
+        return target
+    root = target.parent
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=root) as tmp:
+
+        def source(name: str) -> Path:
+            if snapshot is not None:
+                local = snapshot / name
+                if local.exists() or local.is_symlink():
+                    return local
+            size = sizes[name] if sizes is not None else None
+            return fetch(repo, revision, name, Path(tmp) / name, hashes[name], size=size)
+
+        return publish(group, hashes, source)

@@ -9,15 +9,16 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from ..local.runtime import atomic_json, digest, execute, home, supported
-from ..weight_install import install_weights
+from ...model_download import FIRERED_VAD_HASHES
+from ..local.runtime import MODELS, atomic_json, digest, execute, home, supported
+from ..weight_install import install_file, install_vad, install_weights
 
 PACKAGE = Path(__file__).parent
 MODEL_REPO = "third-intelligence/Haas-ja-v1.0"
 MODEL_REVISION = "660728d39019e5e065046154beca44ac9a66a540"
 MODEL_FILE = "Haas-ja-v1.0.nemo"
 MODEL_SHA256 = "c6ed38698300a371a86eadab4b56d5458f47623f7fc4a5f1e938b5adbe8458aa"
-VAD_REVISION = "7990aaccc6b7aec1e527743bd30201f2c4a03b8c"
+VAD_REVISION = MODELS["vad"][1]
 POLICY = "haas-ja-nemotron-b2-v1"
 DIAR_REPO = "nvidia/Nemotron-3-Diarization"
 DIAR_REVISION = "52a432672732425e4c19765b9fec9b5810e6f4ba"
@@ -41,10 +42,14 @@ def profile(
     legacy_install: bool | None = None,
     before_progress: bool = False,
     before_cli_removal: bool = False,
+    before_model_source: bool = False,
 ) -> str:
     import hashlib
 
     hashes = {str(p.relative_to(PACKAGE)): digest(p) for p in bundle_files()}
+    if before_model_source:
+        # The installer changed while the pinned weights and worker stayed the same.
+        hashes["runtime.py"] = "d9aac5eaa2defaed6c3807a205365571821663c9209a7782660796eeaccc8a49"
     if before_cli_removal:
         # The installation hint changed, but the worker and its dependencies did not.
         hashes["runtime.py"] = "dbddeda4f8704812415aa8e60d3f8431f366899db849638c6237bee24076059e"
@@ -78,7 +83,11 @@ def load_installation() -> dict:
         raise RuntimeError(f"Haas runtime is not installed. Run: {INSTALL_HINT}")
     data = json.loads(active.read_text())
     # The released Scribe profiles also covered the former chunking/VAD module paths.
-    current_workers = (profile(), profile(before_cli_removal=True))
+    current_workers = (
+        profile(),
+        profile(before_model_source=True),
+        profile(before_cli_removal=True),
+    )
     if data.get("profile") not in current_workers and data.get("profile") not in {
         profile(legacy_install=release, before_progress=True) for release in (None, False, True)
     }:
@@ -126,7 +135,6 @@ def probe(installation: dict, output: Path) -> dict:
 
 def install() -> dict:
     supported()
-    from huggingface_hub import hf_hub_download
 
     from ...model_download import locked_file
 
@@ -159,19 +167,13 @@ def install() -> dict:
             )
             model_dir = directory / "models"
             model_dir.mkdir()
-            cached = Path(hf_hub_download(MODEL_REPO, MODEL_FILE, revision=MODEL_REVISION))
-            if digest(cached) != MODEL_SHA256:
-                raise RuntimeError("Haas weight checksum does not match pinned revision")
-            shutil.copy2(cached, model_dir / MODEL_FILE)
+            install_file(
+                MODEL_REPO, MODEL_REVISION, MODEL_FILE, model_dir / MODEL_FILE, MODEL_SHA256
+            )
             diar_dir = model_dir / "diarization"
             install_weights(diar_dir, "nemotron", DIAR_FILES, DIAR_REPO, DIAR_REVISION)
             vad_dir = model_dir / "VAD"
-            vad_dir.mkdir()
-            for name in ("model.pth.tar", "cmvn.ark"):
-                cached = hf_hub_download(
-                    "FireRedTeam/FireRedVAD", f"VAD/{name}", revision=VAD_REVISION
-                )
-                shutil.copy2(cached, vad_dir / name)
+            install_vad(vad_dir, FIRERED_VAD_HASHES)
             paths = [directory / "worker.py", directory / "contract.py"]
             paths += [
                 directory / "runtime" / p.relative_to(PACKAGE / "vendor")

@@ -52,6 +52,11 @@ Choose one installation command.
 | NVIDIA GPU with CUDA and native bfloat16 | `./install` | Use the GPU examples as written. |
 | CPU only | `./install --device cpu` | Add `--device cpu` to each transcription or subtitle job. |
 
+Model downloads use Hugging Face by default. To fetch the same verified files
+from [ModelScope](docs/INSTALLATION.md#model-download-source), run
+`./install --model-source modelscope`. Add `--device cpu` on CPU-only machines.
+Python packages and the pinned Transformers build still use their usual sources.
+
 Activate the environment from the checkout in each new shell.
 
 ```bash

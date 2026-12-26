@@ -5,8 +5,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import model_source as hub
+from ..shared_weights import cache_path
 from ..speech_syntax import text_models as text
-from . import external_paths
+from . import _hashes, _snapshot, external_paths
 from .pins import FILES, SOURCES
 
 # Bytes of the upstream files at text.REVISIONS, checked against text.FILES.
@@ -67,25 +69,53 @@ def installed_languages() -> tuple[str, ...]:
     )
 
 
+def _filesystem(path: Path) -> Path:
+    directory = path.resolve()
+    while not directory.exists():
+        if directory == directory.parent:
+            raise OSError(f"Cannot locate the filesystem for {path}")
+        directory = directory.parent
+    return directory
+
+
 @dataclass(frozen=True)
 class _Entry:
     name: str
     revision: str
     path: Path
     sizes: dict[str, int]
+    destination: Path | None = None
 
     def missing(self) -> int:
-        return sum(
-            size
-            for name, size in self.sizes.items()
-            if not (self.path / name).is_file() or (self.path / name).stat().st_size != size
-        )
+        # Existing files on other volumes must be copied instead of hard linked.
+        device = _filesystem(self.destination).stat().st_dev if self.destination else None
+        missing = 0
+        for name, size in self.sizes.items():
+            path = self.path / name
+            if path.is_file():
+                info = path.stat()
+                if info.st_size == size and (device is None or info.st_dev == device):
+                    continue
+            missing += size
+        return missing
 
 
-def _entries(languages: tuple[str, ...], vad_dir: Path | None) -> Iterator[_Entry]:
+def _entries(
+    languages: tuple[str, ...], vad_dir: Path | None, *, installing: bool = False
+) -> Iterator[_Entry]:
     for name, path in external_paths(vad_dir).items():
         repo, revision = SOURCES[name]
-        yield _Entry(repo, revision, path, {n: size for n, (size, _) in FILES[name].items()})
+        sizes = {n: size for n, (size, _) in FILES[name].items()}
+        if installing and name != "vad" and hub.model_source() == "modelscope":
+            # Reuse pinned snapshot files, but budget new downloads on the shared volume.
+            # A missing explicit override also needs a copy at its own destination.
+            shared = cache_path(name, _hashes(name))
+            if not (shared.exists() or shared.is_symlink()):
+                local = path if path.exists() else _snapshot(name)
+                yield _Entry(repo, revision, local, sizes, destination=shared)
+                if path == local or path == shared:
+                    continue
+        yield _Entry(repo, revision, path, sizes)
     root = text.model_root()
     for repo, sizes in _SHARED.items():
         yield _Entry(repo, text.REVISIONS[repo], root / repo, sizes)
@@ -101,20 +131,16 @@ def _entries(languages: tuple[str, ...], vad_dir: Path | None) -> Iterator[_Entr
 
 def missing_bytes(languages: tuple[str, ...], vad_dir: Path | None = None) -> int:
     """Estimate additional model bytes by file size, excluding runtime environments."""
-    return sum(entry.missing() for entry in _entries(languages, vad_dir))
+    return sum(entry.missing() for entry in _entries(languages, vad_dir, installing=True))
 
 
 def check_space(languages: tuple[str, ...], vad_dir: Path | None) -> None:
     """Check missing files on each destination filesystem, before large downloads."""
     volumes: dict[int, tuple[Path, int]] = {}
-    for entry in _entries(languages, vad_dir):
+    for entry in _entries(languages, vad_dir, installing=True):
         if not (size := entry.missing()):
             continue
-        path = entry.path.resolve()
-        while not path.exists():
-            if path == path.parent:
-                raise OSError(f"Cannot locate the filesystem for {entry.path}")
-            path = path.parent
+        path = _filesystem(entry.destination or entry.path)
         device = path.stat().st_dev
         directory, required = volumes.get(device, (path, 0))
         volumes[device] = directory, required + size

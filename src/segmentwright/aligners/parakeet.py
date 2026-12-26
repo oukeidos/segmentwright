@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from ..alignment_models import parakeet_path
 from .base import AlignerBackend, AlignmentResult, LineSpan, TokenSpan
 from .lines import UnalignedLinesError
 
@@ -173,10 +174,14 @@ class ParakeetAlignerBackend(AlignerBackend):
 
         runtime_device = resolve_torch_device(self.device, torch)
         torch_device = torch.device(runtime_device)
-        model = nemo_asr.models.ASRModel.from_pretrained(
-            model_name=self.model_name,
-            map_location="cpu",
-        )
+        if checkpoint := parakeet_path(self.model_name):
+            model = nemo_asr.models.ASRModel.restore_from(
+                restore_path=str(checkpoint), map_location="cpu"
+            )
+        else:
+            model = nemo_asr.models.ASRModel.from_pretrained(
+                model_name=self.model_name, map_location="cpu"
+            )
         model = model.to(torch_device)
         model.eval()
         decoder, decoder_name = resolve_ctc_decoder(model)

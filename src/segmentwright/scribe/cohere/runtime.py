@@ -11,9 +11,9 @@ from pathlib import Path
 
 from ...media import require_ffmpeg
 from ...model_download import FIRERED_VAD_HASHES as VAD_HASHES
-from ..local.runtime import MODELS, atomic_json, digest, execute, home, supported
+from ..local.runtime import atomic_json, digest, execute, home, supported
 from ..progress import TranscriptionProgress
-from ..weight_install import install_weights
+from ..weight_install import install_vad, install_weights
 
 PACKAGE = Path(__file__).parent
 MODEL = json.loads((PACKAGE / "model.json").read_text())
@@ -164,7 +164,6 @@ def probe(directory, device="cuda"):
 def install(device="cuda"):
     device = resolve_device(device)
     supported()
-    from huggingface_hub import hf_hub_download
 
     from ...model_download import locked_file
 
@@ -200,11 +199,7 @@ def install(device="cuda"):
         install_weights(
             directory / "model", "cohere", MODEL["sha256"], MODEL_REPO, MODEL_REVISION, local=local
         )
-        (directory / "vad").mkdir()
-        repo, rev = MODELS["vad"]
-        for name in VAD_HASHES:
-            source = hf_hub_download(repo, f"VAD/{name}", revision=rev)
-            shutil.copyfile(source, directory / "vad" / name)
+        install_vad(directory / "vad", VAD_HASHES)
         verify(directory, build=device)
         print(f"Checking {device.upper()} inference...", file=sys.stderr)
         checks = probe(directory, device)

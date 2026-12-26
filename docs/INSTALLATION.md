@@ -1,6 +1,6 @@
 # Installation and model management
 
-[Quick start](../README.md#installation) · [Check an installation](#check-an-installation) · [Local recognizers](#local-recognizers) · [Standalone alignment](#standalone-alignment) · [Manual installation](#manual-installation)
+[Quick start](../README.md#installation) · [Model download source](#model-download-source) · [Check an installation](#check-an-installation) · [Local recognizers](#local-recognizers) · [Standalone alignment](#standalone-alignment) · [Manual installation](#manual-installation)
 
 ## Install from a checkout
 
@@ -36,6 +36,57 @@ Activate the environment in each shell with `source .venv/bin/activate`.
 You can also use `.venv/bin/segmentwright` directly. Once the CLI is
 installed, use `segmentwright setup` to prepare workers and models in
 that installation. The examples below assume CUDA unless shown otherwise.
+
+## Model download source
+
+The default is `huggingface`. Choose `modelscope` to download public model
+files directly from ModelScope China (`modelscope.cn`) without an account.
+Both sources use the same expected SHA-256 checksums. Setup reuses verified
+files and stops on a failed download or checksum mismatch. It never switches
+hosts automatically.
+
+| Goal | Command |
+| --- | --- |
+| Preview the install without downloading anything | `./install --model-source modelscope --dry-run` |
+| Install for CPU from a checkout | `./install --model-source modelscope --device cpu` |
+| Prepare the default editor in an existing CUDA installation | `segmentwright setup --model-source modelscope` |
+| Add a French syntax pack | `segmentwright setup --language fr --model-source modelscope` |
+
+The flag applies to one invocation. To keep using ModelScope in your shell,
+run `export SEGMENTWRIGHT_MODEL_SOURCE=modelscope`. An explicit
+`--model-source huggingface` overrides that setting. The same option on a
+subtitle job selects the source for missing FireRedVAD or standalone alignment
+files. Use `setup` to install the editor and local transcription workers first.
+
+ModelScope covers all ten `speech-syntax` languages, Cohere and Haas-ja
+transcription, and the built-in standalone aligners. Granite and Kanaria
+require Hugging Face for automatic installation. This also applies to
+`ja-classic` setup because it requires Kanaria. Ollama models and the
+private Japanese bundle have separate installation steps.
+
+The model source setting leaves uv, PyPI, PyTorch indexes and the pinned
+Transformers archive on GitHub unchanged. The optional Nemotron aligner's
+companion wheel follows its checkpoint and retains its locked hash.
+Some ModelScope repositories are third-party uploads. See the
+[download sources and notices](../THIRD_PARTY_NOTICES.md#modelscope-downloads).
+
+<details>
+<summary>Download and verify default editor files without loading models</summary>
+
+In the activated environment, run these commands to populate the audio
+and text caches without running the hardware and worker checks in `setup`.
+
+```bash
+segmentwright models install --external --model-source modelscope
+python -m segmentwright.speech_syntax.text_models --all --model-source modelscope
+segmentwright models verify --all
+```
+
+For a subset of languages, replace `--all` on both lines with one or more
+`--language CODE` options. Run `segmentwright setup --model-source modelscope`
+when ready to prepare and test the workers. Add `--device cpu` for CPU.
+
+</details>
 
 ## Add languages
 
@@ -147,8 +198,10 @@ segmentwright input.wav timed.srt --transcript input.json --segmentation keep-li
 | `nemotron` | The experimental Nemotron Ultra V2 forced aligner has its own runtime and weights, separate from Nemotron diarization. |
 | `parakeet` | CTC timing in the main NeMo environment. Japanese uses `nvidia/parakeet-tdt_ctc-0.6b-ja`, English uses `nvidia/parakeet-ctc-0.6b`. |
 
-A standalone backend may download its model when first used. The
-`speech-syntax` and `ja-classic` editors use their own alignment path.
+With Hugging Face, a standalone backend may download its model when first used.
+ModelScope setup prepares the selected checkpoints in advance. For Parakeet,
+use `--language en` or `--language ja` to select one, or omit the flag for both.
+The `speech-syntax` and `ja-classic` editors use their own alignment path.
 
 ## Classic Japanese editor
 
@@ -260,7 +313,7 @@ for existing Scribe installations.
 
 For a custom FireRedVAD directory, pass `--firered-vad-model-dir DIR`
 to setup, checks and subtitle jobs. The normal job can fetch missing
-FireRedVAD files from Hugging Face. Add `--no-firered-vad-auto-download`
+FireRedVAD files from the [selected source](#model-download-source). Add `--no-firered-vad-auto-download`
 to prevent this. The separate `--cache-dir` option controls transcript reuse.
 
 ## Manual installation

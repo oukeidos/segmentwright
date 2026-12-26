@@ -6,8 +6,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .. import model_source, models
+from ..alignment_models import nemotron_path
 from ..config import COHERE_MODEL
-from ..models import shared_cohere
 from ..setup_runtime import runtime_path
 from .base import AlignmentResult, LineSpan, TokenSpan
 from .lines import UnalignedLinesError
@@ -26,22 +27,38 @@ class TimestampBackend:
         self.repair = repair
         self.speech = speech
 
-    def _runtime(self):
+    def _runtime(self, *, load=False):
         runtime = Path(sys.prefix) / "alignment-runtimes" / self.name
         worker_python = runtime_path(self.name)
         override = os.getenv(f"SEGMENTWRIGHT_{self.name.upper()}_PYTHON")
         python = str(worker_python) if override or worker_python.is_file() else sys.executable
         env = os.environ.copy()
+        variable = f"SEGMENTWRIGHT_{self.name.upper()}_MODEL"
         if runtime.is_dir():
             if worker_python != runtime / "venv/bin/python":
                 env["PYTHONPATH"] = os.pathsep.join(
                     str(p) for p in (runtime / "lib", env.get("PYTHONPATH")) if p
                 )
             if (runtime / "model").is_dir():
-                env.setdefault(f"SEGMENTWRIGHT_{self.name.upper()}_MODEL", str(runtime / "model"))
-        if self.name == "cohere" and "SEGMENTWRIGHT_COHERE_MODEL" not in env:
-            if shared := shared_cohere():
-                env["SEGMENTWRIGHT_COHERE_MODEL"] = str(shared)
+                env.setdefault(variable, str(runtime / "model"))
+        use_ms = model_source.model_source() == "modelscope"
+        if variable not in env:
+            if self.name == "cohere":
+                shared = models.shared_cohere()
+                if shared is None and use_ms and load:
+                    shared = models.install_cohere()
+            else:
+                shared = nemotron_path(download=load)
+            if shared:
+                env[variable] = str(shared)
+        if use_ms:
+            # Resolve the model here. A separate worker has no source context.
+            env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+            if load or variable in env:
+                path = env.get(variable)
+                if not path or not Path(path).expanduser().is_dir():
+                    raise RuntimeError(f"ModelScope requires a local directory for {variable}")
+                env[variable] = str(Path(path).expanduser().absolute())
         return python, env
 
     def check_runtime(self):
@@ -71,7 +88,7 @@ class TimestampBackend:
             ) from exc
 
     def load(self):
-        python, env = self._runtime()
+        python, env = self._runtime(load=True)
         self.proc = subprocess.Popen(
             [
                 python,

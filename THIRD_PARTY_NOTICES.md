@@ -300,6 +300,32 @@ These packages support source builds and development. Some also occur in runtime
 | Ollama server and CLI | User-installed Ollama runtime | [Ollama runtime license](https://github.com/ollama/ollama/blob/main/LICENSE) and applicable service terms. | Used only with `--segmentation llm`. Segmentwright can start a local `ollama serve` process, but it does not install Ollama. |
 | Google Generative Language API (`Gemini`) | Remote Google service | [Gemini API terms](https://ai.google.dev/gemini-api/terms) and applicable model terms. | Used when Gemini transcription is selected. `--transcript` mode skips this service. No Gemini SDK model weights are redistributed by this repository. |
 | Hugging Face Hub | Remote Hugging Face service | [Hub terms](https://huggingface.co/terms-of-service) and each repository’s terms. | Hosts separately installed weights, model code and other artifacts. |
+| ModelScope China | Optional remote model host | [ModelScope terms](https://modelscope.cn/protocol/用户协议与隐私政策) and each repository’s terms. | Supplies pinned files when selected with `--model-source modelscope`. |
+
+## ModelScope downloads
+
+The [download option](docs/INSTALLATION.md#model-download-source) retrieves
+files on the user's machine. The upstream repositories and licenses are listed
+below. The ModelScope uploader can differ from the upstream author. Segmentwright
+checks file identity against pinned SHA-256 values. This check establishes
+neither uploader affiliation nor redistribution rights.
+
+| Component | ModelScope repository |
+| --- | --- |
+| Cohere Transcribe 2.0 | [CohereLabs/cohere-transcribe-2.0](https://modelscope.cn/models/CohereLabs/cohere-transcribe-2.0) |
+| FireRedVAD | [FireRedTeam/FireRedVAD](https://modelscope.cn/models/FireRedTeam/FireRedVAD) |
+| Nemotron diarization | [nv-community/Nemotron-3-Diarization](https://modelscope.cn/models/nv-community/Nemotron-3-Diarization) |
+| MOSS | [openmoss/MOSS-Transcribe-Diarize](https://modelscope.cn/models/openmoss/MOSS-Transcribe-Diarize) |
+| Horizon Small | [paincupid/punctuation-restoration-small](https://modelscope.cn/models/paincupid/punctuation-restoration-small) |
+| XLM-R large | [FacebookAI/xlm-roberta-large](https://modelscope.cn/models/FacebookAI/xlm-roberta-large) |
+| UDMono | [TurkuNLP/udmono-models](https://modelscope.cn/models/TurkuNLP/udmono-models) |
+| Haas-ja | [third-intelligence/Haas-ja-v1.0](https://modelscope.cn/models/third-intelligence/Haas-ja-v1.0) |
+| Parakeet English | [nv-community/parakeet-ctc-0.6b](https://modelscope.cn/models/nv-community/parakeet-ctc-0.6b) |
+| Parakeet Japanese | [nv-community/parakeet-tdt_ctc-0.6b-ja](https://modelscope.cn/models/nv-community/parakeet-tdt_ctc-0.6b-ja) |
+| Nemotron Ultra V2 forced aligner and companion wheel | [ayuannn/Nemotron-3.5-ForcedAligner-Ultra-V2](https://modelscope.cn/models/ayuannn/Nemotron-3.5-ForcedAligner-Ultra-V2) |
+
+See the pinned revisions for [editor and transcription models](src/segmentwright/model_source.py)
+and [standalone alignment](src/segmentwright/alignment_models.py).
 
 ## Downloaded Runtime, Model, and Artifact Sources
 
@@ -337,7 +363,7 @@ and checksums. The source distribution and wheel contain no model weights.
 | [UDMono](https://huggingface.co/TurkuNLP/udmono-models#licenses) | The authors release the models under Apache-2.0. Review the model card's guidance for your jurisdiction and use. Source treebanks have separate licenses, listed below. |
 | [XLM-R large](https://huggingface.co/FacebookAI/xlm-roberta-large) | MIT. The UDMono packs share this encoder. |
 
-The installer fetches published files directly from the authors. Horizon uses
+Horizon uses
 the [mmBERT-small](https://huggingface.co/jhu-clsp/mmBERT-small#model-architecture)
 tokenizer, which the base model card identifies as Gemma 2. Review the
 [Gemma terms](https://ai.google.dev/gemma/terms) before redistributing tokenizer

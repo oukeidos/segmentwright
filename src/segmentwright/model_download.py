@@ -9,13 +9,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import model_source as hub
 from .config import AppConfig
+from .models import cached_ms_vad
+from .models.pins import FILES, SOURCES
+from .shared_weights import verify
 
-FIRERED_VAD_HASHES = {
-    "cmvn.ark": "c87f6f13edf0f0ec7535ddfc9cc3387d9268cb234b70182d566c5e2edf3ca473",
-    "model.pth.tar": "63f4fb1b00a6b8607c118dd48efc18d5e40d67d99b7bf9aa7a8d61540cf23d71",
-}
-FIRERED_VAD_REPO_ID = "FireRedTeam/FireRedVAD"
+FIRERED_VAD_HASHES = {name: sha for name, (_, sha) in FILES["vad"].items()}
+FIRERED_VAD_REPO_ID, FIRERED_VAD_REVISION = SOURCES["vad"]
 FIRERED_VAD_REPO_PREFIX = "VAD"
 FIRERED_VAD_REQUIRED_FILES = ("model.pth.tar", "cmvn.ark")
 
@@ -46,6 +47,8 @@ def ensure_vad_directory(model_dir: Path, *, auto_download: bool) -> Path:
     model_dir = model_dir.expanduser()
     status = inspect_firered_vad_model_dir(model_dir)
     if status.complete:
+        if hub.model_source() == "modelscope":
+            verify(model_dir, FIRERED_VAD_HASHES)
         return model_dir
     if model_dir.exists():
         raise_incomplete_model_dir(status)
@@ -97,6 +100,8 @@ def download_firered_vad_model(model_dir: Path) -> Path:
     with locked_file(lock_path):
         status = inspect_firered_vad_model_dir(model_dir)
         if status.complete:
+            if hub.model_source() == "modelscope":
+                verify(model_dir, FIRERED_VAD_HASHES)
             return model_dir
         if model_dir.exists():
             raise_incomplete_model_dir(status)
@@ -104,10 +109,17 @@ def download_firered_vad_model(model_dir: Path) -> Path:
         shutil.rmtree(staging_dir, ignore_errors=True)
         staging_dir.mkdir(parents=True, exist_ok=False)
         try:
+            cached = (
+                cached_ms_vad(FIRERED_VAD_HASHES) if hub.model_source() == "modelscope" else None
+            )
             for file_name in FIRERED_VAD_REQUIRED_FILES:
-                downloaded_path = hf_download(
-                    repo_id=FIRERED_VAD_REPO_ID,
-                    filename=f"{FIRERED_VAD_REPO_PREFIX}/{file_name}",
+                downloaded_path = (
+                    cached / file_name
+                    if cached
+                    else hf_download(
+                        repo_id=FIRERED_VAD_REPO_ID,
+                        filename=f"{FIRERED_VAD_REPO_PREFIX}/{file_name}",
+                    )
                 )
                 shutil.copy2(downloaded_path, staging_dir / file_name)
             validate_firered_vad_model_dir(staging_dir)
@@ -129,18 +141,22 @@ def hf_download(*, repo_id: str, filename: str) -> Path:
             "huggingface_hub is required for FireRedVAD auto-download. "
             "Install product dependencies with `uv sync`."
         ) from exc
-    return Path(hf_hub_download(repo_id=repo_id, filename=filename))
+    return Path(hf_hub_download(repo_id=repo_id, filename=filename, revision=FIRERED_VAD_REVISION))
 
 
 def write_download_manifest(model_dir: Path) -> None:
     payload = {
         "schema": "segmentwright.firered_vad_download_manifest.v1",
         "repo_id": FIRERED_VAD_REPO_ID,
+        "revision": FIRERED_VAD_REVISION,
         "repo_prefix": FIRERED_VAD_REPO_PREFIX,
         "files": list(FIRERED_VAD_REQUIRED_FILES),
         "downloaded_at": datetime.now(UTC).isoformat(),
         "tool": "huggingface_hub.hf_hub_download",
     }
+    if hub.model_source() == "modelscope":
+        payload["repo_id"], payload["revision"] = hub.ms_repository(*SOURCES["vad"])
+        payload["tool"] = "modelscope.cn"
     (model_dir / "download_manifest.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2),
         encoding="utf-8",

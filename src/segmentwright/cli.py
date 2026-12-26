@@ -31,6 +31,7 @@ from .config import (
     validate_render_paths,
 )
 from .logging_utils import configure_logging
+from .model_source import add_model_source, using_model_source
 from .pipeline import run_pipeline
 from .prompts import PLAIN_TRANSCRIPT_PROMPT_PRESET, PROMPT_PRESETS, SUBTITLE_LINES_PROMPT_PRESET
 from .subtitle_spec import SUBTITLE_STYLES
@@ -70,7 +71,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         config = build_config(args)
         configure_logging(config.verbose)
-        return run_with_artifacts_policy(config)
+        with using_model_source(args.model_source):
+            return run_with_artifacts_policy(config)
     except Exception as exc:  # noqa: BLE001 - CLI must turn failures into messages.
         if args.verbose and (render or config is not None):
             traceback.print_exception(exc, file=sys.stderr)
@@ -192,6 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     asr.add_arguments(parser)
+    add_model_source(parser)
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path, help=".srt or .json with --transcribe-only")
     parser.add_argument(

@@ -14,7 +14,8 @@ from pathlib import Path
 from .engines import DEFAULT_SEGMENTATION, SEGMENTATION_MODES
 from .languages import CODES
 from .media import require_ffmpeg
-from .scribe.local_management import LOCAL_PRESETS
+from .model_source import add_model_source, using_model_source
+from .scribe.local_management import LOCAL_PRESETS, validate_asr_source
 from .scribe.presets import asr_languages
 
 
@@ -28,6 +29,7 @@ class Plan:
     vad: Path | None
     github: bool
     source: Path | None
+    model_source: str | None = None
 
     @property
     def runtimes(self) -> tuple[str, ...]:
@@ -88,6 +90,7 @@ def parse(action: str, argv: list[str]) -> tuple[Plan, bool]:
     )
     parser.add_argument("--firered-vad-model-dir", type=Path, metavar="DIR")
     if not doctor:
+        add_model_source(parser)
         source = parser.add_mutually_exclusive_group()
         source.add_argument(
             "--github", action="store_true", help="Fetch private ja-classic bundle."
@@ -128,6 +131,14 @@ def parse(action: str, argv: list[str]) -> tuple[Plan, bool]:
         selected = selected or CODES
     required = {"speech-syntax": "cohere", "ja-classic": "kanaria"}.get(editor)
     presets = tuple(dict.fromkeys(p for p in (required, args.asr) if p))
+    selected_source = None
+    if not doctor:
+        try:
+            with using_model_source(args.model_source) as selected_source:
+                for preset in presets:
+                    validate_asr_source(preset)
+        except ValueError as exc:
+            parser.error(str(exc))
     plan = Plan(
         editor,
         args.device,
@@ -137,6 +148,7 @@ def parse(action: str, argv: list[str]) -> tuple[Plan, bool]:
         args.firered_vad_model_dir,
         getattr(args, "github", False),
         getattr(args, "source", None),
+        selected_source,
     )
     return plan, getattr(args, "dry_run", False)
 
@@ -190,6 +202,11 @@ def _base(root: Path, device: str) -> None:
 
 def bootstrap(root: Path, argv: list[str]) -> int:
     plan, dry = parse("install", argv)
+    with using_model_source(plan.model_source):
+        return _bootstrap(root, argv, plan, dry)
+
+
+def _bootstrap(root: Path, argv: list[str], plan: Plan, dry: bool) -> int:
     try:
         if dry:
             _describe(plan)
@@ -214,6 +231,8 @@ def bootstrap(root: Path, argv: list[str]) -> int:
 
 def _describe(plan: Plan) -> None:
     print("Device:", plan.device if plan.editor or plan.asr != ("kanaria",) else "cpu")
+    if plan.model_source:
+        print("Model source:", plan.model_source)
     if plan.editor:
         print("Editor:", plan.editor)
     if plan.languages:
@@ -233,7 +252,9 @@ def _describe(plan: Plan) -> None:
     if plan.editor == "ja-classic":
         print("Private ja-integrated bundle required.")
     if plan.alignment:
-        print(f"Standalone alignment: {plan.alignment} (weights may download on first use)")
+        print("Standalone alignment:", plan.alignment)
+        if plan.model_source == "huggingface":
+            print("Alignment weights may download on first use.")
     if plan.editor == "llm":
         print("Ollama is managed separately. Install it and pull your model before using llm.")
     print(
@@ -325,6 +346,15 @@ def _standalone(plan: Plan, install: bool) -> None:
     from .model_download import ensure_vad_directory
 
     ensure_vad_directory(plan.vad or DEFAULT_FIRE_RED_VAD_MODEL_DIR, auto_download=install)
+    if install and plan.model_source == "modelscope":
+        if plan.alignment == "cohere":
+            from .models import install_cohere
+
+            install_cohere()
+        elif plan.alignment:
+            from .alignment_models import prepare
+
+            prepare(plan.alignment, plan.languages)
     if plan.alignment != "parakeet":
         from .aligners.timestamp import TimestampBackend
         from .config import COHERE_MODEL, NEMOTRON_MODEL
@@ -359,7 +389,11 @@ def _steps(plan: Plan, install: bool) -> list[tuple[str, Callable[[], object]]]:
 
 def manage(action: str, argv: list[str]) -> int:
     plan, dry = parse(action, argv)
-    install = action == "setup"
+    with using_model_source(plan.model_source or "huggingface"):
+        return _manage(plan, dry, action == "setup", argv)
+
+
+def _manage(plan: Plan, dry: bool, install: bool, argv: list[str]) -> int:
     label = "Setup plan"
     try:
         _describe(plan)

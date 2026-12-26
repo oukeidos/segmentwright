@@ -13,8 +13,9 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .. import model_source as hub
 from ..languages import CODES
-from ..shared_weights import cache_path, publish
+from ..shared_weights import cache_path, publish, publish_ms
 from .pins import FILES, MODEL, SOURCES, VERSION
 
 GITHUB_REPO = "oukeidos/segmentwright-models"
@@ -23,6 +24,7 @@ __all__ = [
     "VERSION",
     "cli",
     "external_paths",
+    "install_cohere",
     "install_external",
     "require_model",
     "verified_bytes",
@@ -248,31 +250,72 @@ def _fetch_snapshot(name: str) -> Path:
     return snapshot
 
 
+def cached_ms_vad(hashes: dict[str, str]) -> Path:
+    """Reuse the same pair of pinned files for the editor, standalone VAD and ASR."""
+    cache = publish_ms(
+        "vad",
+        {f"VAD/{name}": sha for name, sha in hashes.items()},
+        *SOURCES["vad"],
+        sizes={f"VAD/{name}": FILES["vad"][name][0] for name in hashes},
+        snapshot=_snapshot("vad"),
+    )
+    return cache / "VAD"
+
+
+def local_audio_source(group: str) -> Path:
+    """Look for reusable files even if the ASR worker is installed before the editor."""
+    local = external_paths()[group]
+    return local if local.exists() else _snapshot(group)
+
+
+def _install_vad(target: Path) -> None:
+    if target.exists() or target.is_symlink():
+        _verify(target, "vad")
+    elif hub.model_source() == "modelscope":
+        _install(cached_ms_vad(_hashes("vad")), target, "vad")
+    else:
+        _install(_fetch_snapshot("vad"), target, "vad")
+
+
+def _install_audio(name: str, target: Path) -> Path:
+    """Honor explicit local directories and publish a complete, verified shared copy."""
+    print(f"  Preparing {SOURCES[name][0]} ...", file=sys.stderr, flush=True)
+    if name == "vad":
+        _install_vad(target)
+        return target
+    hashes = _hashes(name)
+    shared = cache_path(name, hashes)
+    if target == shared:
+        _verify(target, name)
+        return target
+    snapshot = _snapshot(name)
+    if target == snapshot or not (target.exists() or target.is_symlink()):
+        if hub.model_source() == "modelscope":
+            sizes = {file: size for file, (size, _) in FILES[name].items()}
+            cached = publish_ms(name, hashes, *SOURCES[name], snapshot=snapshot, sizes=sizes)
+            if target != snapshot:
+                _install(cached, target, name)
+            return cached
+        if target == snapshot:
+            target = _fetch_snapshot(name)
+        else:
+            _install(shared if shared.exists() else _fetch_snapshot(name), target, name)
+    # publish verifies the shared files. An explicit path may override a
+    # different, already published copy and must also be valid on its own.
+    if shared.exists():
+        _verify(target, name)
+    return publish(name, hashes, target.joinpath)
+
+
+def install_cohere() -> Path:
+    """Prepare only the pinned standalone Cohere alignment checkpoint."""
+    return _install_audio("cohere", external_paths()["cohere"])
+
+
 def install_external(vad_dir: Path | None = None) -> None:
     """Install and verify shared speech audio only. Keep existing user paths intact."""
     for name, target in external_paths(vad_dir).items():
-        print(f"  Preparing {SOURCES[name][0]} ...", file=sys.stderr, flush=True)
-        if name == "vad":
-            if target.exists() or target.is_symlink():
-                _verify(target, name)
-            else:
-                _install(_fetch_snapshot(name), target, name)
-            continue
-
-        hashes = _hashes(name)
-        shared = cache_path(name, hashes)
-        if target == shared:
-            _verify(target, name)
-            continue
-        if target == _snapshot(name):
-            target = _fetch_snapshot(name)
-        elif not target.exists() and not target.is_symlink():
-            _install(shared if shared.exists() else _fetch_snapshot(name), target, name)
-        # publish verifies the shared files. An explicit path may override a
-        # different, already published copy and must also be valid on its own.
-        if shared.exists():
-            _verify(target, name)
-        publish(name, hashes, target.joinpath)
+        _install_audio(name, target)
 
 
 def _status(name: str, path: Path) -> None:
@@ -363,11 +406,14 @@ def cli(argv: list[str]) -> int:
         help="Install or verify shared audio only. With ja-integrated, also include Kanaria.",
     )
     parser.add_argument("--firered-vad-model-dir", type=Path)
+    hub.add_model_source(parser)
     args = parser.parse_args(argv)
     if (args.source or args.github) and args.action != "install":
         parser.error("--source and --github require install")
     if args.external and args.action not in ("install", "verify"):
         parser.error("--external requires install or verify")
+    if args.model_source and not (args.external and args.action == "install"):
+        parser.error("--model-source requires install --external")
     if args.action == "install" and not (args.source or args.github or args.external):
         parser.error(
             "Use 'segmentwright setup' for speech-syntax. "
@@ -376,7 +422,20 @@ def cli(argv: list[str]) -> int:
     classic = bool(args.model or args.source or args.github or args.model_dir)
     if (args.language or args.all) and (classic or args.external):
         parser.error("--language and --all apply only to speech-syntax list, status or verify")
+    if args.external and args.action == "install":
+        from ..scribe.local_management import validate_asr_source
 
+        try:
+            with hub.using_model_source(args.model_source):
+                if classic:
+                    validate_asr_source("kanaria")
+                return _run(args, classic)
+        except ValueError as e:
+            parser.error(str(e))
+    return _run(args, classic)
+
+
+def _run(args: argparse.Namespace, classic: bool) -> int:
     vad = args.firered_vad_model_dir
     try:
         if classic:

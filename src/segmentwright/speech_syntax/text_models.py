@@ -13,6 +13,7 @@ import os
 import sys
 from pathlib import Path
 
+from .. import model_source as hub
 from ..languages import LANGUAGES
 
 HORIZON = "Horizon-Labs/punctuation-restoration-small"
@@ -170,10 +171,14 @@ def _ensure(root: Path, model: str, packs: set[str], *, download: bool) -> None:
             continue
         path = root / model / name
         if download and not path.exists() and not path.is_symlink():
-            from huggingface_hub import hf_hub_download
-
             if name.endswith(".safetensors"):
                 print(f"  Downloading {model}/{name} ...", file=sys.stderr, flush=True)
+            if hub.model_source() == "modelscope":
+                # fetch_ms verifies the pinned digest before publishing the file.
+                hub.fetch_ms(model, REVISIONS[model], name, path, digest)
+                continue
+            from huggingface_hub import hf_hub_download
+
             hf_hub_download(
                 repo_id=model, filename=name, revision=REVISIONS[model], local_dir=root / model
             )
@@ -209,10 +214,17 @@ def main() -> None:
     )
     group.add_argument("--all", action="store_true", help="Select every supported language")
     parser.add_argument("--verify", action="store_true", help="Check installed files offline")
+    hub.add_model_source(parser)
     args = parser.parse_args()
     root = model_root()
     languages = tuple(PACKS if args.all else dict.fromkeys(args.language or DEFAULT_LANGUAGES))
-    install(root, languages=languages, verify_only=args.verify)
+    if args.verify:
+        if args.model_source is not None:
+            parser.error("--model-source cannot be combined with --verify")
+        install(root, languages=languages, verify_only=True)
+    else:
+        with hub.using_model_source(args.model_source):
+            install(root, languages=languages)
     print(f"Verified speech text models for {', '.join(languages)} in {root}")
 
 

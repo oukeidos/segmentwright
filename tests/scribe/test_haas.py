@@ -136,12 +136,19 @@ def test_haas_cloud_isolation_and_cache(tmp_path, monkeypatch):
     assert output["chunks"][-1]["end"] == 61
 
 
-def test_previous_haas_install_still_checks_its_worker(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        (dict(before_cli_removal=True), "0aa1bbe01602745f2050"),
+        (dict(before_model_source=True), "614cbfc8ba4dbd5ee4f7"),
+    ],
+)
+def test_previous_haas_install_still_checks_its_worker(tmp_path, monkeypatch, options, expected):
     from segmentwright.scribe.haas import runtime
 
     monkeypatch.setattr(runtime, "root", lambda: tmp_path)
-    profile = runtime.profile(before_cli_removal=True)
-    assert profile == "0aa1bbe01602745f2050"
+    profile = runtime.profile(**options)
+    assert profile == expected
     directory = tmp_path / "installs" / "previous"
     python = directory / "runtime/.venv/bin/python"
     python.parent.mkdir(parents=True)

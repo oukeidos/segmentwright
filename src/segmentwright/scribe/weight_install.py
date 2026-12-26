@@ -1,25 +1,56 @@
-"""Share only pinned Cohere and Nemotron diarization files, never Python runtimes."""
+"""Share pinned model files independently of Python runtimes."""
 
 import errno
 import os
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .. import model_source as source
 from ..model_download import locked_file
-from ..shared_weights import link_or_copy, publish, verify
+from ..models import cached_ms_vad, local_audio_source
+from ..shared_weights import link_or_copy, publish, publish_ms, verify
+from .local.runtime import MODELS, digest
+
+
+def install_file(repo: str, revision: str, name: str, destination: Path, sha256: str) -> None:
+    """Install one pinned file in the inactive worker directory."""
+    if source.model_source() == "modelscope":
+        source.fetch_ms(repo, revision, name, destination, sha256)
+        return
+    from huggingface_hub import hf_hub_download
+
+    cached = Path(hf_hub_download(repo, name, revision=revision))
+    if digest(cached) != sha256:
+        raise RuntimeError(f"Weight integrity check failed for {repo}/{name}")
+    shutil.copy2(cached, destination)
+
+
+def install_vad(directory: Path, hashes: dict[str, str]) -> None:
+    directory.mkdir()
+    if source.model_source() == "modelscope":
+        cache = cached_ms_vad(hashes)
+        for name in hashes:
+            shutil.copy2(cache / name, directory / name)
+        return
+    repo, revision = MODELS["vad"]
+    for name, sha256 in hashes.items():
+        install_file(repo, revision, f"VAD/{name}", directory / name, sha256)
 
 
 def install_weights(directory, group, hashes, repo, revision, *, local=None):
-    from huggingface_hub import hf_hub_download
-
-    def fetch(name):
-        if local:
-            return Path(local).expanduser() / name
-        return Path(hf_hub_download(repo, name, revision=revision))
-
     if local:
-        verify(Path(local).expanduser(), hashes)
-    cache = publish(group, hashes, fetch)
+        provided = Path(local).expanduser()
+        verify(provided, hashes)
+        cache = publish(group, hashes, provided.joinpath)
+    elif source.model_source() == "modelscope":
+        cache = publish_ms(group, hashes, repo, revision, snapshot=local_audio_source(group))
+    else:
+        from huggingface_hub import hf_hub_download
+
+        cache = publish(
+            group, hashes, lambda name: Path(hf_hub_download(repo, name, revision=revision))
+        )
     for name in hashes:
         link_or_copy(cache / name, directory / name)
 

@@ -4,9 +4,17 @@ import argparse
 import json
 import sys
 
+from ..model_source import add_model_source, model_source, using_model_source
 from .presets import PRESETS, asr_language_hint, asr_languages
 
 LOCAL_PRESETS = sorted(k for k, v in PRESETS.items() if v.output_mode == "local")
+
+
+def validate_asr_source(preset: str) -> None:
+    if model_source() == "modelscope" and preset not in ("cohere", "haas-ja"):
+        raise ValueError(
+            f"ModelScope has no verified download for {preset}. Use --model-source huggingface."
+        )
 
 
 def integrated_main(argv: list[str]) -> int:
@@ -16,13 +24,24 @@ def integrated_main(argv: list[str]) -> int:
     parser.add_argument(
         "--device", choices=("cuda", "cpu"), help="Cohere runtime to manage (default: cuda)."
     )
+    add_model_source(parser)
     args = parser.parse_args(argv)
     if args.device and args.preset != "cohere":
         parser.error("--device is only available for the Cohere runtime")
+    if args.command == "install":
+        try:
+            with using_model_source(args.model_source):
+                return manage(args.command, args.preset, parser.prog, device=args.device)
+        except ValueError as exc:
+            parser.error(str(exc))
+    if args.model_source is not None:
+        parser.error("--model-source is only available for install")
     return manage(args.command, args.preset, parser.prog, device=args.device)
 
 
 def manage(command: str, preset: str, prog: str, *, device: str | None = None) -> int:
+    if command == "install":
+        validate_asr_source(preset)
     options = {"device": device} if device else {}
     try:
         if command == "share":

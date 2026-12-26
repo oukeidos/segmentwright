@@ -1,11 +1,16 @@
 """Exercise worker installation with synthetic uv output. No packages are downloaded."""
 
+import hashlib
+import importlib.metadata
+import json
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from segmentwright import alignment_models as weights
 from segmentwright import setup_runtime as runtime
 from segmentwright.aligners.timestamp import TimestampBackend
 from segmentwright.config import COHERE_MODEL
@@ -15,6 +20,8 @@ from segmentwright.config import COHERE_MODEL
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime.sys, "prefix", str(tmp_path / "app"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("SEGMENTWRIGHT_SHARED_MODEL_DIR", str(tmp_path / "shared weights"))
+    monkeypatch.delenv("SEGMENTWRIGHT_MODEL_SOURCE", raising=False)
     for variable in runtime._OVERRIDES.values():
         if variable:
             monkeypatch.delenv(variable, raising=False)
@@ -187,3 +194,84 @@ def test_invalid_selection_is_rejected_before_any_writes(isolated, commands):
     with pytest.raises(ValueError, match="device"):
         runtime.install_runtime("udmono", device="other")
     assert not commands and not isolated.exists()
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_modelscope_wheel_replaces_only_locked_url(isolated, commands, monkeypatch, device):
+    original = runtime._SPECS / f"nemotron-{device}.lock"
+    spec = original.read_text()
+    wheel_url = (runtime._SPECS / "nemotron.txt").read_text().splitlines()[0].split(" @ ")[1]
+    assert f"--hash=sha256:{weights._WHEEL_SHA}" in spec
+
+    def fetch(repo, revision, filename, destination, sha256, *, size):
+        assert (repo, revision) == (weights._NEMOTRON.repo, weights._NEMOTRON.revision)
+        assert filename == f"companion/dist/{weights._WHEEL}"
+        assert sha256 == weights._WHEEL_SHA and size == weights._WHEEL_SIZE
+        return destination
+
+    monkeypatch.setattr(weights.source, "download_ms", fetch)
+    run = runtime.subprocess.run
+
+    def inspect_lock(args, **kwargs):
+        if args[:2] == ["uv", "pip"]:
+            assert args[-3:-1] == ["--require-hashes", "-r"]
+            local = Path(args[-1]).read_text()
+            assert local == spec.replace(wheel_url, weights._wheel_path().as_uri())
+            assert "huggingface.co/" not in local
+        return run(args, **kwargs)
+
+    monkeypatch.setattr(runtime.subprocess, "run", inspect_lock)
+    with weights.source.using_model_source("modelscope"):
+        runtime.install_runtime("nemotron", device=device)
+    assert not Path(commands[-1][-1]).exists()
+    assert original.read_text() == spec
+
+
+def test_offline_wheel_probe_rechecks_digest_with_no_source(isolated, monkeypatch):
+    data = b"synthetic wheel"
+    monkeypatch.setattr(weights, "_WHEEL_SHA", hashlib.sha256(data).hexdigest())
+    monkeypatch.setattr(weights, "_WHEEL_SIZE", len(data))
+    wheel = weights._wheel_path()
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(data)
+    python = runtime.runtime_path("nemotron")
+    python.parent.mkdir(parents=True)
+    python.touch()
+
+    def probe(args, **kwargs):
+        assert args[1] == "-IB"
+        assert kwargs["env"]["HF_HUB_OFFLINE"] == "1"
+        valid = args[6:] == [wheel.as_uri()]
+        return SimpleNamespace(returncode=0 if valid else 1, stderr="bad wheel")
+
+    monkeypatch.setattr(runtime.subprocess, "run", probe)
+    assert runtime.runtime_ready("nemotron")
+    wheel.write_bytes(data.upper())
+    assert not runtime.runtime_ready("nemotron")
+
+
+def test_probe_accepts_only_upstream_or_verified_local_wheel(tmp_path, monkeypatch):
+    wheel_url = (tmp_path / weights._WHEEL).as_uri()
+    spec = (runtime._SPECS / "nemotron.txt").read_text().splitlines()
+    upstream_url = spec[0].split(" @ ")[1]
+    versions = dict(line.split("==") for line in spec[1:])
+    metadata = {}
+
+    def distribution(name):
+        if name == "nemotron-fa-ultra":
+            return SimpleNamespace(read_text=lambda _: json.dumps(metadata))
+        return SimpleNamespace(version=versions[name])
+
+    monkeypatch.setattr(importlib.metadata, "distribution", distribution)
+    for name in ("torch", "soundfile", "regex", "nemotron_fa_ultra"):
+        monkeypatch.setitem(sys.modules, name, SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "fugashi", SimpleNamespace(Tagger=lambda: None))
+    for installed_url in (upstream_url, wheel_url):
+        metadata["url"] = installed_url
+        runtime._probe("nemotron", "cpu", tmp_path, wheel_url)
+    for installed_url in ("https://example.org/model.whl", "file:///unverified/model.whl"):
+        metadata["url"] = installed_url
+        with pytest.raises(RuntimeError, match="Expected nemotron-fa-ultra"):
+            runtime._probe("nemotron", "cpu", tmp_path, wheel_url)
+        with pytest.raises(RuntimeError, match="Expected nemotron-fa-ultra"):
+            runtime._probe("nemotron", "cpu", tmp_path, installed_url)

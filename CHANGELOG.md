@@ -2,16 +2,17 @@
 
 ## [Unreleased]
 
+- `segmentwright` now requires both `--asr` and `--language` when transcribing audio, including with `--transcribe-only`. Add `--asr gemini --language ja` to scripts that relied on both previous defaults. Gemini sends audio to a remote service and may incur charges. With `--transcript FILE`, omit `--asr`. The file can still supply the language. `render` still uses the saved analysis.
+- Removed the `segmentwright-scribe` command. Use `segmentwright input.wav output.json --transcribe-only --asr cohere --language en` for local transcription. Manage workers with `segmentwright models asr`.
 - The default `speech-syntax` editor now uses Horizon Small for punctuation. Run `segmentwright setup` to download it. Add `--device cpu` on CPU-only machines.
-- The editor now sets required speech boundaries and runs UDMono before building any cues. When local speaker evidence and the chunk-wide speaker sequence both favor a cue break, only the stronger penalty applies.
 - A global search replaces the draft-and-revise workflow. The editor scores all legal line breaks and keeps the lowest-cost layout for each text span under equivalent timing constraints. Dynamic programming then selects timed cues across the chunk.
+- The editor now sets required speech boundaries and runs UDMono before building any cues. When local speaker evidence and the chunk-wide speaker sequence both favor a cue break, only the stronger penalty applies.
 - A linear program adjusts cue start and end times together to reduce late starts and early cutoffs. It preserves line breaks, speaker markers and existing speech coverage while limiting overlap with neighboring speech.
 - The editor reports per-cue reading time reductions and caps the combined reduction across two or three consecutive cues. Use `--strict-cps` to enforce the speed limit throughout. Saved analyses still render with their original layout engine.
 - Fixed a crash in `speech-syntax` when a detected speaker change had no valid split point, such as when it fell inside a word. The engine keeps the word intact and reviews the turn without forcing a split.
-- `--asr gemini` now uses `gemini-4-helium` by default. To keep using Hydrogen, pass `--gemini-model gemini-4-hydrogen`.
-- Removed the `segmentwright-scribe` command. Use `segmentwright input.wav output.json --transcribe-only --asr cohere --language en` for local transcription. Manage workers with `segmentwright models asr`.
-- `segmentwright` now requires both `--asr` and `--language` when transcribing audio, including with `--transcribe-only`. Add `--asr gemini --language ja` to scripts that relied on both previous defaults. Gemini sends audio to a remote service and may incur charges. With `--transcript FILE`, omit `--asr`. The file can still supply the language. `render` still uses the saved analysis.
 - Fixed a crash in `speech-syntax` when rechecking speaker boundaries favored different word timings from the initial alignment.
+- `--asr gemini` now uses `gemini-4-helium` by default. To keep using Hydrogen, pass `--gemini-model gemini-4-hydrogen`.
+- Added [ModelScope](docs/INSTALLATION.md#model-download-source) as an optional download source for all ten `speech-syntax` languages, Cohere, Haas-ja and the built-in standalone aligners. Use `--model-source modelscope` with `./install` or `segmentwright setup`. Hugging Face remains the default.
 - Local transcription now preserves spacing around decimals, abbreviations and punctuation when splitting Japanese and English text into lines.
 - Cohere now recognizes accented words such as `café` in English repetition checks during transcription and audio rechecks.
 - The first run after upgrading skips older English Cohere and Japanese or English Granite transcript caches. Subsequent runs reuse the new entries.

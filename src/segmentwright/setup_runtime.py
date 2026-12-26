@@ -6,6 +6,8 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -69,7 +71,7 @@ def runtime_path(name: str, *, device: str = "cuda") -> Path:
     return path
 
 
-def _probe(name: str, device: str, path: Path) -> None:
+def _probe(name: str, device: str, path: Path, wheel_url: str | None = None) -> None:
     """Run under the worker's interpreter. Import no application code or model files."""
     from importlib.metadata import distribution
 
@@ -81,7 +83,16 @@ def _probe(name: str, device: str, path: Path) -> None:
         if " @ " in line:
             package, url = line.split(" @ ")
             info = distribution(package.split("[")[0]).read_text("direct_url.json")
-            if not info or json.loads(info)["url"] != url:
+            allowed = {url}
+            if (
+                name == "nemotron"
+                and package == "nemotron-fa-ultra"
+                and wheel_url
+                and wheel_url.startswith("file:///")
+                and wheel_url.endswith("/" + url.rsplit("/", 1)[-1])
+            ):
+                allowed.add(wheel_url)
+            if not info or json.loads(info)["url"] not in allowed:
                 raise RuntimeError(f"Expected {line}")
         else:
             package, version = line.split("==")
@@ -130,9 +141,17 @@ def _problem(name: str, device: str, path: Path) -> str | None:
         if not path.is_file():
             return "missing interpreter"
         python = str(path)
+    args = [python, "-IB", str(Path(__file__).resolve()), name, device, str(path)]
+    if name == "nemotron":
+        # The isolated probe cannot import Segmentwright. Authorize just the
+        # exact local URL after rechecking the cached wheel in this process.
+        from .alignment_models import verified_wheel_url
+
+        if url := verified_wheel_url():
+            args.append(url)
     try:
         result = subprocess.run(
-            [python, "-IB", str(Path(__file__).resolve()), name, device, str(path)],
+            args,
             env=dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1"),
             capture_output=True,
             text=True,
@@ -151,6 +170,31 @@ def runtime_ready(name: str, *, device: str = "cuda") -> bool:
     return _problem(name, device, runtime_path(name, device=device)) is None
 
 
+@contextmanager
+def _requirements(name: str, lock: Path) -> Iterator[Path]:
+    """Keep all locked hashes when replacing the Nemotron wheel's transport."""
+    from .model_source import model_source
+
+    if name != "nemotron" or model_source() != "modelscope":
+        yield lock
+        return
+    from .alignment_models import download_nemotron_wheel
+
+    requirement = next(
+        line
+        for line in (_SPECS / "nemotron.txt").read_text().splitlines()
+        if line.startswith("nemotron-fa-ultra @ ")
+    )
+    spec = lock.read_text()
+    if spec.count(requirement) != 1:
+        raise RuntimeError(f"Unexpected Nemotron wheel requirement in {lock}")
+    wheel = download_nemotron_wheel()
+    with TemporaryDirectory() as tmp:
+        local = Path(tmp) / lock.name
+        local.write_text(spec.replace(requirement, f"nemotron-fa-ultra @ {wheel.as_uri()}"))
+        yield local
+
+
 def _build(name: str, device: str, directory: Path) -> None:
     flags = []
     if name in _OVERLAYS:
@@ -166,11 +210,21 @@ def _build(name: str, device: str, directory: Path) -> None:
         if name != "ginza":
             flags.extend(["--torch-backend", "cu130" if device == "cuda" else "cpu"])
     suffix = f"-{device}" if name in (*_ALIGNERS, "udmono") else ""
-    lock = _SPECS / f"{name}{suffix}.lock"
-    subprocess.run(
-        ["uv", "pip", "install", "--python", python, *flags, "--require-hashes", "-r", str(lock)],
-        check=True,
-    )
+    with _requirements(name, _SPECS / f"{name}{suffix}.lock") as lock:
+        subprocess.run(
+            [
+                "uv",
+                "pip",
+                "install",
+                "--python",
+                python,
+                *flags,
+                "--require-hashes",
+                "-r",
+                str(lock),
+            ],
+            check=True,
+        )
     if problem := _problem(name, device, _entry(name, directory)):
         raise RuntimeError(f"New {name} worker failed verification: {problem}")
 
@@ -217,4 +271,4 @@ def install_runtime(name: str, *, device: str = "cuda") -> Path:
 
 
 if __name__ == "__main__":
-    _probe(sys.argv[1], sys.argv[2], Path(sys.argv[3]))
+    _probe(sys.argv[1], sys.argv[2], Path(sys.argv[3]), *sys.argv[4:])

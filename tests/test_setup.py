@@ -163,3 +163,56 @@ def test_step_failure_stops_and_suggests_correct_repair(monkeypatch, capsys):
     message = capsys.readouterr().err
     assert "Audio failed: broken library" in message
     assert "segmentwright setup --device cpu --language de" in message
+
+
+@pytest.mark.parametrize("source", ["huggingface", "modelscope"])
+def test_source_flag_overrides_environment_for_one_command(tmp_path, monkeypatch, capsys, source):
+    from segmentwright.model_source import model_source
+
+    other = "huggingface" if source == "modelscope" else "modelscope"
+    monkeypatch.setenv("SEGMENTWRIGHT_MODEL_SOURCE", other)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    flags = ["--model-source", source]
+    assert cli.main(["setup", "--dry-run", *flags]) == 0
+    assert f"Model source: {source}" in capsys.readouterr().out
+    assert setup.parse("install", [])[0].model_source == other
+    assert setup.parse("install", flags)[0].model_source == source
+    assert setup.parse("setup", [])[0].model_source == other
+    calls = []
+    monkeypatch.setattr(
+        cli, "run_with_artifacts_policy", lambda cfg: calls.append(model_source()) or 0
+    )
+    audio = tmp_path / "source.wav"
+    audio.touch()
+    args = [str(audio), str(tmp_path / "out.srt"), "--language", "ja", "--asr", "cohere"]
+    assert cli.main([*args, *flags]) == 0
+    assert cli.main(args) == 0
+    assert calls == [source, other]
+    assert model_source() == other
+
+
+@pytest.mark.parametrize("args", ["--asr kanaria", "--asr granite", "--segmentation ja-classic"])
+def test_unsupported_modelscope_install_fails_before_bootstrap(tmp_path, monkeypatch, capsys, args):
+    monkeypatch.setattr(setup, "_base", lambda *a: pytest.fail("unexpected environment changes"))
+    with pytest.raises(SystemExit) as exc:
+        setup.bootstrap(tmp_path, ["--model-source", "modelscope", *args.split()])
+    assert exc.value.code == 2
+    assert "ModelScope has no verified download" in capsys.readouterr().err
+
+
+def test_modelscope_setup_prepares_only_selected_standalone_aligner(monkeypatch):
+    from segmentwright import alignment_models, model_download, model_source
+
+    monkeypatch.setattr(setup, "_check_system", lambda plan: None)
+    monkeypatch.setattr(setup, "_libraries", lambda *args: None)
+    monkeypatch.setattr(setup.shutil, "which", lambda _: "uv")
+    calls = []
+    monkeypatch.setattr(
+        model_download,
+        "ensure_vad_directory",
+        lambda *a, **kw: calls.append(model_source.model_source()),
+    )
+    monkeypatch.setattr(alignment_models, "prepare", lambda *args: calls.append(args))
+    args = ["--segmentation", "keep-lines", "--alignment-model", "parakeet", "--language", "ja"]
+    assert cli.main(["setup", *args, "--model-source", "modelscope"]) == 0
+    assert calls == ["modelscope", ("parakeet", ("ja",))]
