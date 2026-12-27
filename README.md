@@ -90,48 +90,23 @@ See the [installation guide](docs/INSTALLATION.md) for cache locations, manual i
 
 ## Desktop app
 
-After the [standard installation](#installation), add the Qt bindings to the
-active environment and launch the app. This works with both CPU and CUDA installs.
+<p align="center">
+  <img src="assets/desktop-app.png" width="360" alt="Segmentwright ready to create English subtitles for interview.mp4 with the local Cohere model">
+</p>
+
+After [installation](#installation), run these commands in the activated environment.
 
 ```bash
 uv pip install 'PySide6-Essentials==6.12.1'
 segmentwright gui
 ```
 
-The `gui` extra also includes these bindings and the speech dependencies.
-Use `segmentwright gui interview.mp4` to preselect a file.
+Drop a recording onto the window or open it with `segmentwright gui interview.mp4`.
+Choose a local model, Gemini or OpenRouter, then select the spoken language and
+output format. Click **Create subtitles** for SRT or **Transcribe** for a
+[reusable JSON transcript](#transcribe-once-and-reuse-the-text).
 
-1. Click **+** or drop a recording onto the window. **Ctrl+O** opens the file
-   chooser and **Esc** clears the selection.
-2. Choose a local recognizer, Gemini or an OpenRouter model at the top.
-   **Use transcript** imports an existing JSON transcript and skips recognition.
-3. Choose the spoken language and output at the bottom. Select **Standard subtitles**,
-   **Compact subtitles** or **Transcript only (JSON)** for a
-   [reusable transcript](#transcribe-once-and-reuse-the-text).
-4. Check the output name below the recording. Click it to change the destination.
-   **Create subtitles** or **Transcribe** starts the job. If the default name is
-   taken, the app suggests a numbered filename.
-
-Open **Settings** with **Ctrl+,** to adjust the job.
-
-| Page | Settings |
-| --- | --- |
-| Transcription | Choose the source, ASR model, spoken language and [API key file](docs/INSTALLATION.md#api-key-files). |
-| Gemini | Adjust prompts and generation settings when using Gemini. |
-| Output | Choose SRT or JSON. For SRT, choose segmentation and adjust the supported layout and timing options. |
-| Processing | Select the local device, batch sizes and audio chunk lengths. Choose **CPU** on a CPU-only machine with a compatible recognizer. |
-
-OpenRouter presets supply the model ID and request options. **Custom model**
-opens an editable **Model ID** field, initially set to `microsoft/mai-transcribe-2.5`.
-Use an audio-capable model in the form `provider/model`. This mode skips preset
-options even when the ID matches a preset. **Check key** checks local availability
-without contacting the provider. The app asks before sending audio. Charges may
-apply. Creating SRT still requires local subtitle models.
-
-The ring shows chunk progress for the current stage or elapsed time. The info
-button shows job details. **Stop** cancels the job. The app remembers the recognizer,
-custom OpenRouter ID, spoken language, device, output style, speaker markers and
-theme. It keeps prompts and key file paths in memory for the session.
+On CPU-only machines, set **Settings → Processing → Device** to **CPU**.
 
 ## Generate SRT subtitles
 
