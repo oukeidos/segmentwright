@@ -8,7 +8,6 @@ A **cue** is one screen of text with a start and end time.
 | --- | --- | --- |
 | Time lines you have already edited | [`keep-lines`](#keep-existing-lines) | A standalone aligner matches each line to the recording. |
 | Split long passages with Ollama | [`llm`](#split-with-a-local-llm) | The same aligner times each resulting segment. |
-| Use the Japanese film and TV models | [`ja-classic`](#classic-japanese-editor) | The editor chooses lines, cue boundaries and display times together. |
 
 The examples assume an [installed environment](INSTALLATION.md) with
 `source .venv/bin/activate` and a recording with matching version 1
@@ -20,9 +19,8 @@ To transcribe during the job, replace `--transcript input.json` with an
 [installed recognizer](INSTALLATION.md#local-recognizers) and the source
 language, such as `--asr cohere --language ja`.
 For cloud transcription, `--asr gemini --language ja` sends Japanese
-audio to Gemini and may incur charges. Gemini
-requests subtitle lines in JSON for `keep-lines` and `ja-classic`, and
-plain text for `llm` by default.
+audio to Gemini and may incur charges. By default, Segmentwright asks
+Gemini for subtitle lines in JSON with `keep-lines` and plain text with `llm`.
 
 ## Keep existing lines
 
@@ -122,39 +120,6 @@ In `split-run/resegmentation/chunk_*/`, compare `suggestions.json` with
 `split-run/alignment.json`, each chunk's `segmentation.quality_gate`
 records attempts and `fallback_used`.
 
-## Classic Japanese editor
-
-Use `ja-classic` for Japanese speech and a Japanese transcript. It requires
-a CUDA GPU with native bfloat16 support and access to the private
-`ja-integrated` v1.0.2 bundle. For installation from the pinned release,
-sign in to the GitHub CLI with an authorized account.
-
-```bash
-segmentwright setup --segmentation ja-classic --github
-segmentwright doctor --segmentation ja-classic
-segmentwright episode.mkv episode.srt --transcript episode.json \
-  --segmentation ja-classic --artifacts episode-run
-```
-
-For a local bundle, replace `--github` with `--source /path/to/ja-integrated-1.0.2`.
-Omit the source for a verified installation. To select a different verified
-directory for a job, use `--ja-classic-model-dir DIR`.
-
-The editor removes input line breaks and uses built-in Cohere alignment.
-Language and audio models arrange up to two lines of 16 characters each
-per cue. MOSS checks speaker changes across the recording and Kanaria
-checks selected short exchanges. The editor adjusts adjacent cue times
-together and preserves the parsed words. It cannot restore missing dialogue.
-
-Two speakers can appear in successive cues or share a cue with a `- `
-prefix on both lines. Use `--no-speaker-markers` to hide the prefixes
-while retaining the speaker checks. Inspect `episode-run/speakers.json`
-for per-cue decisions and timing warnings, and `episode-run/integrated.json`
-for the editing steps. See the [Japanese guide](JAPANESE.md) for
-[short imported chunks](JAPANESE.md#short-imported-chunks),
-[examples](JAPANESE.md#five-editing-examples) and
-[output diagnostics](JAPANESE.md#review-the-output).
-
 ## Standalone alignment
 
 With `keep-lines` and `llm`, choose transcription and forced alignment
@@ -188,8 +153,8 @@ See [worker installation](INSTALLATION.md#standalone-alignment) and
 boundaries against nearby audio. Parakeet checks gaps between tokens.
 All three can delay a cue that starts too early across a pause.
 `--no-repair` skips these corrections. Decoding and SRT stabilization
-still run, including the check for overlapping cues. The `ja-classic`
-and `speech-syntax` editors handle timing internally.
+still run, including the check for overlapping cues. The default
+`speech-syntax` editor handles timing internally.
 
 The final check considers the last speech region overlapping each cue
 if that region begins at least 400 ms after the cue starts. The start

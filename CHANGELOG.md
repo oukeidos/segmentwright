@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `render` now requires speech analysis v2, first saved by Segmentwright 0.7.0. To use an analysis from 0.6.0, render it with 0.7.0 or run `--save-analysis` again with the original recording and transcript. Transcript JSON and matching ASR caches remain usable.
+- Removed the `ja-classic` editor, its private bundle commands and the GiNZA worker. Use the default `speech-syntax` editor for Japanese. Kanaria and Haas-ja remain available for transcription.
+- In source checkouts, use `--extra speech` in place of `--extra ja`. The shared audio and MOSS requirement files are now `requirements-speech-audio.txt` and `requirements-speech-moss.txt`.
 - Added an optional English desktop app for generating SRT or transcript JSON with local recognizers, Gemini and OpenRouter presets. It can also import transcripts and adjust subtitle layout and timing. Run `segmentwright gui` after [installing the Qt bindings](README.md#desktop-app).
 - Removed the beta label from local recognizer descriptions and new transcript metadata. Existing installations and compatible transcript caches remain usable.
 

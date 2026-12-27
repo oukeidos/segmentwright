@@ -313,6 +313,8 @@ Use `--subtitle-style` for a preset or set individual limits. These controls app
 
 ### Generate multiple SRT files from one analysis
 
+`render` accepts analyses saved with Segmentwright 0.7.0 or later (v2). For a 0.6.0 analysis, use 0.7.0 to render the file or [repeat the analysis](docs/SPEECH_SYNTAX.md#layout-options) with the original recording and transcript.
+
 Save the analysis while generating a standard subtitle track. Then generate single-line captions or a narrower layout for the same recording.
 
 ```bash
@@ -366,7 +368,6 @@ Use `--segmentation` to select an alternative to [`speech-syntax`](#automatic-su
 | --- | --- |
 | [`keep-lines`](docs/SEGMENTATION.md#keep-existing-lines) | Align subtitle-sized lines you have already split. |
 | [`llm`](docs/SEGMENTATION.md#split-with-a-local-llm) | Request line breaks from a configured Ollama server before forced alignment. |
-| [`ja-classic`](docs/SEGMENTATION.md#classic-japanese-editor) | Use the Japanese film and TV models with CUDA and the private model bundle. |
 
 ## Diagnostics and automation
 

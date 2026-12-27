@@ -3,7 +3,7 @@
 [`speech-syntax`](../README.md#automatic-subtitle-segmentation) is the default subtitle
 editor for [ten languages](../README.md#source-languages). It works with Gemini, a compatible Scribe
 source and saved transcript JSON. The editor uses public models. You can set it
-up without a GitHub login, the private Japanese bundle or Ollama.
+up without a GitHub login or Ollama.
 
 To change an existing layout from a saved analysis, skip model setup and
 [render another SRT](#layout-options). The CPU search uses the main Python
@@ -180,10 +180,12 @@ weights and API keys. Keep the file with the same editor version for
 reproducibility. Changes to the transcript, input language or recording
 require fresh analysis. Saving is opt-in and independent of the ASR cache.
 
-New archives retain the final acoustic state and speaker evidence used by
-the global layout engine. Archives saved by the first editor still render
-with that editor. Run the initial analysis again with the source audio
-and transcript to use the new engine.
+`render` requires speech analysis v2, introduced in Segmentwright 0.7.0.
+It contains the final acoustic state and speaker evidence for the global
+layout engine. To render a v1 file saved by 0.6.0, use Segmentwright 0.7.0.
+To create a v2 file, repeat the initial analysis with the original recording,
+`--transcript` and `--save-analysis`. An editable v1 transcript JSON file
+remains a valid input for `--transcript`.
 
 `render` runs layout and timing on CPU. It does not transcribe,
 open the recording, redetect speakers or call a model. It writes one SRT per

@@ -19,7 +19,7 @@ through uv. Choose **one** command.
 The default installation prepares [speech-syntax](SPEECH_SYNTAX.md), including
 the local Cohere transcription worker, shared audio models, punctuation and
 syntax models. It downloads packages and model files, then checks the setup.
-This path needs no private repository access, Ollama or API keys.
+The default setup needs no Ollama installation or API keys.
 
 Use `./install --dry-run` with the same options to see the components and
 estimate missing model bytes before installing. All ten packs and the shared
@@ -60,9 +60,8 @@ files. Use `setup` to install the editor and local transcription workers first.
 
 ModelScope covers all ten `speech-syntax` languages, Cohere and Haas-ja
 transcription, and the built-in standalone aligners. Granite and Kanaria
-require Hugging Face for automatic installation. This also applies to
-`ja-classic` setup because it requires Kanaria. Ollama models and the
-private Japanese bundle have separate installation steps.
+require Hugging Face for automatic installation. Install Ollama models
+separately for [local LLM segmentation](SEGMENTATION.md#split-with-a-local-llm).
 
 The model source setting leaves uv, PyPI, PyTorch indexes and the pinned
 Transformers archive on GitHub unchanged. The optional Nemotron aligner's
@@ -201,25 +200,7 @@ segmentwright input.wav timed.srt --transcript input.json --segmentation keep-li
 With Hugging Face, a standalone backend may download its model when first used.
 ModelScope setup prepares the selected checkpoints in advance. For Parakeet,
 use `--language en` or `--language ja` to select one, or omit the flag for both.
-The `speech-syntax` and `ja-classic` editors use their own alignment path.
-
-## Classic Japanese editor
-
-This optional CUDA editor requires the private `ja-integrated` bundle.
-Use an account with access to the pinned GitHub release or a local
-directory containing all of its files. Choose one source.
-
-```bash
-segmentwright setup --segmentation ja-classic --github
-```
-
-```bash
-segmentwright setup --segmentation ja-classic --source /path/to/ja-integrated-1.0.2
-```
-
-If the verified bundle is already installed, omit the source. See
-[Japanese installation and licensing](JAPANESE.md#install-on-linux) for
-GitHub authentication, manual setup and offline verification.
+The default `speech-syntax` editor has its own Cohere alignment path.
 
 ## Remote transcription
 
@@ -286,7 +267,7 @@ PYTHONPATH=src .venv-transcription/bin/python -m segmentwright.cli input.wav out
 | --- | --- | --- |
 | Local ASR workers | `~/.local/share/segmentwright-scribe/local` | `SEGMENTWRIGHT_SCRIBE_LOCAL_HOME` or `XDG_DATA_HOME` |
 | Shared audio weights | `~/.cache/segmentwright/shared` | `SEGMENTWRIGHT_SHARED_MODEL_DIR` or `XDG_CACHE_HOME` |
-| Cohere and Nemotron libraries | `.venv/alignment-runtimes/cohere/lib` | `SEGMENTWRIGHT_JA_COHERE_LIB` |
+| Cohere and Nemotron libraries | `.venv/alignment-runtimes/cohere/lib` | `SEGMENTWRIGHT_AUDIO_LIB` |
 | MOSS libraries | `.venv/alignment-runtimes/moss/lib` | Relative to the active environment |
 | FireRedVAD weights | `~/.cache/segmentwright/FireRedVAD/VAD` | `--firered-vad-model-dir` |
 | UDMono interpreter (CUDA) | `~/.cache/segmentwright/udmono-cuda/bin/python` | `SEGMENTWRIGHT_UDMONO_PYTHON` |
@@ -294,13 +275,13 @@ PYTHONPATH=src .venv-transcription/bin/python -m segmentwright.cli input.wav out
 | Text model root | `~/.cache/segmentwright/models/speech-text` | `SEGMENTWRIGHT_SPEECH_TEXT_MODELS` |
 | Layout code cache | Numba default | `NUMBA_CACHE_DIR` |
 | Standalone aligner interpreter | `.venv/alignment-runtimes/<name>/venv/bin/python` | `SEGMENTWRIGHT_COHERE_PYTHON` or `SEGMENTWRIGHT_NEMOTRON_PYTHON` |
-| GiNZA interpreter | `.venv/alignment-runtimes/ginza/bin/python` | `SEGMENTWRIGHT_GINZA_PYTHON` |
 
 Set the same overrides during setup, checks and use. Worker paths under
 `.venv` are relative to the active environment. Setup checks explicit
 interpreter and overlay overrides. To let it manage a worker, unset its
-override. When a standalone
-Cohere environment already has a Python library tree, setup can use
+override. If `SEGMENTWRIGHT_AUDIO_LIB` is unset or empty, the editor also
+accepts the older `SEGMENTWRIGHT_JA_COHERE_LIB` setting.
+When a standalone Cohere environment already has a Python library tree, setup can use
 `alignment-runtimes/cohere/overlay` for editor libraries.
 CPU jobs can reuse a compatible CUDA UDMono interpreter when there is no
 dedicated CPU interpreter. They still run the parser on CPU.
@@ -308,13 +289,28 @@ dedicated CPU interpreter. They still run the parser on CPU.
 Use `SEGMENTWRIGHT_COHERE_MODEL`, `SEGMENTWRIGHT_DIARIZATION_MODEL` and
 `SEGMENTWRIGHT_MOSS_MODEL` for local editor snapshots. The standalone
 aligners accept `SEGMENTWRIGHT_COHERE_MODEL` and `SEGMENTWRIGHT_NEMOTRON_MODEL`.
-Keep shared weights read-only. See [sharing verified files](JAPANESE.md#shared-external-weights)
-for existing Scribe installations.
 
 For a custom FireRedVAD directory, pass `--firered-vad-model-dir DIR`
 to setup, checks and subtitle jobs. The normal job can fetch missing
 FireRedVAD files from the [selected source](#model-download-source). Add `--no-firered-vad-auto-download`
 to prevent this. The separate `--cache-dir` option controls transcript reuse.
+
+### Share existing audio weights
+
+New installations reuse matching files in the shared audio cache automatically.
+If you already have Scribe workers, run the matching command for each installed
+preset to share Cohere weights or the Nemotron diarization weights used by Haas-ja.
+
+```bash
+segmentwright models asr share cohere
+segmentwright models asr share haas-ja
+```
+
+For a CPU Cohere installation, add `--device cpu` to the first command.
+Use the same shared cache directory for setup and transcription. Segmentwright
+checks the SHA-256 manifest before sharing files. Keep linked files read-only.
+Sharing uses hard links when supported on the same filesystem. Other installations
+may need separate copies.
 
 ## Manual installation
 
@@ -326,9 +322,8 @@ automatic worker setup, complete only the first step and run
 ### Main environment
 
 Choose one of the following blocks. Keep the shell variables for the
-subsequent commands. The `speech` extra provides shared dependencies for
-both subtitle editors. Keep the
-extra when resyncing the main environment.
+subsequent commands. The `speech` extra provides dependencies for the default
+editor and for rendering a saved analysis. Keep it when resyncing the main environment.
 
 **CUDA**
 
@@ -357,7 +352,7 @@ variables above are shell conveniences. The CLI takes the device from
 
 ### Editor audio libraries
 
-Both editors use these [runtime specifications](../src/segmentwright/runtime_specs).
+The default editor uses these [runtime specifications](../src/segmentwright/runtime_specs).
 Cohere alignment and Nemotron diarization share an overlay. MOSS requires
 a different Transformers version and uses the main environment's PyTorch
 and tokenizers. Install each set of libraries into its own empty directory.
@@ -371,9 +366,7 @@ uv pip install --python .venv/bin/python --no-deps --require-hashes \
 ```
 
 If a standalone Cohere environment already occupies this path,
-use `segmentwright setup` to keep its libraries separate. For
-`ja-classic`, continue with [GiNZA and the private bundle](JAPANESE.md#manual-runtime-setup).
-For `speech-syntax`, continue below.
+use `segmentwright setup` to keep its libraries separate.
 
 ### Local Cohere and public audio models
 

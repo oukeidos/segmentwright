@@ -13,17 +13,17 @@ under `segmentwright-*.dist-info/licenses/`. The Haas copy also stays beside
 the source at `segmentwright/scribe/haas/vendor/LICENSE`. Relative source
 links in this document refer to the root of the source checkout.
 
-Model weights, the private Japanese inference bundle, external model code
-downloaded at setup, dependency wheels and host binaries are installed
-separately. Each retains its own terms. A container or offline installer
-that includes those files needs its own review of the actual contents.
+Model weights, external model code downloaded at setup, dependency wheels
+and host binaries are installed separately. Each retains its own terms.
+A container or offline installer that includes those files needs its own
+review of the actual contents.
 
 ## Notice basis
 
 - [Project metadata](pyproject.toml) and [main lockfile](uv.lock)
-- [Cohere alignment](requirements-cohere.txt), [Japanese audio](requirements-ja-audio.txt),
-  [GiNZA](requirements-ja-ginza.txt) and [MOSS](requirements-ja-moss.txt) environments
-- [Japanese model pins](src/segmentwright/models/pins.py) and the worker
+- [Cohere alignment](requirements-cohere.txt), [editor audio](requirements-speech-audio.txt),
+  [MOSS](requirements-speech-moss.txt) and [syntax parser](requirements-speech-text.txt) environments
+- [Shared audio model pins](src/segmentwright/models/pins.py) and the worker
   manifests and locks listed below
 
 Versions and applicable terms can vary with the platform, CUDA runtime,
@@ -57,16 +57,14 @@ Use the license files shipped with the exact artifacts for redistribution.
 The bindings and Qt libraries are installed separately. The Segmentwright
 wheel contains the GUI source and uses fonts available on the system.
 
-### Speech and syntax editor and Japanese engine extra (`ja`)
+### Speech and syntax editor (`speech` extra)
 
 | Package | Locked version | Project license |
 | --- | --- | --- |
-| `joblib` | `1.5.3` | BSD-3-Clause |
 | `numba` | `0.65.1` | BSD-2-Clause |
 | `numpy` | `2.4.6` | BSD-3-Clause |
 | `regex` | `2026.5.9` | Apache-2.0 AND CNRI-Python |
 | `safetensors` | `0.7.0` | Apache-2.0 |
-| `scikit-learn` | `1.9.0` | BSD-3-Clause |
 | `scipy` | `1.17.1` | BSD-3-Clause |
 | `tokenizers` | `0.22.2` | Apache-2.0 |
 | `transformers` | `4.57.6` | Apache-2.0 |
@@ -145,6 +143,7 @@ CUDA resolution may vary.
 - `hydra-core 1.3.2`
 - `inflect 7.5.0`
 - `jiwer 3.1.0`
+- `joblib 1.5.3` (BSD-3-Clause)
 - `kaldi-native-fbank 1.22.3`
 - `kaldi-python-io 1.2.2`
 - `kaldialign 0.9.1`
@@ -188,6 +187,7 @@ CUDA resolution may vary.
 - `ruamel-yaml 0.19.1`
 - `sacrebleu 2.6.0`
 - `sacremoses 0.1.1`
+- `scikit-learn 1.9.0` (BSD-3-Clause)
 - `sentencepiece 0.2.1`
 - `soundfile 0.13.1`
 - `sox 1.5.0`
@@ -345,7 +345,7 @@ repository. They are downloaded or materialized locally when the relevant code p
 | Artifact | Source | License / Terms | Notes |
 | --- | --- | --- | --- |
 | FireRedVAD model files (`model.pth.tar`, `cmvn.ark`) | <https://huggingface.co/FireRedTeam/FireRedVAD> | Apache-2.0 according to the upstream model card | Downloaded automatically by default if the configured FireRedVAD model directory is missing. |
-| Default forced-alignment model | [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | Apache-2.0 | The [alignment environment](requirements-cohere.txt), Japanese integrated engine and Scribe preset have separate setups. Check each snapshot independently. |
+| Default forced-alignment model | [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | Apache-2.0 | The [standalone aligner](requirements-cohere.txt), `speech-syntax` editor and Scribe preset have separate environments. Check each snapshot independently. |
 | Experimental forced-alignment model | [Nemotron-3.5-ForcedAligner-Ultra-V2](https://huggingface.co/17slever17/Nemotron-3.5-ForcedAligner-Ultra-V2/tree/9c07ef0d53d33916f9ad57ce6765c9c20f4bf8e1) | OpenMDW-1.1 per model card | The companion wheel requires separate review below. |
 | Japanese forced-alignment model `nvidia/parakeet-tdt_ctc-0.6b-ja` | <https://huggingface.co/nvidia/parakeet-tdt_ctc-0.6b-ja> | CC-BY-4.0 according to the upstream model card | Legacy Japanese alignment option. |
 | English forced-alignment model `nvidia/parakeet-ctc-0.6b` | <https://huggingface.co/nvidia/parakeet-ctc-0.6b> | CC-BY-4.0 according to the upstream model card | Legacy English alignment option. |
@@ -388,67 +388,42 @@ The [UDMono Python worker](https://pypi.org/project/udmono/) has its own
 [runtime requirements](requirements-speech-text.txt). The layout and timing
 solvers use Numba and SciPy from the `speech` extra. For FireRedVAD, the Cohere
 aligner, Nemotron diarization and MOSS, see [model provenance](#model-provenance).
-For audio rechecks see the [Cohere worker](#optional-cohere-worker).
-
-## Optional Japanese Integrated Engine
-
-`models install --github` uses a separately installed [GitHub CLI](https://github.com/cli/cli)
-to download private release assets. The CLI is not bundled with Segmentwright.
-
-The local `ja-integrated` v1.0.2 bundle is separate from the source and wheel. It
-contains four fine-tuned Japanese encoders, their shared tokenizer and configuration,
-the boundary feature vocabulary, calibrated decoder settings, supporting estimators
-and weights. No public distribution
-of this bundle has been approved. Before any publication, review the rights to
-the subtitle and audio training materials, the derived checkpoints, and the
-applicable upstream attribution, license and notice requirements. The project's
-source license does not establish permission to redistribute these artifacts.
+For audio rechecks see the [Cohere worker](#cohere-worker).
 
 ### Model provenance
 
-[Product pins](src/segmentwright/models/pins.py) record the expected sizes and
-SHA-256 digests for the 14 local inference files and 32 external model files. Kanaria has a separate manifest.
-The training input and intermediate research checkpoints are excluded. The
-following license identifiers describe the upstream model cards.
+The [shared audio manifest](src/segmentwright/models/pins.py) records the
+expected sizes and SHA-256 digests for 32 files. The following license
+identifiers describe the upstream model cards.
 
 | Component | Source and revision | License | Role |
 | --- | --- | --- | --- |
-| Japanese ModernBERT | [SB Intuitions modernbert-ja-130m](https://huggingface.co/sbintuitions/modernbert-ja-130m/tree/28c180b16463ba6f3fa79b48756fbf21586fe23e) | MIT | Base model for the direct, language, C5 context and two-line speaker models, plus shared tokenizer and configuration. Preserve the upstream copyright and license notice with any permitted redistribution. |
 | Cohere Transcribe 2.0 | [Cohere Labs](https://huggingface.co/CohereLabs/cohere-transcribe-2.0/tree/e7a14c47621a0b2f905fe22e42f601ac0e218201) | Apache-2.0 | Forced alignment and acoustic features. |
 | Nemotron 3 Diarization | [NVIDIA](https://huggingface.co/nvidia/Nemotron-3-Diarization/tree/52a432672732425e4c19765b9fec9b5810e6f4ba) | OpenMDW-1.1 | Speaker activity. This is separate from the experimental Nemotron forced aligner. |
 | FireRedVAD | [FireRedTeam](https://huggingface.co/FireRedTeam/FireRedVAD/tree/7990aaccc6b7aec1e527743bd30201f2c4a03b8c/VAD) | Apache-2.0 | Speech activity. |
-| MOSS-Transcribe-Diarize | [OpenMOSS-Team](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/tree/10304d926740cf5a5cee05a268086e3265197910) | Apache-2.0 | Full-source speech and speaker evidence. The pinned local snapshot includes processor and model code. |
-
-The [ModernBERT-Ja-130M license](https://huggingface.co/sbintuitions/modernbert-ja-130m/blob/28c180b16463ba6f3fa79b48756fbf21586fe23e/LICENSE)
-at the revision above is byte-identical to the [SB Intuitions MIT notice](licenses/kanaria/LICENSE-MIT-ModernBERT-Ja-70M.txt)
-provided with Kanaria. The two model sizes serve different purposes.
+| MOSS-Transcribe-Diarize | [OpenMOSS-Team](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/tree/10304d926740cf5a5cee05a268086e3265197910) | Apache-2.0 | Speech and speaker evidence across each audio chunk. The pinned local snapshot includes processor and model code. |
 
 ### MOSS model code and weights
 
-`models install ja-integrated --external` obtains the pinned
+`segmentwright models install --external` obtains the pinned
 [OpenMOSS-Team snapshot](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/tree/10304d926740cf5a5cee05a268086e3265197910)
 separately. The [model card](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/blob/10304d926740cf5a5cee05a268086e3265197910/README.md)
 identifies [Apache-2.0](licenses/Apache-2.0.txt). The 17 pinned files include
 three executable Python modules for configuration, processing and modeling.
-The [worker](src/segmentwright/resegmentation/moss_worker.py) loads the
+The [worker](src/segmentwright/speech_syntax/moss.py) loads the
 verified local snapshot with custom code enabled. Include those modules in
 any review of a copied cache. Preserve the relevant upstream notices and
 mark any modifications if redistributing them.
 
-### Optional language and audio runtimes
+### Audio runtimes
 
-- The integrated editor requires the [MOSS overlay](requirements-ja-moss.txt)
-  with Transformers 5.6.0 and Hugging Face Hub 1.10.2. The CPU editor uses the
-  Fugashi and UniDic installation in the Japanese audio overlay for readings.
-  The [Kanaria worker](#optional-kanaria-worker)
-  is also required for integrated generation.
-
-- The MOSS overlay uses Transformers and Hugging Face Hub (Apache-2.0),
+- The [MOSS overlay](requirements-speech-moss.txt) uses Transformers 5.6.0
+  and Hugging Face Hub 1.10.2 (Apache-2.0),
   Typer, Rich, markdown-it-py, mdurl and annotated-doc (MIT), and
   Shellingham (ISC). Consult the exact distributions
   for bundled data, subcomponents and notices.
-- The Japanese text worker uses Transformers, Tokenizers and Safetensors
-  (Apache-2.0). The separate [audio overlay](requirements-ja-audio.txt) uses a
+- Cohere alignment and Nemotron diarization share an
+  [audio overlay](requirements-speech-audio.txt) with a
   [pinned Transformers revision](https://github.com/huggingface/transformers/commit/7e9e270f4cc745639346a7a334924d672c1866fd),
   Tokenizers, Hugging Face Hub, Safetensors and Kernels (Apache-2.0).
   The standalone Cohere alignment worker uses the same Transformers revision
@@ -459,15 +434,6 @@ mark any modifications if redistributing them.
   [unidic-lite](https://pypi.org/project/unidic-lite/1.0.8/) package offers its
   wrapper under MIT or WTFPL and distributes UniDic 2.1.2 under BSD terms.
   Retain the dictionary and bundled binary notices if packaging these wheels.
-- The [parser environment](requirements-ja-ginza.txt) uses spaCy,
-  [GiNZA and ja-ginza](https://github.com/megagonlabs/ginza#license) (MIT),
-  SudachiPy and SudachiDict-core (Apache-2.0). The ja-ginza 5.3.0 model metadata
-  lists the training and lexical sources separately, including UD Japanese BCCWJ
-  and GSK2014-A. Retain the model metadata and consult the source-specific terms
-  before reusing any underlying corpus.
-- The estimators rely on the tested scikit-learn 1.9.0 and joblib 1.5.3
-  versions (BSD-3-Clause). Only load serialized estimators whose bytes match the
-  digest in the installed source. The local bundle includes no Python runtime.
 
 ## Scribe transcription
 
@@ -501,9 +467,11 @@ NeMo, flash-linear-attention, Triton, PyTorch and their dependencies retain thei
 own licenses. Versions and distribution hashes are recorded in the bundled
 upstream `uv.lock`. The Segmentwright wheel excludes weights and dependency binaries.
 
-## Optional Cohere worker
+## Cohere worker
 
-The opt-in Cohere preset downloads [CohereLabs/cohere-transcribe-2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0/tree/8a0c7272cdf99168c6e10da85da28d532502f50c)
+The default editor uses the local Cohere worker to recheck short audio
+excerpts even when you supply the transcript. The same worker handles
+`--asr cohere`. Setup downloads [CohereLabs/cohere-transcribe-2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0/tree/8a0c7272cdf99168c6e10da85da28d532502f50c)
 separately. Its model card declares Apache-2.0. The Segmentwright wheel contains a
 checksum manifest and no model weights. The isolated environment uses PyTorch,
 TorchAudio, Transformers, Accelerate, SoundFile and their dependencies,
@@ -513,10 +481,9 @@ for pinned versions and the installed distributions for their license terms.
 
 ## Optional Kanaria worker
 
-Kanaria is optional for standalone transcription and required for Japanese
-integrated generation, including jobs with a supplied transcript. The CPU
-worker uses the same [Parakeet Inc. Kanaria v1.0 ONNX files](https://huggingface.co/Parakeet-Inc/kanaria/tree/f3a3e7d8d36931e281bebc41764d705b64895339/onnx/v1_0)
-for initial transcription and selective verification. The [manifest](src/segmentwright/scribe/kanaria/model.json)
+Kanaria is an optional CPU worker for Japanese transcription. It uses the
+[Parakeet Inc. Kanaria v1.0 ONNX files](https://huggingface.co/Parakeet-Inc/kanaria/tree/f3a3e7d8d36931e281bebc41764d705b64895339/onnx/v1_0)
+for `--asr kanaria`. The [manifest](src/segmentwright/scribe/kanaria/model.json)
 pins the Q8 encoder, decoder, joiner and vocabulary. The worker downloads
 these four files separately from the attribution documents.
 
@@ -545,7 +512,7 @@ wheel notices, including those for embedded libraries, if shipping this runtime.
   identify modified files and reproduce applicable upstream NOTICE content.
   Keep the three documents above with any redistribution of Kanaria weights.
 - Review separately downloaded models and code before distributing an offline
-  cache. Exclude private Japanese assets unless publication has been cleared.
+  cache.
 - If you distribute an environment, container, installer, or frozen application that bundles Python
   wheels, preserve the license files and notices included in those wheels.
 - If you bundle CUDA-enabled PyTorch, NeMo, CUDA, or NVIDIA runtime packages, include the applicable
