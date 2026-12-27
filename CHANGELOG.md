@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.8.0] - 2026-12-28
 
 - `render` now requires speech analysis v2, first saved by Segmentwright 0.7.0. To use an analysis from 0.6.0, render it with 0.7.0 or run `--save-analysis` again with the original recording and transcript. Transcript JSON and matching ASR caches remain usable.
 - Removed the `ja-classic` editor, its private bundle commands and the GiNZA worker. Use the default `speech-syntax` editor for Japanese. Kanaria and Haas-ja remain available for transcription.
