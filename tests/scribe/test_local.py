@@ -255,6 +255,7 @@ def test_local_cache_hit_skips_all_workers(tmp_path, monkeypatch, language):
     expected = {"ja": "7.35. Done.", "en": "7.35.\nDone.", "de": "old"}
     assert data["chunks"][0]["text"] == expected[language]
     assert metadata["cache_hit"]
+    assert "beta" not in metadata
     assert metadata["preset"] == metadata["backend"] == "granite"
 
 
@@ -379,6 +380,7 @@ def test_all_local_profiles_preserve_source_separators():
     ("options", "expected"),
     [
         (dict(before_raw_cache=True), "fc8bdfe756de7b7acbb7"),
+        (dict(before_label_removal=True), "9e62c4810cb21da320a9"),
         (dict(before_cli_removal=True), "239dc1d88eae48932ba0"),
     ],
 )

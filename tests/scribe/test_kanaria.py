@@ -150,6 +150,7 @@ def test_offline_cache_and_empty(local, monkeypatch):
     transcribe(local)
     doc = json.loads(local.output_path.read_text())
     assert len(calls) == 1 and doc["metadata"]["cache_hit"]
+    assert "beta" not in doc["metadata"]
     assert doc["chunks"][0]["text"] == "はい。\n次！"
     assert doc["chunks"][-1]["text"] == "" and doc["chunks"][-1]["end"] == 40
     transcribe(replace(local, cache_enabled=False))

@@ -53,7 +53,6 @@ def run(config) -> ScribeResult:
         batch_size=config.cohere_batch_size,
         device=device,
         precision="float32" if device == "cpu" else "bfloat16",
-        beta=True,
         timing="audio_chunk_boundaries",
     )
     key = dict(**metadata, bounds=bounds, planner=asdict(planner), language=config.language)

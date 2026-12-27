@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added an optional English desktop app for generating SRT or transcript JSON with local recognizers, Gemini and OpenRouter presets. It can also import transcripts and adjust subtitle layout and timing. Run `segmentwright gui` after [installing the Qt bindings](README.md#desktop-app).
+- Removed the beta label from local recognizer descriptions and new transcript metadata. Existing installations and compatible transcript caches remain usable.
+
 ## [0.7.0] - 2026-12-26
 
 - `segmentwright` now requires both `--asr` and `--language` when transcribing audio, including with `--transcribe-only`. Add `--asr gemini --language ja` to scripts that relied on both previous defaults. Gemini sends audio to a remote service and may incur charges. With `--transcript FILE`, omit `--asr`. The file can still supply the language. `render` still uses the saved analysis.

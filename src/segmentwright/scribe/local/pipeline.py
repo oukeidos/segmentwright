@@ -141,7 +141,6 @@ def run(config) -> ScribeResult:
             for k, v in installation["models"].items()
         },
         "cache_hit": cached is not None,
-        "beta": True,
     }
     payload = {"version": 1, "language": config.language, "chunks": chunks}
     validate_transcript_chunks_payload(

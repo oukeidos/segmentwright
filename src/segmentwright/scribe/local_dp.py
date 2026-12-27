@@ -21,11 +21,13 @@ def transcript_cache(config, key, *previous_profiles):
 
     cache = path(key)
     if config.cache_enabled and not cache.is_file():
-        for previous_profile in previous_profiles:
-            previous = dict(key, runtime_profile=previous_profile)
-            prior = path(previous)
-            if prior.is_file():
-                return prior, previous
+        # The old release label was part of the key, independent of inference.
+        for profile in (key["runtime_profile"], *previous_profiles):
+            candidate = dict(key, runtime_profile=profile)
+            for previous in (candidate, dict(candidate, beta=True)):
+                prior = path(previous)
+                if prior.is_file():
+                    return prior, previous
     return cache, key
 
 

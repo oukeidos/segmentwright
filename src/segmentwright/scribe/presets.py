@@ -32,14 +32,14 @@ PRESETS = {
     "kanaria": Preset(
         model="Parakeet-Inc/kanaria",
         languages=("ja",),
-        description="Offline Japanese transcription on CPU with Kanaria Q8 (beta)",
+        description="Offline Japanese transcription on CPU with Kanaria Q8",
         output_version="kanaria-transcript-v1",
         request_options={},
         output_mode="local",
     ),
     "cohere": Preset(
         model="CohereLabs/cohere-transcribe-2.0",
-        description="Offline Cohere Transcribe 2.0 (beta)",
+        description="Offline Cohere Transcribe 2.0",
         output_version="cohere-transcript-v1",
         request_options={},
         output_mode="local",
@@ -47,7 +47,7 @@ PRESETS = {
     "haas-ja": Preset(
         model="third-intelligence/Haas-ja-v1.0",
         languages=("ja",),
-        description="Offline Japanese Haas transcription with Nemotron speaker-turn chunks (beta)",
+        description="Offline Japanese Haas transcription with Nemotron speaker-turn chunks",
         output_version="haas-ja-transcript-v1",
         request_options={},
         output_mode="local",
@@ -55,7 +55,7 @@ PRESETS = {
     "granite": Preset(
         model="local/granite",
         languages=("ja", "en", "de", "fr", "es", "it", "pt"),
-        description="Offline Granite transcription with selective Granite gap repair (beta)",
+        description="Offline Granite transcription with selective Granite gap repair",
         output_version="local-transcript-v1",
         request_options={},
         output_mode="local",

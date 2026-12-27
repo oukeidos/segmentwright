@@ -49,7 +49,6 @@ def run(config) -> ScribeResult:
         device="cpu",
         precision="q8",
         decoding="greedy",
-        beta=True,
         timing="audio_chunk_boundaries",
     )
     key = dict(**metadata, language=config.language, bounds=bounds, planner=asdict(planner))

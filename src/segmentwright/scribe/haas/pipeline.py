@@ -193,7 +193,6 @@ def run(config) -> ScribeResult:
         "batch_size": config.haas_batch_size,
         "precision": "bfloat16",
         "cache_hit": hit,
-        "beta": True,
         "timing": "audio_chunk_boundaries",
     }
     payload = write_transcript_chunks(

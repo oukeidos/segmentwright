@@ -41,12 +41,17 @@ def profile(
     *,
     legacy_install: bool | None = None,
     before_progress: bool = False,
+    before_label_removal: bool = False,
     before_cli_removal: bool = False,
     before_model_source: bool = False,
 ) -> str:
     import hashlib
 
     hashes = {str(p.relative_to(PACKAGE)): digest(p) for p in bundle_files()}
+    if before_label_removal or before_model_source or before_cli_removal:
+        # Segmentwright 0.7.0 included a release label in the host output metadata.
+        hashes["pipeline.py"] = "04f1a8f27a5f4c2a96c5bbfb113e1b9b6113ec551d350d2fe8bb324d09b3fcf0"
+        hashes["runtime.py"] = "33fa17bca6c4b984ce3c9d1bad7a36bb2294dffa119ab78e9d36ac06efe642d2"
     if before_model_source:
         # The installer changed while the pinned weights and worker stayed the same.
         hashes["runtime.py"] = "d9aac5eaa2defaed6c3807a205365571821663c9209a7782660796eeaccc8a49"
@@ -85,6 +90,7 @@ def load_installation() -> dict:
     # The released Scribe profiles also covered the former chunking/VAD module paths.
     current_workers = (
         profile(),
+        profile(before_label_removal=True),
         profile(before_model_source=True),
         profile(before_cli_removal=True),
     )

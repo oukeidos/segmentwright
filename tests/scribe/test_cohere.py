@@ -1,5 +1,6 @@
 """Cohere preset, isolated installation, selective recovery and cache contracts."""
 
+import hashlib
 import json
 import shutil
 import wave
@@ -159,6 +160,7 @@ def test_pipeline_cache(tmp_path, monkeypatch, device):
     transcribe(c)
     data = json.loads(c.output_path.read_text())
     assert data["metadata"]["cache_hit"] and len(calls) == 1
+    assert "beta" not in data["metadata"]
     assert data["chunks"][0]["text"] == "はい。\n次！"
     assert data["chunks"][-1]["end"] == 61
     transcribe(replace(c, language="en"))
@@ -175,8 +177,17 @@ def test_pipeline_cache(tmp_path, monkeypatch, device):
         with monkeypatch.context() as patch:
             patch.setattr(runtime, "profile", lambda previous=previous, **kwargs: previous)
             transcribe(job)
+        # Pre-release builds included a label in the cache key and transcript.
+        entry = next((job.cache_dir / "cohere_transcripts").glob("*.json"))
+        cached = json.loads(entry.read_text())
+        assert "beta" not in cached["key"]
+        cached["key"]["beta"] = True
+        digest = hashlib.sha256(json.dumps(cached["key"], sort_keys=True).encode()).hexdigest()
+        entry.write_text(json.dumps(cached))
+        entry.rename(entry.with_name(f"{digest}.json"))
         before = len(calls)
         transcribe(job)
+        assert "beta" not in json.loads(job.output_path.read_text())["metadata"]
         assert len(calls) == before + (language == "en")
         assert json.loads(job.output_path.read_text())["metadata"]["cache_hit"] == (
             language != "en"

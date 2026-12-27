@@ -48,10 +48,15 @@ def profile(
     before_progress: bool = False,
     before_languages: bool = False,
     before_raw_cache: bool = False,
+    before_label_removal: bool = False,
     before_cli_removal: bool = False,
 ) -> str:
     files = sorted(p for p in PACKAGE.iterdir() if p.suffix in {".py", ".lock"})
     hashes = {p.name: digest(p) for p in files}
+    if before_label_removal:
+        # Segmentwright 0.7.0 included a release label in the host output metadata.
+        hashes["pipeline.py"] = "2a532298e17b633e427095b393bb42cb64cc6f5f5864681963b4d52168129005"
+        hashes["runtime.py"] = "82f94d00daf1c0c69bdceddb52dbc25d649c748b20e8b40b9c1352114427b8bf"
     if before_cli_removal:
         # Only host CLI dispatch and diagnostics changed. Hash the live workers as usual.
         hashes["runtime.py"] = "edff03c6c6bb46f577a4a97994c53f227c4bd9fb93bfb8f322fa970a6f129229"
@@ -164,7 +169,12 @@ def load_installation(root: Path | None = None) -> dict:
     data = json.loads(active.read_text())
     # Scribe 0.7.1 also hashed the orchestration modules, which moved in 0.4.
     current = profile()
-    current_workers = (current, profile(before_cli_removal=True), profile(before_raw_cache=True))
+    current_workers = (
+        current,
+        profile(before_label_removal=True),
+        profile(before_cli_removal=True),
+        profile(before_raw_cache=True),
+    )
     if data.get("profile") not in (
         *current_workers,
         profile(before_languages=True),

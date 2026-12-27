@@ -1,6 +1,7 @@
 # Segmentwright
 
-Segmentwright is a command-line **SRT subtitle generator** for audio and video.
+Segmentwright generates **SRT subtitles** from audio and video on the command
+line or in an optional [desktop app](#desktop-app).
 It combines **forced alignment**, **speaker diarization** and **dependency parsing**
 to turn a transcript into timed subtitles. Analyze a recording once, then
 generate two-line subtitles or single-line captions from the same analysis.
@@ -86,6 +87,51 @@ On CPU, add `--device cpu` to `./install`, `setup` and `doctor`. Inventory and c
 See the [installation guide](docs/INSTALLATION.md) for cache locations, manual installation and additional models.
 
 </details>
+
+## Desktop app
+
+After the [standard installation](#installation), add the Qt bindings to the
+active environment and launch the app. This works with both CPU and CUDA installs.
+
+```bash
+uv pip install 'PySide6-Essentials==6.12.1'
+segmentwright gui
+```
+
+The `gui` extra also includes these bindings and the speech dependencies.
+Use `segmentwright gui interview.mp4` to preselect a file.
+
+1. Click **+** or drop a recording onto the window. **Ctrl+O** opens the file
+   chooser and **Esc** clears the selection.
+2. Choose a local recognizer, Gemini or an OpenRouter model at the top.
+   **Use transcript** imports an existing JSON transcript and skips recognition.
+3. Choose the spoken language and output at the bottom. Select **Standard subtitles**,
+   **Compact subtitles** or **Transcript only (JSON)** for a
+   [reusable transcript](#transcribe-once-and-reuse-the-text).
+4. Check the output name below the recording. Click it to change the destination.
+   **Create subtitles** or **Transcribe** starts the job. If the default name is
+   taken, the app suggests a numbered filename.
+
+Open **Settings** with **Ctrl+,** to adjust the job.
+
+| Page | Settings |
+| --- | --- |
+| Transcription | Choose the source, ASR model, spoken language and [API key file](docs/INSTALLATION.md#api-key-files). |
+| Gemini | Adjust prompts and generation settings when using Gemini. |
+| Output | Choose SRT or JSON. For SRT, choose segmentation and adjust the supported layout and timing options. |
+| Processing | Select the local device, batch sizes and audio chunk lengths. Choose **CPU** on a CPU-only machine with a compatible recognizer. |
+
+OpenRouter presets supply the model ID and request options. **Custom model**
+opens an editable **Model ID** field, initially set to `microsoft/mai-transcribe-2.5`.
+Use an audio-capable model in the form `provider/model`. This mode skips preset
+options even when the ID matches a preset. **Check key** checks local availability
+without contacting the provider. The app asks before sending audio. Charges may
+apply. Creating SRT still requires local subtitle models.
+
+The ring shows chunk progress for the current stage or elapsed time. The info
+button shows job details. **Stop** cancels the job. The app remembers the recognizer,
+custom OpenRouter ID, spoken language, device, output style, speaker markers and
+theme. It keeps prompts and key file paths in memory for the session.
 
 ## Generate SRT subtitles
 
@@ -377,7 +423,9 @@ segmentwright meeting.webm resumed.srt \
   --transcript meeting-run/asr/transcript_chunks.json --artifacts resumed-run
 ```
 
-Use a fresh output name and artifacts directory for each run. `--overwrite` permits replacement. Use `--cache-dir` to reuse matching transcript results or `--no-cache` to disable the transcript cache. Without `--artifacts`, temporary working files are removed even on failure.
+Use a fresh output name and artifacts directory for each run. `--overwrite` permits replacement.
+
+The desktop app and CLI enable the transcript cache by default. It lets matching audio and recognition settings reuse a transcription. By default the cache lives in the temporary job folder, which is removed when the job finishes. This is separate from installed models. On the command line, `--cache-dir DIR` keeps results for future jobs, `--artifacts DIR` keeps the job folder including its default cache, and `--no-cache` disables transcript caching.
 
 </details>
 

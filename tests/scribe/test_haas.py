@@ -125,6 +125,7 @@ def test_haas_cloud_isolation_and_cache(tmp_path, monkeypatch):
     pipeline.transcribe(c)
     assert len(calls) == 1
     assert json.loads((c.artifacts_dir / "run_summary.json").read_text())["cache_hit"]
+    assert "beta" not in json.loads(c.output_path.read_text())["metadata"]
     pipeline.transcribe(replace(c, haas_batch_size=1))
     assert len(calls) == 2
     install["profile"] = "other-model-runtime"
@@ -139,6 +140,7 @@ def test_haas_cloud_isolation_and_cache(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("options", "expected"),
     [
+        (dict(before_label_removal=True), "ad2e439c713a5cbd1e7e"),
         (dict(before_cli_removal=True), "0aa1bbe01602745f2050"),
         (dict(before_model_source=True), "614cbfc8ba4dbd5ee4f7"),
     ],

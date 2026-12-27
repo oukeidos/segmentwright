@@ -47,6 +47,16 @@ Use the license files shipped with the exact artifacts for redistribution.
 | `torchaudio` | `2.11.0` | BSD-2-Clause | Loads and resamples audio for local alignment. |
 | `torchcodec` | `0.14.0` | BSD-3-Clause | Provides media decoding support in the PyTorch ecosystem. |
 
+### Optional desktop app (`gui`)
+
+| Package | Locked version | License expression from package metadata |
+| --- | --- | --- |
+| `PySide6-Essentials` | `6.12.1` | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only |
+| `shiboken6` | `6.12.1` | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only |
+
+The bindings and Qt libraries are installed separately. The Segmentwright
+wheel contains the GUI source and uses fonts available on the system.
+
 ### Speech and syntax editor and Japanese engine extra (`ja`)
 
 | Package | Locked version | Project license |

@@ -40,6 +40,10 @@ from .workdir import cleanup_stale_temp_workdirs, temporary_artifacts_dir
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["gui"]:
+        from .gui import launch
+
+        return launch(argv[1:])
     if argv[:1] in (["setup"], ["doctor"]):
         from .setup import manage
 
@@ -188,7 +192,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Use --asr and --language to transcribe audio, or --transcript FILE to reuse text."
         ),
         epilog=(
-            "Run segmentwright render --help to reuse a saved analysis, or "
+            "Run segmentwright gui for the desktop app, "
+            "segmentwright render --help to reuse a saved analysis, or "
             "segmentwright setup --help to install components, segmentwright doctor --help "
             "to check them, or segmentwright models --help for local model management."
         ),
