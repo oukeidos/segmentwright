@@ -9,10 +9,10 @@ from tempfile import TemporaryDirectory
 from ..config import DEFAULT_ENV_FILE, AppConfig
 from ..logging_utils import ConsoleReporter
 from ..pipeline import export_editor, warn_reading_time
-from ..resegmentation.ja_runtime import display_rows
 from ..srt import SrtCue, build_final_assembly_report
 from ..vad.base import VadSegment
 from .analysis_store import restore
+from .output import display_rows
 from .runner import render_saved
 from .runtime import check_layout_runtime
 
@@ -67,9 +67,7 @@ def render_file(analysis: Path, output: Path, *, args: Namespace) -> None:
             offset = row["offset_ms"]
             warn_reading_time(reporter, row["id"], pred)
             chunks.append((row["id"], offset, pred))
-            for text, start, end in display_rows(
-                pred, row["text"], mode="speech-syntax", language=language, spec=layout
-            ):
+            for text, start, end in display_rows(pred, row["text"], layout):
                 cues.append(SrtCue((offset + start) / 1000, (offset + end) / 1000, text))
         if not build_final_assembly_report(
             input_cues=cues, output_cues=cues, source_duration_sec=duration

@@ -83,7 +83,6 @@ VALUES = {
     "llm": "Local LLM",
     "speech-syntax": "Speech syntax",
     "keep-lines": "Keep lines",
-    "ja-classic": "Japanese classic",
 }
 SOURCES = {
     "Local": "Local",

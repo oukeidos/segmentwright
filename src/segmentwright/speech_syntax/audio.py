@@ -23,12 +23,12 @@ def runtime_paths(vad_dir: Path | None = None) -> dict[str, Path]:
         if not (cohere / "transformers/models" / module).is_dir():
             raise ValueError(
                 f"Missing {module} at {cohere}. Run segmentwright setup "
-                "(add --device cpu for CPU) or see requirements-ja-audio.txt."
+                "(add --device cpu for CPU) or see requirements-speech-audio.txt."
             )
     if not (moss / "transformers").is_dir():
         raise ValueError(
             f"Missing MOSS libraries at {moss}. Run segmentwright setup "
-            "(add --device cpu for CPU) or see requirements-ja-moss.txt."
+            "(add --device cpu for CPU) or see requirements-speech-moss.txt."
         )
     return dict(verify_external(vad_dir), cohere_lib=cohere.absolute(), moss_lib=moss)
 

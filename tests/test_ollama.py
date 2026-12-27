@@ -43,7 +43,7 @@ def test_is_local_ollama_url() -> None:
     assert not is_local_ollama_url("http://192.168.0.2:11434")
 
 
-@pytest.mark.parametrize("engine", ["speech-syntax", "keep-lines", "ja-classic", None])
+@pytest.mark.parametrize("engine", ["speech-syntax", "keep-lines", None])
 def test_other_modes_skip_ollama(engine) -> None:
     assert not build_ollama_runtime_config(replace(app_config(), segmentation=engine)).enabled
 

@@ -18,7 +18,9 @@ def test_runtime_checks_models_without_a_compiler(tmp_path, monkeypatch):
     )
     monkeypatch.setenv("CXX", str(tmp_path / "missing"))
     monkeypatch.setattr(runtime.importlib.util, "find_spec", lambda name: object())
-    monkeypatch.setattr(runtime, "load_installation", lambda device: tmp_path / device)
+    monkeypatch.setattr(
+        "segmentwright.scribe.cohere.runtime.load_installation", lambda device: tmp_path / device
+    )
     monkeypatch.setattr(runtime.audio, "runtime_paths", lambda vad: {"vad": vad})
     calls = []
     monkeypatch.setattr(

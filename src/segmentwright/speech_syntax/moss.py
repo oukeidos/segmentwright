@@ -1,11 +1,8 @@
 """Isolated, offline MOSS inference over one continuous 16 kHz source."""
 
-import json
 import re
-import sys
 import wave
 from decimal import Decimal
-from pathlib import Path
 
 
 def starts(samples):
@@ -158,19 +155,3 @@ class MossAnalyzer:
                     yield dict(**d, raw=raw, segments=seg if eos else [], flags=flags, eos=eos)
                 if progress:
                     progress("windows", pos + len(batch), len(positions))
-
-
-def analyze(audio, directory, *, progress=None):
-    """The classic Japanese editor passes one continuous recording."""
-    yield from MossAnalyzer(directory).analyze(audio, progress=progress)
-
-
-if __name__ == "__main__":
-    if __package__:
-        from .ja_progress import emit
-    else:
-        from ja_progress import emit
-
-    with Path(sys.argv[3]).open("w", encoding="utf-8") as out:
-        for window in analyze(sys.argv[1], Path(sys.argv[2]), progress=emit):
-            print(json.dumps(window, ensure_ascii=False), file=out, flush=True)

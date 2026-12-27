@@ -59,12 +59,12 @@ def test_invalid_existing_environment_preserved(tmp_path, monkeypatch):
     assert (venv / "marker").read_text() == "old"
 
 
-def test_default_public_plan_avoids_classic():
+def test_default_plan_uses_the_speech_editor_and_cohere():
     plan, _ = setup.parse("setup", [])
     assert plan.device == "cuda" and plan.languages == CODES and len(plan.languages) == 10
     assert plan.asr == ("cohere",)
     assert plan.runtimes == ("audio", "moss", "udmono")
-    assert not plan.github and not plan.source
+    assert plan.editor == "speech-syntax"
     assert "kanaria" not in str(setup._steps(plan, True))
 
 
@@ -77,7 +77,7 @@ def test_cli_dry_run_offline_and_no_installs(tmp_path, monkeypatch, capsys):
     )
     out = capsys.readouterr().out
     assert "Languages: ko\n" in out and "cpu" in out
-    assert "ja-integrated" not in out
+    assert "Isolated runtimes: audio, moss, udmono" in out
     assert not list(tmp_path.iterdir())
 
 
@@ -101,9 +101,6 @@ def test_component_selection():
         combined, _ = setup.parse("install", ["--asr", asr])
         assert combined.editor == "speech-syntax"
         assert combined.asr.count("cohere") == 1
-    classic, _ = setup.parse("setup", ["--segmentation", "ja-classic", "--github"])
-    assert classic.github and classic.languages == ("ja",)
-    assert classic.asr == ("kanaria",) and "ginza" in classic.runtimes
     lines, _ = setup.parse(
         "setup", ["--segmentation", "keep-lines", "--asr", "kanaria", "--device", "cpu"]
     )
@@ -120,8 +117,6 @@ def test_component_selection():
         "--asr granite --device cpu",
         "--github",
         "--source x",
-        "--segmentation ja-classic --language zh",
-        "--segmentation ja-classic --device cpu",
         "--asr kanaria --language ko",
         "--alignment-model cohere",
         "--segmentation keep-lines --alignment-model parakeet --language nl",
@@ -130,6 +125,13 @@ def test_component_selection():
 def test_invalid_combinations_fail_before_any_install(args):
     with pytest.raises(SystemExit):
         setup.parse("setup", args.split())
+
+
+@pytest.mark.parametrize("command", ["install", "setup", "doctor"])
+def test_retired_editor_cannot_be_selected(command):
+    with pytest.raises(SystemExit) as exc:
+        setup.parse(command, ["--segmentation", "ja-classic"])
+    assert exc.value.code == 2
 
 
 def test_failed_worker_check_does_not_trigger_reinstallation(tmp_path, monkeypatch):
@@ -191,7 +193,7 @@ def test_source_flag_overrides_environment_for_one_command(tmp_path, monkeypatch
     assert model_source() == other
 
 
-@pytest.mark.parametrize("args", ["--asr kanaria", "--asr granite", "--segmentation ja-classic"])
+@pytest.mark.parametrize("args", ["--asr kanaria", "--asr granite"])
 def test_unsupported_modelscope_install_fails_before_bootstrap(tmp_path, monkeypatch, capsys, args):
     monkeypatch.setattr(setup, "_base", lambda *a: pytest.fail("unexpected environment changes"))
     with pytest.raises(SystemExit) as exc:

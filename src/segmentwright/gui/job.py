@@ -171,8 +171,6 @@ class Choices:
                 "--max-cps",
                 "--strict-cps",
             ]
-        elif self.engine == "ja-classic":
-            output.append("--speaker-markers")
         elif self.engine:
             pages["Output"]["Alignment"] = ["--alignment-model", "--repair"]
             if self.engine == "llm":

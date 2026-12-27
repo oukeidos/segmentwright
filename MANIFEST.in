@@ -1,5 +1,5 @@
-include CHANGELOG.md DISCLAIMER.md docs/JAPANESE.md docs/ja-training.md .env.example
-include requirements-cohere.txt requirements-ja-audio.txt requirements-ja-ginza.txt requirements-ja-moss.txt
+include CHANGELOG.md DISCLAIMER.md .env.example
+include requirements-cohere.txt requirements-speech-audio.txt requirements-speech-moss.txt
 include uv.lock uv.toml
 recursive-include tests *.py
 include install docs/INSTALLATION.md docs/SPEECH_SYNTAX.md docs/SEGMENTATION.md requirements-speech-text.txt

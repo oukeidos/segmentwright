@@ -14,15 +14,19 @@ from uuid import uuid4
 
 _SPECS = Path(__file__).with_name("runtime_specs")
 _OVERRIDES = {
-    "audio": "SEGMENTWRIGHT_JA_COHERE_LIB",
-    "moss": None,
-    "udmono": "SEGMENTWRIGHT_UDMONO_PYTHON",
-    "ginza": "SEGMENTWRIGHT_GINZA_PYTHON",
-    "cohere": "SEGMENTWRIGHT_COHERE_PYTHON",
-    "nemotron": "SEGMENTWRIGHT_NEMOTRON_PYTHON",
+    "audio": ("SEGMENTWRIGHT_AUDIO_LIB", "SEGMENTWRIGHT_JA_COHERE_LIB"),
+    "moss": (),
+    "udmono": ("SEGMENTWRIGHT_UDMONO_PYTHON",),
+    "cohere": ("SEGMENTWRIGHT_COHERE_PYTHON",),
+    "nemotron": ("SEGMENTWRIGHT_NEMOTRON_PYTHON",),
 }
 _OVERLAYS = ("audio", "moss")
 _ALIGNERS = ("cohere", "nemotron")
+
+
+def _override(name: str) -> str | None:
+    """Report the active variable so setup also respects older audio overrides."""
+    return next((var for var in _OVERRIDES[name] if os.getenv(var)), None)
 
 
 def _entry(name: str, directory: Path) -> Path:
@@ -44,7 +48,7 @@ def _target(name: str, device: str) -> Path:
         return overlay if overlay.exists() or any(lib.glob("python*")) else lib
     if name == "moss":
         return base / "moss/lib"
-    return base / "ginza"
+    raise ValueError(f"Unknown runtime {name!r}")
 
 
 def runtime_path(name: str, *, device: str = "cuda") -> Path:
@@ -53,9 +57,8 @@ def runtime_path(name: str, *, device: str = "cuda") -> Path:
         raise ValueError(f"Unknown runtime {name!r}")
     if device not in ("cpu", "cuda"):
         raise ValueError(f"Unsupported runtime device {device!r}")
-    variable = _OVERRIDES[name]
-    if variable and (value := os.getenv(variable)):
-        return Path(value).expanduser().absolute()
+    if variable := _override(name):
+        return Path(os.environ[variable]).expanduser().absolute()
     path = _entry(name, _target(name, device))
     if name == "udmono" and device == "cpu" and not path.exists():
         # A pre-existing CUDA worker can also run CPU tensors, with CUDA hidden.
@@ -99,11 +102,6 @@ def _probe(name: str, device: str, path: Path, wheel_url: str | None = None) -> 
             if distribution(package).version.split("+")[0] != version:
                 raise RuntimeError(f"Expected {line}")
 
-    if name == "ginza":
-        import ginza  # noqa: F401
-        import ja_ginza  # noqa: F401
-
-        return
     import torch
 
     if name not in _OVERLAYS and device == "cuda" and not torch.version.cuda:
@@ -207,9 +205,8 @@ def _build(name: str, device: str, directory: Path) -> None:
             ["uv", "venv", "--relocatable", "--python", "3.12", str(directory)], check=True
         )
         python = str(_entry(name, directory))
-        if name != "ginza":
-            flags.extend(["--torch-backend", "cu130" if device == "cuda" else "cpu"])
-    suffix = f"-{device}" if name in (*_ALIGNERS, "udmono") else ""
+        flags.extend(["--torch-backend", "cu130" if device == "cuda" else "cpu"])
+    suffix = "" if name in _OVERLAYS else f"-{device}"
     with _requirements(name, _SPECS / f"{name}{suffix}.lock") as lock:
         subprocess.run(
             [
@@ -259,8 +256,7 @@ def _install(name: str, device: str, target: Path) -> Path:
 def install_runtime(name: str, *, device: str = "cuda") -> Path:
     """Reuse a compatible worker or install a verified replacement beside it."""
     current = runtime_path(name, device=device)
-    variable = _OVERRIDES[name]
-    if variable and os.getenv(variable):
+    if variable := _override(name):
         if problem := _problem(name, device, current):
             raise RuntimeError(f"Check {variable}={current} ({problem}) or unset it for setup.")
         return current

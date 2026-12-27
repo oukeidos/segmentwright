@@ -7,7 +7,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..scribe.cohere.runtime import load_installation
 from ..subtitle_spec import Layout, resolve_spec
 from . import LAYOUTS, audio, text, text_models
 from .progress import IntegratedProgress as IntegratedProgress
@@ -42,6 +41,8 @@ def runtime_paths(
     device = "cuda" if config.device == "auto" else config.device
     if detail:
         detail(f"Checking Cohere runtime ({device})...")
+    from ..scribe.cohere.runtime import load_installation
+
     host = load_installation(device=device)
     if detail:
         detail("Checking audio models and libraries...")

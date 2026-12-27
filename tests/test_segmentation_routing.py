@@ -7,7 +7,9 @@ import pytest
 from segmentwright import pipeline
 from segmentwright.cli import build_config, build_parser, main
 from segmentwright.config import resolve_segmentation
-from segmentwright.resegmentation.ja_runtime import display_rows
+from segmentwright.speech_syntax import runtime
+from segmentwright.speech_syntax.output import display_rows
+from segmentwright.subtitle_spec import resolve_spec
 from segmentwright.vad.base import VadResult
 
 pytestmark = pytest.mark.usefixtures("isolated_settings")
@@ -32,7 +34,6 @@ def config(tmp_path, *flags):
         (["--segmentation", "speech-syntax"], "speech-syntax", "plain_text"),
         (["--segmentation", "llm"], "llm", "plain_text"),
         (["--segmentation", "keep-lines"], "keep-lines", "json_lines"),
-        (["--segmentation", "ja-classic"], "ja-classic", "json_lines"),
         (["--transcribe-only"], None, "json_lines"),
     ],
 )
@@ -43,7 +44,7 @@ def test_engine_transcription_defaults(tmp_path, flags, mode, response):
     assert actual.prompt_preset == (
         "plain-transcript" if response == "plain_text" else "subtitle-lines"
     )
-    assert actual.repair == (mode not in {"speech-syntax", "ja-classic"})
+    assert actual.repair == (mode != "speech-syntax")
 
 
 @pytest.mark.parametrize(
@@ -58,6 +59,8 @@ def test_engine_transcription_defaults(tmp_path, flags, mode, response):
         ["--segmentation", "integrated"],
         ["--segmentation", "resegmentation"],
         ["--integrated-model-dir", "model"],
+        ["--segmentation", "ja-classic"],
+        ["--ja-classic-model-dir", "model"],
     ],
 )
 def test_removed_options(tmp_path, flags):
@@ -86,7 +89,6 @@ def test_no_segmentation_setting_in_file_or_environment(tmp_path, monkeypatch, l
     assert config(tmp_path, "--transcribe-only").segmentation is None
 
 
-@pytest.mark.parametrize("mode", ["speech-syntax", "ja-classic"])
 @pytest.mark.parametrize(
     "flags",
     [
@@ -96,9 +98,9 @@ def test_no_segmentation_setting_in_file_or_environment(tmp_path, monkeypatch, l
         ["--resegmentation-max-retries", "3"],
     ],
 )
-def test_incompatible_editor_options_fail_early(tmp_path, mode, flags):
+def test_incompatible_editor_options_fail_early(tmp_path, flags):
     with pytest.raises(ValueError):
-        config(tmp_path, "--segmentation", mode, *flags)
+        config(tmp_path, "--segmentation", "speech-syntax", *flags)
 
 
 def test_device_and_batch_policy(tmp_path):
@@ -112,46 +114,26 @@ def test_device_and_batch_policy(tmp_path):
     cpu = config(tmp_path, "--asr", "cohere", "--device", "cpu", "--speech-batch-size", "2")
     assert cpu.device == cpu.scribe.device == "cpu"
     assert (cpu.speech_batch_size, cpu.scribe.cohere_batch_size) == (2, 1)
-    with pytest.raises(ValueError, match="requires CUDA"):
-        config(tmp_path, "--segmentation", "ja-classic", "--device", "cpu")
     with pytest.raises(ValueError, match="positive"):
         config(tmp_path, "--speech-batch-size", "0")
     for flags in (
         ["--segmentation", "llm"],
         ["--transcribe-only"],
-        ["--segmentation", "ja-classic"],
     ):
         with pytest.raises(ValueError, match="speech-batch-size"):
             config(tmp_path, *flags, "--speech-batch-size", "2")
 
 
-def test_classic_bundle_override_only_applies_to_classic(tmp_path):
-    flags = ["--ja-classic-model-dir", "~/model"]
-    classic = config(tmp_path, "--segmentation", "ja-classic", *flags)
-    assert classic.integrated_model_dir == tmp_path / "model"
-    for args in (
-        [],
-        ["--segmentation", "llm"],
-        ["--segmentation", "keep-lines"],
-        ["--transcribe-only"],
-    ):
-        with pytest.raises(ValueError, match="--ja-classic-model-dir"):
-            config(tmp_path, *args, *flags)
-    with pytest.raises(ValueError, match="Japanese"):
-        config(tmp_path, "--language", "en", "--segmentation", "ja-classic")
-
-
-@pytest.mark.parametrize("mode", ["speech-syntax", "ja-classic"])
-def test_cannot_overwrite_input_with_speaker_metadata(tmp_path, mode):
+def test_cannot_overwrite_input_with_speaker_metadata(tmp_path):
     source = tmp_path / "source.wav"
     source.touch()
     (tmp_path / "out.speakers.json").symlink_to(source)
-    assert config(tmp_path, "--segmentation", mode).speaker_path is None
+    assert config(tmp_path, "--segmentation", "speech-syntax").speaker_path is None
     run = tmp_path / "run"
     run.mkdir()
     (run / "speakers.json").symlink_to(source)
     with pytest.raises(ValueError, match="Speaker output"):
-        config(tmp_path, "--segmentation", mode, "--artifacts", str(run), "--overwrite")
+        config(tmp_path, "--segmentation", "speech-syntax", "--artifacts", str(run), "--overwrite")
 
 
 def test_cannot_overwrite_imported_transcript_with_speaker_metadata(tmp_path):
@@ -172,7 +154,7 @@ def test_speech_syntax_honors_explicit_gemini_options(tmp_path):
     assert explicit.response_format == "json_lines"
 
 
-def test_imported_english_uses_default_and_rejects_classic(tmp_path, monkeypatch):
+def test_imported_english_uses_default(tmp_path, monkeypatch):
     media = tmp_path / "source.wav"
     media.touch()
     doc = tmp_path / "input.json"
@@ -188,14 +170,13 @@ def test_imported_english_uses_default_and_rejects_classic(tmp_path, monkeypatch
     monkeypatch.setattr(pipeline, "run_pipeline_from_transcript", capture)
     args = [str(media), str(tmp_path / "out.srt"), "--transcript", str(doc)]
     assert main(args) == 0
-    assert main([*args, "--segmentation", "ja-classic"]) == 1
     assert seen == [("en", "en", "speech-syntax")]
 
 
 @pytest.mark.parametrize(
     ("metadata", "options", "expected"),
     [
-        ({"language": "ja"}, ["--segmentation", "ja-classic"], "ja"),
+        ({"language": "ja"}, [], "ja"),
         ({}, ["--language", "ko"], "ko"),
         ({"language": "ko"}, ["--language", "ko"], "ko"),
         ({"language": "en"}, ["--language", "ko"], None),
@@ -223,7 +204,6 @@ def test_import_resolves_language_before_preflight(
 
 
 def test_default_english_editor_uses_chunk_clock_and_word_spaces(tmp_path, monkeypatch):
-    from segmentwright.speech_syntax import runtime
     from segmentwright.vad.base import VadSegment
 
     media = tmp_path / "source.wav"
@@ -274,14 +254,12 @@ def test_default_editor_failure_stops_before_paid_asr(tmp_path, monkeypatch, sou
     from unittest.mock import Mock
 
     from segmentwright.scribe import pipeline as scribe
-    from segmentwright.speech_syntax import runtime
 
     media = tmp_path / "source.wav"
     media.touch()
     check = Mock(side_effect=RuntimeError("Missing speech model"))
     monkeypatch.setattr(runtime, "runtime_paths", check)
     monkeypatch.setattr(pipeline, "run_preflight_checks", lambda _: None)
-    monkeypatch.setattr(pipeline.ja_runtime, "runtime_paths", lambda _: pytest.fail("private"))
     monkeypatch.setattr(pipeline, "normalize_to_wav", lambda *a: pytest.fail("late preflight"))
     monkeypatch.setattr(scribe, "transcribe", lambda *_: pytest.fail("unexpected ASR"))
     assert main([str(media), str(tmp_path / "out.srt"), "--asr", source, "--language", "ja"]) == 1
@@ -327,7 +305,7 @@ def test_reject_corrupt_worker_response(defect):
     if defect == "lost":
         row["cues"] = []
     with pytest.raises(ValueError):
-        display_rows(row, "はいそう")
+        display_rows(row, "はいそう", resolve_spec("ja"))
 
 
 @pytest.mark.parametrize(
@@ -342,12 +320,9 @@ def test_reject_corrupt_worker_response(defect):
         (2, ["--no-speaker-markers"], "はい\nそう", None),
     ],
 )
-@pytest.mark.parametrize(
-    "engine,short_turn",
-    [("speech-syntax", False), ("ja-classic", False), ("ja-classic", True)],
-)
+@pytest.mark.parametrize("short_turn", [False, True])
 def test_import_to_srt_with_optional_speaker_report(
-    tmp_path: Path, monkeypatch, capsys, count, flags, rendered, vote, engine, short_turn
+    tmp_path: Path, monkeypatch, capsys, count, flags, rendered, vote, short_turn
 ):
     (tmp_path / "source.wav").touch()
     document = tmp_path / "input.json"
@@ -375,8 +350,7 @@ def test_import_to_srt_with_optional_speaker_report(
     monkeypatch.setattr(pipeline, "extract_wav_segment", lambda source, **kw: None)
     monkeypatch.setattr(pipeline, "probe_duration", lambda *_: 2.0)
     monkeypatch.setattr(pipeline, "run_vad_stage", lambda **kw: VadResult(2.0, [], {}))
-    editor = pipeline.editor_runtime(config(tmp_path, "--segmentation", engine))
-    monkeypatch.setattr(editor, "runtime_paths", lambda cfg, **kw: {"language": cfg.language})
+    monkeypatch.setattr(runtime, "runtime_paths", lambda cfg, **kw: {"language": cfg.language})
 
     def run_worker(paths, chunks, log, progress):
         assert len(chunks) == 1 and chunks[0]["text"] == "はいそう"
@@ -388,7 +362,7 @@ def test_import_to_srt_with_optional_speaker_report(
             result["cues"][0].update(speaker_count=count, best_guess=count, needs_review=False)
         return {"speech": result}
 
-    monkeypatch.setattr(editor, "run_worker", run_worker)
+    monkeypatch.setattr(runtime, "run_worker", run_worker)
 
     def unexpected(*args, **kwargs):
         pytest.fail("Unexpected legacy segmentation, alignment, transcription or repair")
@@ -406,7 +380,7 @@ def test_import_to_srt_with_optional_speaker_report(
         "--transcript",
         str(document),
         "--segmentation",
-        engine,
+        "speech-syntax",
         *flags,
     ]
     run = tmp_path / "run"
@@ -439,7 +413,7 @@ def test_import_to_srt_with_optional_speaker_report(
         trace = run / "external_transcript"
         original = json.loads((trace / "input.json").read_text())
         assert original == json.loads(document.read_text())
-        report = json.loads((trace / "integrated_merges.json").read_text())
+        report = json.loads((trace / "speech-syntax_merges.json").read_text())
         assert report["original_count"] == 3 and report["effective_count"] == 2
         assert [c["id"] for c in report["merges"][0]["sources"]] == ["speech", "next"]
     assert main(args) == 1
@@ -448,7 +422,7 @@ def test_import_to_srt_with_optional_speaker_report(
 
 
 def test_speech_gap_check_never_changes_display_or_speaker_decision():
-    from segmentwright.resegmentation.ja_runtime import flag_timing
+    from segmentwright.speech_syntax.output import flag_timing
     from segmentwright.vad.base import VadSegment
 
     items = [
@@ -464,8 +438,7 @@ def test_speech_gap_check_never_changes_display_or_speaker_decision():
     assert items[2]["timing_warning"] == "no_lexical_target"
 
 
-@pytest.mark.parametrize("engine", ["speech-syntax", "ja-classic"])
-def test_builtin_transcript_uses_selected_editor(tmp_path, monkeypatch, engine):
+def test_builtin_transcript_uses_speech_syntax(tmp_path, monkeypatch):
     from shutil import copyfile
     from unittest.mock import Mock
 
@@ -494,32 +467,25 @@ def test_builtin_transcript_uses_selected_editor(tmp_path, monkeypatch, engine):
         "--artifacts",
         str(artifacts),
     ]
-    if engine == "ja-classic":
-        raw = json.dumps({"lines": [{"text": "は"}, {"text": "いそう"}]})
-        args.extend(["--segmentation", "ja-classic"])
     gemini.return_value.transcribe.return_value = GeminiTranscriptionResult(
         Transcript(["は", "いそう"], raw), {}
     )
     monkeypatch.setattr(pipeline, "GeminiTranscriber", gemini)
-    editor = pipeline.editor_runtime(config(tmp_path, "--segmentation", engine))
-    monkeypatch.setattr(editor, "runtime_paths", lambda cfg, **kw: {"language": cfg.language})
+    monkeypatch.setattr(runtime, "runtime_paths", lambda cfg, **kw: {"language": cfg.language})
 
     def run_worker(paths, chunks, log, progress):
         assert len(chunks) == 1 and chunks[0]["text"] == "はいそう"
         return {chunks[0]["id"]: prediction()}
 
-    monkeypatch.setattr(editor, "run_worker", run_worker)
+    monkeypatch.setattr(runtime, "run_worker", run_worker)
     assert main(args) == 0
     gemini.return_value.transcribe.assert_called_once()
     assert "はい\nそう" in out.read_text()
     run = json.loads((artifacts / "run_config.json").read_text())
-    assert run["segmentation"] == run["requested_segmentation"] == engine
+    assert run["segmentation"] == run["requested_segmentation"] == "speech-syntax"
     assert "preset" not in run and "preset_defaults" not in run
-    if engine == "ja-classic":
-        assert run["resegmentation"]["model"] == "ja-integrated"
-    else:
-        assert run["resegmentation"]["model"] == "speech-syntax"
-        assert "ja-integrated" not in json.dumps(run)
+    assert run["resegmentation"]["model"] == "speech-syntax"
+    assert "ja-integrated" not in json.dumps(run)
     assert run["alignment"]["repair"] is False
     assert (artifacts / "speakers.json").is_file()
     assert not (tmp_path / "episode.speakers.json").exists()

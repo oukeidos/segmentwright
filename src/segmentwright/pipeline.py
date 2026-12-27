@@ -15,7 +15,6 @@ from .aligners.timestamp import TimestampBackend
 from .cache import TranscriptCache, TranscriptCacheKey, hash_file
 from .chunking import ChunkPlannerConfig, PlannedChunk, plan_chunks
 from .config import (
-    EDITOR_MODES,
     SUPPORTED_LANGUAGES,
     AppConfig,
     alignment_backend,
@@ -24,6 +23,7 @@ from .config import (
 )
 from .env import load_gemini_api_key
 from .gemini import GeminiTranscriber, GeminiTranscriptionError
+from .languages import LANGUAGES, join_text
 from .lifecycle import ModelLifecycleRecorder
 from .logging_utils import ConsoleReporter, capture_external_output, format_count
 from .media import (
@@ -38,9 +38,7 @@ from .prompts import PromptSpec, resolve_prompt
 from .qa.long_omission import LongOmission, LongOmissionReport, detect_long_omissions
 from .qa.onset_repair import repair_onsets
 from .qa.token_gap_guard import TokenGapGuardResult, apply_token_gap_guard
-from .resegmentation import ja_runtime
 from .resegmentation.artifacts import write_resegmentation_artifacts
-from .resegmentation.import_repair import editor_text, repair_import
 from .resegmentation.local_llm import OllamaSegmentationConfig, call_ollama_resegmentation
 from .resegmentation.projection import (
     ResegmentationResult,
@@ -58,6 +56,8 @@ from .retry import (
     clip_speech_segments_absolute,
     plan_retry_split,
 )
+from .speech_syntax import output, runtime
+from .speech_syntax.import_repair import repair_import
 from .srt import SrtCue, build_final_assembly_report, format_srt, stabilize_cues
 from .subtitle_spec import resolve_spec, subtitle_style
 from .transcript import Transcript, TranscriptionResult, parse_plain_text_transcript
@@ -134,24 +134,10 @@ class RetryUnavailable:
     reason: str
 
 
-def editor_runtime(config: AppConfig):
-    if config.segmentation == "speech-syntax":
-        from .speech_syntax import runtime
-
-        return runtime
-    if config.segmentation == "ja-classic":
-        return ja_runtime
-    raise ValueError(f"Expected a subtitle editor, got {config.segmentation!r}")
-
-
 def check_editor(config: AppConfig, reporter: ConsoleReporter) -> dict[str, Any] | None:
-    if config.transcribe_only or config.segmentation not in EDITOR_MODES:
+    if config.transcribe_only or config.segmentation != "speech-syntax":
         return None
-    runtime = editor_runtime(config)
-    if config.segmentation == "speech-syntax":
-        return runtime.runtime_paths(config, detail=reporter.detail)
-    reporter.detail(f"Checking {config.segmentation} models and runtimes...")
-    return runtime.runtime_paths(config)
+    return runtime.runtime_paths(config, detail=reporter.detail)
 
 
 def engine_selection(config: AppConfig) -> str:
@@ -163,11 +149,9 @@ def engine_selection(config: AppConfig) -> str:
     if config.transcribe_only:
         return f"{config.language}, {source}"
     engine = config.segmentation
-    if engine in EDITOR_MODES:
-        info = editor_runtime(config).engine_info()
-        engine = f"{engine} {info['version']}"
-        if config.segmentation == "speech-syntax":
-            engine += f" ({config.device})"
+    if engine == "speech-syntax":
+        info = runtime.engine_info()
+        engine = f"{engine} {info['version']} ({config.device})"
     elif engine == "llm":
         engine = f"llm (Ollama {config.resegmentation_model})"
     return f"{config.language}, {source}, {engine}"
@@ -564,14 +548,11 @@ def run_pipeline_from_transcript(
             validation=validation,
         )
         log_transcript_validation_warnings(validation, reporter=reporter)
-        if config.segmentation in EDITOR_MODES:
+        if config.segmentation == "speech-syntax":
             original_count = len(document.chunks)
-            document, merges = repair_import(
-                document, duration_sec, mode=config.segmentation, language=config.language
-            )
-            stem = "integrated" if config.segmentation == "ja-classic" else "speech-syntax"
+            document, merges = repair_import(document, duration_sec, language=config.language)
             write_json(
-                config.artifacts_dir / "external_transcript" / f"{stem}_merges.json",
+                config.artifacts_dir / "external_transcript" / "speech-syntax_merges.json",
                 dict(
                     original_count=original_count,
                     effective_count=len(document.chunks),
@@ -965,7 +946,7 @@ def write_alignment_and_srt_artifacts(
     reporter: ConsoleReporter | None = None,
 ) -> list[SrtCue]:
     all_line_spans = [line for processed in processed_chunks for line in processed.line_spans]
-    edited = config.segmentation in EDITOR_MODES
+    edited = config.segmentation == "speech-syntax"
     stable_lines = all_line_spans if edited else stabilize_cues(all_line_spans)
     corrections = []
     holds = []
@@ -1113,7 +1094,7 @@ def export_editor(
                     "timing_warning": cue.get("timing_warning"),
                 }
             )
-    flagged = ja_runtime.flag_timing(speakers, speech_segments)
+    flagged = output.flag_timing(speakers, speech_segments)
     if flagged:
         first = next(row["index"] for row in speakers if row["timing_warning"])
         message = f"Check timing on {flagged} cue(s), starting at cue {first}."
@@ -1130,28 +1111,24 @@ def export_editor(
         ]
     report = None
     if speaker_path is not None:
-        info = editor_runtime(config).engine_info()
-        if config.segmentation == "speech-syntax":
-            from .languages import LANGUAGES
-
-            profile = LANGUAGES[config.language]
-            layout = resolve_spec(config.language, config)
-            info = dict(
-                info,
-                language=profile.code,
-                udmono_pack=profile.pack,
-                subtitle_style=subtitle_style(config),
-                width=layout.standard,
-                max_lines=layout.max_lines,
-                min_ms=layout.min_ms,
-                max_ms=layout.max_ms,
-                strict_cps=layout.strict_cps,
-                ms_per_character=layout.ms_per_char,
-            )
-        stem = "integrated" if config.segmentation == "ja-classic" else "speech-syntax"
+        info = runtime.engine_info()
+        profile = LANGUAGES[config.language]
+        layout = resolve_spec(config.language, config)
+        info = dict(
+            info,
+            language=profile.code,
+            udmono_pack=profile.pack,
+            subtitle_style=subtitle_style(config),
+            width=layout.standard,
+            max_lines=layout.max_lines,
+            min_ms=layout.min_ms,
+            max_ms=layout.max_ms,
+            strict_cps=layout.strict_cps,
+            ms_per_character=layout.ms_per_char,
+        )
         write_json(
-            config.artifacts_dir / f"{stem}.json",
-            dict(schema=f"segmentwright.{stem}.v1", engine=info, chunks=chunks),
+            config.artifacts_dir / "speech-syntax.json",
+            dict(schema="segmentwright.speech-syntax.v1", engine=info, chunks=chunks),
         )
         report = (
             speaker_path,
@@ -1159,7 +1136,7 @@ def export_editor(
         )
     if reporter is not None:
         reporter.source_duration_sec = duration_sec
-    ja_runtime.export_subtitles(
+    output.export_subtitles(
         config.output_path,
         format_srt(stable_cues, preserve_spaces=True),
         speaker_report=report,
@@ -1446,7 +1423,7 @@ def segment_and_align(
     reporter: ConsoleReporter,
     editor_paths: dict[str, Any] | None,
 ) -> tuple[list[ProcessedChunk], OllamaRuntimeStatus | None]:
-    if config.segmentation not in EDITOR_MODES:
+    if config.segmentation != "speech-syntax":
         segmented, status = run_segmentation_stage(
             config=config,
             generation=generation,
@@ -1463,12 +1440,10 @@ def segment_and_align(
             reporter=reporter,
         ), status
 
-    # Editors choose layout and timing together. Keep the resulting speaker mapping intact.
-    runtime = editor_runtime(config)
+    # Speech analysis chooses layout and timing together. Preserve its speaker mapping.
     info = runtime.engine_info()
     name = f"{config.segmentation} segmentation"
     reporter.stage_start(name, details=f"{info['model']} {info['version']}")
-    shared = config.segmentation == "speech-syntax"
     requests = []
     inputs = {}
     for item in transcribed:
@@ -1478,9 +1453,9 @@ def segment_and_align(
             chunk_start_sec=c.start_sec,
             chunk_end_sec=c.end_sec,
         )
-        text = editor_text(item.transcription.transcript.lines, config.language)
+        text = join_text(item.transcription.transcript.lines, config.language)
         # Floor the editor clock to complete milliseconds of source PCM at 16 kHz.
-        offset = c.start_sample // 16 if shared else round(c.start_sec * 1000)
+        offset = c.start_sample // 16
         inputs[c.chunk_id] = (text, offset, speech)
         if not text:
             continue
@@ -1493,25 +1468,23 @@ def segment_and_align(
             wav=str(c.audio_path.absolute()),
             text=text,
         )
-        if shared:
-            duration = c.end_sample // 16 - offset
-            intervals = []
-            for segment in speech:
-                start = max(0, round(segment.start_sec * 1000) - offset)
-                end = min(duration, round(segment.end_sec * 1000) - offset)
-                if start < end:
-                    intervals.append([start, end])
-            request.update(duration_ms=duration, vad_ms=intervals)
+        duration = c.end_sample // 16 - offset
+        intervals = []
+        for segment in speech:
+            start = max(0, round(segment.start_sec * 1000) - offset)
+            end = min(duration, round(segment.end_sec * 1000) - offset)
+            if start < end:
+                intervals.append([start, end])
+        request.update(duration_ms=duration, vad_ms=intervals)
         requests.append(request)
     if len(inputs) != len(transcribed):
         raise ValueError("Duplicate editor chunk identifier")
     paths = dict(editor_paths if editor_paths is not None else runtime.runtime_paths(config))
     paths.update(audio=str(normalized_wav.absolute()))
-    spec = resolve_spec(config.language, config) if shared else None
-    if spec:
-        paths.update(language=config.language, layout=json.dumps(spec._asdict()))
-        if config.save_analysis:
-            paths["save_analysis"] = "1"
+    spec = resolve_spec(config.language, config)
+    paths.update(language=config.language, layout=json.dumps(spec._asdict()))
+    if config.save_analysis:
+        paths["save_analysis"] = "1"
 
     event = dict(
         stage_id=f"{config.segmentation}:generation-{generation}",
@@ -1555,9 +1528,7 @@ def segment_and_align(
         warn_reading_time(reporter, c.chunk_id, pred)
         spans = [
             LineSpan(line, (offset + a) / 1000, (offset + b) / 1000, [])
-            for line, a, b in ja_runtime.display_rows(
-                pred, text, mode=config.segmentation, language=config.language, spec=spec
-            )
+            for line, a, b in output.display_rows(pred, text, spec)
         ]
         qa = detect_long_omissions(
             speech_segments=speech,
@@ -2810,9 +2781,9 @@ def build_run_config_report(
         "subtitle_layout": resolve_spec(config.language, config)._asdict()
         if config.segmentation == "speech-syntax" and not config.transcribe_only
         else None,
-        "speaker_markers": config.segmentation in EDITOR_MODES and config.speaker_markers,
-        "resegmentation": editor_runtime(config).engine_info()
-        if config.segmentation in EDITOR_MODES and not config.transcribe_only
+        "speaker_markers": config.segmentation == "speech-syntax" and config.speaker_markers,
+        "resegmentation": runtime.engine_info()
+        if config.segmentation == "speech-syntax" and not config.transcribe_only
         else None
         if config.transcribe_only or config.segmentation == "keep-lines"
         else {

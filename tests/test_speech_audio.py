@@ -15,7 +15,7 @@ from segmentwright.speech_syntax import audio_worker as worker
 
 def test_audio_runtime_checks_only_shared_checkpoints(tmp_path, monkeypatch):
     monkeypatch.setattr(audio.sys, "prefix", str(tmp_path))
-    monkeypatch.setenv("SEGMENTWRIGHT_JA_COHERE_LIB", str(tmp_path / "cohere"))
+    monkeypatch.setenv("SEGMENTWRIGHT_AUDIO_LIB", str(tmp_path / "cohere"))
     for module in ("cohere_asr_v2", "nemotron3_diarization"):
         (tmp_path / "cohere/transformers/models" / module).mkdir(parents=True)
     with pytest.raises(ValueError, match="MOSS"):

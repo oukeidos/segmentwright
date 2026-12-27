@@ -6,9 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from segmentwright.aligners.cohere_mapping import cohere_bounds
-from segmentwright.languages import LANGUAGES
-from segmentwright.resegmentation.import_repair import editor_text
-from segmentwright.resegmentation.ja_runtime import display_rows
+from segmentwright.languages import LANGUAGES, join_text
 from segmentwright.scribe.cohere.recovery import Transcript
 from segmentwright.speech_syntax import LAYOUTS, audio_worker, relisten, runtime, text_horizon
 from segmentwright.speech_syntax._solver.capacity import (
@@ -17,6 +15,8 @@ from segmentwright.speech_syntax._solver.capacity import (
     tail_schedule,
 )
 from segmentwright.speech_syntax._solver.unicode import View
+from segmentwright.speech_syntax.output import display_rows
+from segmentwright.subtitle_spec import resolve_spec
 
 
 @pytest.mark.parametrize(
@@ -57,16 +57,14 @@ def test_relisten_and_import_join_identically(language, parts, expected):
     )
     rows = relisten._decode(worker, processor, model, [object()], language, False)
     assert rows == [Transcript(expected, True)]
-    assert editor_text(parts, language) == expected
+    assert join_text(parts, language) == expected
     duration = max(500, len(expected) * LANGUAGES[language].ms_per_character)
     pred = runtime.prediction(
         dict(text=expected, duration_ms=duration),
         language,
         dict(t=[[0, len(expected), 0, duration, 0]], turn=[], split=[]),
     )
-    assert display_rows(pred, expected, mode="speech-syntax", language=language) == [
-        (expected, 0, duration)
-    ]
+    assert display_rows(pred, expected, resolve_spec(language)) == [(expected, 0, duration)]
 
 
 @pytest.mark.parametrize(
@@ -176,11 +174,9 @@ def test_validation_needs_an_explicit_chunk_budget_for_fast_speech(monkeypatch):
         "standard_ms_per_character": 83,
         "applied_ms_per_character": 79,
     }
-    assert display_rows(pred, source, mode="speech-syntax", language="ko") == [
-        (source, 0, duration)
-    ]
+    assert display_rows(pred, source, resolve_spec("ko")) == [(source, 0, duration)]
     pred["reading_time_relaxation"]["applied_ms_per_character"] = 80
     with pytest.raises(ValueError, match="cue"):
-        display_rows(pred, source, mode="speech-syntax", language="ko")
+        display_rows(pred, source, resolve_spec("ko"))
     with pytest.raises(ValueError, match="reading time"):
         runtime.prediction(req, "ko", dict(data, ms_per_character=0))

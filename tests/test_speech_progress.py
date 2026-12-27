@@ -127,3 +127,14 @@ def test_moss_windows_reset_per_chunk_and_throttle_bursts(tmp_path, monkeypatch)
     assert "MOSS chunk 2/2, windows 3/7" in output
     assert output.count("MOSS audio analysis:") == 3
     assert "completed in 3.0s" in output
+
+
+@pytest.mark.parametrize("duration", [None, 0, 15])
+def test_overall_speed_uses_wall_time_and_preserves_success(tmp_path, monkeypatch, duration):
+    stream, reporter, _ = _console(tmp_path)
+    monkeypatch.setattr(ConsoleReporter, "elapsed_sec", property(lambda self: 5.0))
+    reporter.source_duration_sec = duration
+    reporter.run_success(output_path=tmp_path / "out", artifacts_dir=None, cue_count=1)
+    text = stream.getvalue()
+    assert ("Overall speed 3.00x realtime" in text) == bool(duration)
+    assert text.endswith(f"Success: wrote 1 cue to {tmp_path / 'out'} in 5.0s\n")

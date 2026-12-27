@@ -88,14 +88,13 @@ def test_preflight_rejects_requested_cuda_when_unavailable(
         preflight.run_preflight_checks(config)
 
 
-@pytest.mark.parametrize("engine", ["speech-syntax", "ja-classic"])
-def test_editor_checks_cuda_before_model_download(tmp_path, monkeypatch, engine):
-    config = replace(make_config(tmp_path), segmentation=engine)
+def test_editor_checks_cuda_before_model_download(tmp_path, monkeypatch):
+    config = replace(make_config(tmp_path), segmentation="speech-syntax")
     monkeypatch.setattr(preflight, "require_ffmpeg", lambda: None)
     monkeypatch.setattr(preflight, "module_available", lambda name: True)
     monkeypatch.setattr(preflight, "cuda_available", lambda: False)
     monkeypatch.setattr(preflight, "ensure_firered_vad_model", lambda _: pytest.fail("download"))
-    with pytest.raises(RuntimeError, match=f"{engine} requires CUDA"):
+    with pytest.raises(RuntimeError, match="speech-syntax requires CUDA"):
         preflight.run_preflight_checks(config)
 
 

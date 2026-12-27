@@ -160,7 +160,6 @@ def test_engine_defaults_only_share_matching_requests(transcribe) -> None:
     assert run("--segmentation", "llm").transcript == plain.transcript
     lines = run("--segmentation", "keep-lines")
     assert lines.transcript != plain.transcript
-    assert run("--segmentation", "ja-classic").transcript == lines.transcript
     assert run("--transcribe-only").transcript == lines.transcript
     assert client.transcribe.call_count == 2
 
@@ -168,7 +167,7 @@ def test_engine_defaults_only_share_matching_requests(transcribe) -> None:
 def test_same_explicit_request_across_all_engines_and_export(transcribe, tmp_path) -> None:
     run, client = transcribe
     first = run("--transcribe-only")
-    for engine in ("speech-syntax", "llm", "keep-lines", "ja-classic"):
+    for engine in ("speech-syntax", "llm", "keep-lines"):
         result = run(
             "--segmentation",
             engine,

@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .engines import DEFAULT_SEGMENTATION, EDITOR_MODES, SEGMENTATION_MODES
+from .engines import DEFAULT_SEGMENTATION, SEGMENTATION_MODES
 from .languages import CODES
 from .prompts import (
     PLAIN_TRANSCRIPT_PROMPT_PRESET,
@@ -70,7 +70,6 @@ class AppConfig:
     segmentation: str | None = DEFAULT_SEGMENTATION
     requested_segmentation: str | None = None
     explicit_ollama_options: bool = False
-    integrated_model_dir: Path | None = None
     speaker_markers: bool = True
     gemini_thinking_level: str | None = None
     gemini_temperature: float | None = None
@@ -130,7 +129,7 @@ class AppConfig:
     def speaker_path(self) -> Path | None:
         if (
             self.artifacts_explicit
-            and self.segmentation in EDITOR_MODES
+            and self.segmentation == "speech-syntax"
             and not self.transcribe_only
         ):
             return self.artifacts_dir / "speakers.json"
@@ -290,22 +289,15 @@ def resolve_segmentation(config: AppConfig) -> AppConfig:
         raise ValueError(
             f"Invalid segmentation mode {mode!r}. Choose from {', '.join(SEGMENTATION_MODES)}."
         )
-    if mode == "ja-classic" and config.language not in (None, "ja"):
-        raise ValueError(
-            "--segmentation ja-classic supports Japanese (ja) only. "
-            "Use speech-syntax, llm or keep-lines for other languages."
-        )
-    if mode not in EDITOR_MODES and config.language is not None:
+    if mode != "speech-syntax" and config.language is not None:
         resolve_alignment_model(config)
-    if mode != "ja-classic" and config.integrated_model_dir is not None:
-        raise ValueError("--ja-classic-model-dir requires --segmentation ja-classic")
     config = replace(
         config,
         segmentation=mode,
         requested_segmentation=mode,
-        repair=False if mode in EDITOR_MODES else config.repair,
+        repair=False if mode == "speech-syntax" else config.repair,
     )
-    if mode in EDITOR_MODES:
+    if mode == "speech-syntax":
         if config.alignment_model not in (None, "cohere", COHERE_MODEL):
             raise ValueError(
                 f"--segmentation {mode} requires the built-in Cohere aligner. "
@@ -313,11 +305,6 @@ def resolve_segmentation(config: AppConfig) -> AppConfig:
             )
         if config.explicit_ollama_options:
             raise ValueError("Ollama options require --segmentation llm")
-        if mode == "ja-classic" and config.device == "cpu":
-            raise ValueError(
-                "--segmentation ja-classic requires CUDA. Use --segmentation speech-syntax "
-                "for CPU editing."
-            )
         speaker = config.speaker_path
         if speaker is not None and (speaker.exists() or speaker.is_symlink()):
             protected = (config.input_path, config.transcript_path, config.output_path)

@@ -23,7 +23,6 @@ def audio(tmp_path, monkeypatch):
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
     monkeypatch.setenv("SEGMENTWRIGHT_SHARED_MODEL_DIR", str(tmp_path / "shared"))
     monkeypatch.setenv("SEGMENTWRIGHT_SPEECH_TEXT_MODELS", str(tmp_path / "text"))
-    monkeypatch.setenv("SEGMENTWRIGHT_JA_MODEL_DIR", str(tmp_path / "absent"))
     for var in ("COHERE_MODEL", "DIARIZATION_MODEL", "MOSS_MODEL"):
         monkeypatch.delenv(f"SEGMENTWRIGHT_{var}", raising=False)
     monkeypatch.setattr(models.sys, "prefix", str(tmp_path / "venv"))
@@ -53,7 +52,7 @@ def packs(audio, monkeypatch):
 def test_list_all_or_selected_with_locations_and_sizes(audio, capsys):
     assert models.cli(["list"]) == 0
     out = capsys.readouterr().out
-    assert models.MODEL not in out
+    assert set(models.FILES) == set(models.SOURCES) == set(audio)
     assert "Missing" in out and "Present" in out and "MiB" in out
     for name, path in audio.items():
         assert str(path) in out and models.SOURCES[name][1] in out
@@ -147,19 +146,9 @@ def test_external_download_only_missing_snapshot_files(audio, monkeypatch):
     assert (models.verify_external()["nemotron"] / "extra").read_bytes() == b"ok"
 
 
-def test_legacy_explicit_external_includes_kanaria(audio, monkeypatch):
-    from segmentwright.scribe.kanaria import runtime as kanaria
-
-    calls = []
-    monkeypatch.setattr(models, "require_model", lambda path: calls.append("classic"))
-    monkeypatch.setattr(kanaria, "load_installation", lambda: calls.append("kanaria"))
-    assert models.cli(["verify", models.MODEL, "--external"]) == 0
-    assert calls == ["classic", "kanaria"]
-
-
 @pytest.mark.parametrize(
     "options",
-    [["--language", "en", "--all"], ["--external", "--all"], [models.MODEL, "--language", "en"]],
+    [["--language", "en", "--all"], ["--external", "--all"], ["--external", "--language", "en"]],
 )
 def test_conflicting_verification_modes(options):
     with pytest.raises(SystemExit) as error:

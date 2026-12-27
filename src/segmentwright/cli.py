@@ -213,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="DIR",
         help=(
-            "Keep diagnostics in DIR, including speakers.json for speech-syntax and ja-classic. "
+            "Keep diagnostics in DIR, including speakers.json for speech-syntax. "
             "Subtitle jobs write only the SRT by default."
         ),
     )
@@ -241,7 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--alignment-model",
         help=(
-            "Forced aligner. speech-syntax and ja-classic require cohere (2B, default). "
+            "Forced aligner. speech-syntax requires cohere (2B, default). "
             "With llm or keep-lines, also accepts nemotron, parakeet or a Parakeet "
             "checkpoint ID (Parakeet is ja/en only)."
         ),
@@ -281,20 +281,14 @@ def build_parser() -> argparse.ArgumentParser:
         choices=SEGMENTATION_MODES,
         help=(
             "speech-syntax (default) edits all supported languages on CUDA or CPU. "
-            "llm uses a local model via Ollama. keep-lines aligns the supplied lines. "
-            "ja-classic uses the classic Japanese editor on CUDA."
+            "llm uses a local model via Ollama. keep-lines aligns the supplied lines."
         ),
-    )
-    parser.add_argument(
-        "--ja-classic-model-dir",
-        type=Path,
-        help="Use a verified local Japanese model bundle with --segmentation ja-classic.",
     )
     parser.add_argument(
         "--speaker-markers",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Mark two-speaker SRT cues with '- ' in speech-syntax and ja-classic.",
+        help="Mark two-speaker SRT cues with '- ' in speech-syntax.",
     )
     add_layout_arguments(parser)
     parser.add_argument(
@@ -422,8 +416,6 @@ def build_config(args: argparse.Namespace) -> AppConfig:
     )
     source = asr.parse_source(args, artifacts_dir=artifacts_dir)
     transcript_path = expand_path(args.transcript) if args.transcript else None
-    if args.transcribe_only and args.ja_classic_model_dir:
-        raise ValueError("--ja-classic-model-dir cannot be used with --transcribe-only")
     config = AppConfig(
         input_path=input_path,
         output_path=expand_path(args.output),
@@ -441,9 +433,6 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         prompt_file=expand_path(args.prompt_file) if args.prompt_file else None,
         prompt_text=args.prompt_text,
         segmentation=None if args.transcribe_only else args.segmentation or DEFAULT_SEGMENTATION,
-        integrated_model_dir=expand_path(args.ja_classic_model_dir)
-        if args.ja_classic_model_dir
-        else None,
         speaker_markers=args.speaker_markers,
         subtitle_style=args.subtitle_style,
         max_chars_per_line=args.max_chars_per_line,

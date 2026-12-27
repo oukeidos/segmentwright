@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from segmentwright.resegmentation.ja_runtime import display_rows
+from segmentwright.speech_syntax.output import display_rows
 from segmentwright.speech_syntax.reading import allowance, validate_adjustments
 from segmentwright.speech_syntax.runtime import prediction
 from segmentwright.subtitle_spec import Layout
@@ -42,11 +42,11 @@ def test_recovery_and_strict_speed(fit, lines):
     request = dict(text=src.text, duration_ms=4000)
     data = dict(t=fitted, turn=[], split=[], reading_shortfalls_ms=[0, 100])
     pred = prediction(request, "en", data, spec=spec)
-    assert len(display_rows(pred, src.text, mode="speech-syntax", language="en", spec=spec)) == 2
+    assert len(display_rows(pred, src.text, spec)) == 2
     with pytest.raises(ValueError, match="adjustment"):
         prediction(request, "en", data, spec=strict)
     with pytest.raises(ValueError, match="adjustment"):
-        display_rows(pred, src.text, mode="speech-syntax", language="en", spec=strict)
+        display_rows(pred, src.text, strict)
     data.pop("reading_shortfalls_ms")
     with pytest.raises(ValueError, match="timing"):
         prediction(request, "en", data, spec=spec)

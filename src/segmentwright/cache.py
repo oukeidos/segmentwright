@@ -53,8 +53,8 @@ class TranscriptCache:
         if path.is_file():
             return path
 
-        # Earlier keys also hashed two local labels. Probe only those exact filenames
-        # without scanning the cache or changing any of the request fields.
+        # Historical labels, including retired engines, only identify saved transcripts.
+        # Probe exact filenames without changing any request fields.
         request = asdict(key)
         for engine in (
             "direct",

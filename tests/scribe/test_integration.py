@@ -193,8 +193,7 @@ CASES = [
     (name, lang, engine)
     for name in EXAMPLES
     for lang in (["ja"] if name in {"haas-ja", "kanaria"} else ["ja", "en"])
-    for engine in ["speech-syntax", "keep-lines", "llm", "ja-classic"]
-    if engine != "ja-classic" or lang == "ja"
+    for engine in ["speech-syntax", "keep-lines", "llm"]
 ]
 
 
@@ -230,15 +229,11 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
     from segmentwright.speech_syntax import runtime
 
     if engine == "speech-syntax":
-        monkeypatch.setattr(pipeline.ja_runtime, "runtime_paths", unexpected)
-        monkeypatch.setattr(pipeline.ja_runtime, "run_worker", unexpected)
         monkeypatch.setattr(runtime, "runtime_paths", lambda cfg, **kw: {"language": cfg.language})
         monkeypatch.setattr(runtime, "run_worker", predictions)
     else:
         monkeypatch.setattr(runtime, "runtime_paths", unexpected)
         monkeypatch.setattr(runtime, "run_worker", unexpected)
-        monkeypatch.setattr(pipeline.ja_runtime, "runtime_paths", lambda *_: {"test": True})
-        monkeypatch.setattr(pipeline.ja_runtime, "run_worker", predictions)
     monkeypatch.setattr(
         pipeline,
         "ManagedOllamaServer",
@@ -283,7 +278,7 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
     assert not list(root.glob("*.speakers.json"))
     report = root / "run/speakers.json"
     imported_report = imported / "speakers.json"
-    if engine in ("speech-syntax", "ja-classic"):
+    if engine == "speech-syntax":
         assert report.read_bytes() == imported_report.read_bytes()
     else:
         assert not report.exists() and not imported_report.exists()
@@ -382,14 +377,13 @@ def test_work_paths_cannot_overwrite_jobs(tmp_path):
         validate_config(build_config(build_parser().parse_args(args)))
 
 
-@pytest.mark.parametrize("mode", ["speech-syntax", "ja-classic"])
-def test_editor_speaker_diagnostic_cannot_overwrite_scribe_cache(tmp_path, mode):
+def test_editor_speaker_diagnostic_cannot_overwrite_scribe_cache(tmp_path):
     cfg = config(
         tmp_path,
         "--asr",
         "cohere",
         "--segmentation",
-        mode,
+        "speech-syntax",
         "--artifacts",
         str(tmp_path / "run"),
         "--cache-dir",

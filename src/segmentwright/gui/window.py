@@ -296,8 +296,6 @@ class Window(QWidget):
         if c.model == TRANSCRIPT:
             labels[""] = "From transcript"
         disabled = [key for key in LANGUAGES if not available(c.model, key, c.device)]
-        if c.engine == "ja-classic":
-            disabled.extend(key for key in LANGUAGES if key != "ja")
         key = self.choose(self.language, labels, c.language, disabled)
         if key is not None:
             self.set_choice("language", key)

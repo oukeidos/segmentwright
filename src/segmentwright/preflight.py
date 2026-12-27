@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib.util
 from dataclasses import dataclass
 
-from .config import EDITOR_MODES, AppConfig, alignment_backend, resolve_alignment_model
+from .config import AppConfig, alignment_backend, resolve_alignment_model
 from .env import load_gemini_api_key
 from .media import require_ffmpeg
 from .model_download import ensure_firered_vad_model
@@ -64,7 +64,7 @@ def run_preflight_checks(config: AppConfig) -> PreflightReport:
     elif config.device == "cuda":
         if not cuda_available():
             raise RuntimeError("CUDA is not available. Use --device cpu for speech-syntax.")
-    elif editor == "ja-classic" or (editor == "speech-syntax" and config.device == "auto"):
+    elif editor == "speech-syntax" and config.device == "auto":
         if not cuda_available():
             raise RuntimeError(
                 f"--segmentation {editor} requires CUDA by default. "
@@ -76,7 +76,7 @@ def run_preflight_checks(config: AppConfig) -> PreflightReport:
         config.scribe
         and not config.scribe.local
         and not config.transcribe_only
-        and config.segmentation not in EDITOR_MODES
+        and config.segmentation != "speech-syntax"
         and alignment_backend(config) != "parakeet"
     ):
         # Catch a missing optional alignment runtime before incurring OpenRouter charges.

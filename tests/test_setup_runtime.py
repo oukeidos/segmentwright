@@ -22,8 +22,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("SEGMENTWRIGHT_SHARED_MODEL_DIR", str(tmp_path / "shared weights"))
     monkeypatch.delenv("SEGMENTWRIGHT_MODEL_SOURCE", raising=False)
-    for variable in runtime._OVERRIDES.values():
-        if variable:
+    for variables in runtime._OVERRIDES.values():
+        for variable in variables:
             monkeypatch.delenv(variable, raising=False)
     return tmp_path / "app/alignment-runtimes"
 
@@ -60,7 +60,6 @@ def commands(monkeypatch):
     [
         ("audio", "cpu", None, "cohere/lib"),
         ("moss", "cuda", None, "moss/lib"),
-        ("ginza", "cuda", None, "ginza/bin/python"),
         ("cohere", "cpu", "cpu", "cohere/venv/bin/python"),
         ("nemotron", "cuda", "cu130", "nemotron/venv/bin/python"),
         ("udmono", "cpu", "cpu", "udmono/bin/python"),
@@ -96,15 +95,41 @@ def test_install_and_reuse(tmp_path, isolated, commands, name, device, backend, 
         assert "--torch-backend" not in pip
 
 
-@pytest.mark.parametrize("name", ["audio", "cohere", "nemotron", "udmono", "ginza"])
-def test_invalid_explicit_path_is_never_written(tmp_path, isolated, commands, monkeypatch, name):
-    variable = runtime._OVERRIDES[name]
+@pytest.mark.parametrize(
+    ("name", "variable"),
+    [
+        ("audio", "SEGMENTWRIGHT_AUDIO_LIB"),
+        ("audio", "SEGMENTWRIGHT_JA_COHERE_LIB"),
+        ("cohere", "SEGMENTWRIGHT_COHERE_PYTHON"),
+        ("nemotron", "SEGMENTWRIGHT_NEMOTRON_PYTHON"),
+        ("udmono", "SEGMENTWRIGHT_UDMONO_PYTHON"),
+    ],
+)
+def test_invalid_explicit_path_is_never_written(
+    tmp_path, isolated, commands, monkeypatch, name, variable
+):
     external = tmp_path / "external"
     monkeypatch.setenv(variable, str(external))
     assert runtime.runtime_path(name) == external
     with pytest.raises(RuntimeError, match=variable):
         runtime.install_runtime(name)
     assert not commands and not external.exists() and not isolated.exists()
+
+
+def test_audio_override_prefers_shared_name_and_falls_back_when_empty(
+    tmp_path, isolated, commands, monkeypatch
+):
+    old, new = tmp_path / "old", tmp_path / "new"
+    monkeypatch.setenv("SEGMENTWRIGHT_JA_COHERE_LIB", str(old))
+    monkeypatch.setenv("SEGMENTWRIGHT_AUDIO_LIB", str(new))
+    assert runtime.runtime_path("audio") == new
+    with pytest.raises(RuntimeError, match="SEGMENTWRIGHT_AUDIO_LIB"):
+        runtime.install_runtime("audio")
+    monkeypatch.setenv("SEGMENTWRIGHT_AUDIO_LIB", "")
+    assert runtime.runtime_path("audio") == old
+    with pytest.raises(RuntimeError, match="SEGMENTWRIGHT_JA_COHERE_LIB"):
+        runtime.install_runtime("audio")
+    assert not commands and not isolated.exists()
 
 
 def test_legacy_cohere_worker_and_audio_upgrade(isolated, commands, monkeypatch):

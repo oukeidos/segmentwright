@@ -1,11 +1,5 @@
-"""Frozen Japanese inference v1. File sizes in bytes and SHA-256 digests.
+"""Pinned shared speech models, file sizes in bytes and SHA-256 digests."""
 
-These values ship in the product wheel. Never load pins from a user-supplied
-bundle, particularly for sklearn estimators serialized using joblib.
-"""
-
-VERSION = "1.0.2"
-MODEL = "ja-integrated"
 # https://huggingface.co/CohereLabs/cohere-transcribe-2.0/commit/e7a14c47621a0b2f905fe22e42f601ac0e218201
 SOURCES = {
     "cohere": ("CohereLabs/cohere-transcribe-2.0", "e7a14c47621a0b2f905fe22e42f601ac0e218201"),
@@ -13,56 +7,6 @@ SOURCES = {
     "vad": ("FireRedTeam/FireRedVAD", "7990aaccc6b7aec1e527743bd30201f2c4a03b8c"),
 }
 FILES = {
-    "ja-integrated": {
-        "C5.safetensors": (
-            529378188,
-            "f4a2e10cfe70799f0c851206c45610d958a7ce08ee5328422864e119b571a044",
-        ),
-        "clock.joblib": (
-            652155,
-            "d85004e03fa71dbaf7fa099c3f237d8cbfe1675cf2793a5af85700aec07279c1",
-        ),
-        "compact-lock.json": (
-            567,
-            "554fb99b4f334f7151d3a5ca11880a279cf2689e0cd6d933dda9fcfe2797ebf3",
-        ),
-        "config.json": (1225, "4addf9d5c4abafb6df22cbd15aae58d530b27b5e5a78903d996def5d7c30e6a2"),
-        "decoder-settings.json": (
-            118,
-            "75054ec83967a15d23443a3d796e1b467fbfa67a0875bd04d6024380f2668a9e",
-        ),
-        "direct.safetensors": (
-            529378188,
-            "a802e44f7dd5a220cc4450cf257abb51943742767e8de7d5892d0324c26d3407",
-        ),
-        "lang.safetensors": (
-            529378960,
-            "d7600e0d04b29819776f39829c72ee2c3324aabeff2360aa686a06f8117ed06d",
-        ),
-        "norm.npz": (1240, "bbc8dc3cf2f21fefc7308f5a05c5ea4fca914b5052336dcdfb970d80f31bd4d4"),
-        "point-vocabulary.json": (
-            13047,
-            "7432b14ca6ab200a51302f74d702dacd5f4d02be6ccc83efd3c7237809246e1a",
-        ),
-        "point.joblib": (
-            693202,
-            "2b00226ba21de199621c8b1f8abfbfba59530be57a2341c46e946ce3b01700e6",
-        ),
-        "softline.safetensors": (
-            670648,
-            "668a17a45df937ddd5d4417247fe0a3aa8feaf4847a53eef0bf23a1b0d3240fa",
-        ),
-        "span.joblib": (120767, "0fd0a53b342f665388136034d7fcd0157bc4b1ba2076c526ebb269a7eef3102e"),
-        "speaker.safetensors": (
-            529377416,
-            "d612ca59292611dedea7addca06d256688c191c96bdabde0622963ada29d0cda",
-        ),
-        "tokenizer.json": (
-            6724873,
-            "0a94ac9a0a02c067bdef25b72ae9f4ee33f48f552e55988d444f6d25eeb1d062",
-        ),
-        "widths.npy": (33928, "f129423a01af4c70dc63b6d98bae965e1a8d3370d0591d3e7a27cc04ab3eea46"),
-    },
     "cohere": {
         "alignment_tokenizer/tokenizer.json": (
             1639617,

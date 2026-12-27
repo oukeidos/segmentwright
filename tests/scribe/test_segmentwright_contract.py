@@ -59,16 +59,15 @@ def test_segmentwright_import(documents):
 import sys
 from pathlib import Path
 from segmentwright.transcript_chunks import load_transcript_chunks, validate_transcript_chunks
-from segmentwright.resegmentation.import_repair import repair_import
+from segmentwright.speech_syntax.import_repair import repair_import
 
 for path in Path(sys.argv[1]).glob('*.json'):
     doc = load_transcript_chunks(path)
     validate_transcript_chunks(doc, duration_sec=5.0, language=doc.language,
         language_explicit=False, supported_languages={'ja','en'}, warn_chunk_sec=180)
-    if doc.language=='ja':
-        repaired, merges = repair_import(doc, 5.0)
-        assert bool(merges) == (doc.metadata["preset"] == "haas-ja")
-        assert repaired.chunks[-1].text == ""
+    repaired, merges = repair_import(doc, 5.0, language=doc.language)
+    assert bool(merges) == (doc.metadata["preset"] == "haas-ja")
+    assert repaired.chunks[-1].text == ""
 """
     subprocess.run(
         [os.getenv("SEGMENTWRIGHT_TEST_PYTHON", sys.executable), "-c", code, str(documents)],

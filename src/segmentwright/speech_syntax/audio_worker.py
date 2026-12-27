@@ -194,7 +194,7 @@ def run(
     if device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("Speech analysis requires CUDA")
     if name == "moss":
-        from ..resegmentation.moss_worker import MossAnalyzer
+        from .moss import MossAnalyzer
 
         moss = MossAnalyzer(directory, device=device, batch_size=batch_size)
     else:

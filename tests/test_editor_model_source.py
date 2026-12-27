@@ -107,13 +107,11 @@ def test_modelscope_refuses_corrupt_snapshot_without_replacing_it(downloads):
     assert not downloads
 
 
-def test_modelscope_classic_external_rejected_before_downloads(downloads, monkeypatch, capsys):
-    monkeypatch.setattr(models, "_install_github", lambda path: pytest.fail("unexpected gh"))
-    args = ["install", models.MODEL, "--external", "--github", "--model-source", "modelscope"]
+def test_modelscope_rejects_retired_model_before_downloads(downloads):
+    args = ["install", "ja-integrated", "--external", "--model-source", "modelscope"]
     with pytest.raises(SystemExit) as exc:
         models.cli(args)
     assert exc.value.code == 2
-    assert "kanaria" in capsys.readouterr().err
     assert not downloads
 
 

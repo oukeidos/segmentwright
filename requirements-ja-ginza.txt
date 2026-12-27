@@ -1,1 +1,0 @@
--r src/segmentwright/runtime_specs/ginza.txt

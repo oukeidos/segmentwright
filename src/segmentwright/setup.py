@@ -27,16 +27,12 @@ class Plan:
     asr: tuple[str, ...]
     alignment: str | None
     vad: Path | None
-    github: bool
-    source: Path | None
     model_source: str | None = None
 
     @property
     def runtimes(self) -> tuple[str, ...]:
         if self.editor == "speech-syntax":
             return ("audio", "moss", "udmono")
-        if self.editor == "ja-classic":
-            return ("audio", "moss", "ginza")
         if self.alignment in ("cohere", "nemotron"):
             return (self.alignment,)
         return ()
@@ -91,19 +87,12 @@ def parse(action: str, argv: list[str]) -> tuple[Plan, bool]:
     parser.add_argument("--firered-vad-model-dir", type=Path, metavar="DIR")
     if not doctor:
         add_model_source(parser)
-        source = parser.add_mutually_exclusive_group()
-        source.add_argument(
-            "--github", action="store_true", help="Fetch private ja-classic bundle."
-        )
-        source.add_argument("--source", type=Path, metavar="DIR", help="Local ja-classic bundle.")
         parser.add_argument("--dry-run", action="store_true", help="Preview without installing.")
     args = parser.parse_args(argv)
     editor = args.segmentation
     if editor is None and (fresh or not args.asr):
         editor = DEFAULT_SEGMENTATION
-    if (getattr(args, "github", False) or getattr(args, "source", None)) and editor != "ja-classic":
-        parser.error("--source and --github require --segmentation ja-classic")
-    if args.device == "cpu" and (editor == "ja-classic" or args.asr in ("granite", "haas-ja")):
+    if args.device == "cpu" and args.asr in ("granite", "haas-ja"):
         parser.error("The selected component requires CUDA.")
     if args.all and editor != "speech-syntax":
         parser.error("--all selects speech-syntax packs only")
@@ -117,10 +106,6 @@ def parse(action: str, argv: list[str]) -> tuple[Plan, bool]:
     if args.language and args.asr and set(args.language) - set(asr_languages(args.asr)):
         parser.error(f"{args.asr} supports: {' '.join(asr_languages(args.asr))}")
     selected = tuple(dict.fromkeys(args.language or ()))
-    if editor == "ja-classic":
-        if selected and selected != ("ja",):
-            parser.error("ja-classic requires Japanese")
-        selected = ("ja",)
     if alignment == "parakeet" and set(selected) - {"ja", "en"}:
         parser.error("Parakeet alignment supports ja and en only")
     if editor == "speech-syntax" and not selected:
@@ -129,7 +114,7 @@ def parse(action: str, argv: list[str]) -> tuple[Plan, bool]:
 
             selected = installed_languages()
         selected = selected or CODES
-    required = {"speech-syntax": "cohere", "ja-classic": "kanaria"}.get(editor)
+    required = "cohere" if editor == "speech-syntax" else None
     presets = tuple(dict.fromkeys(p for p in (required, args.asr) if p))
     selected_source = None
     if not doctor:
@@ -146,8 +131,6 @@ def parse(action: str, argv: list[str]) -> tuple[Plan, bool]:
         presets,
         alignment,
         args.firered_vad_model_dir,
-        getattr(args, "github", False),
-        getattr(args, "source", None),
         selected_source,
     )
     return plan, getattr(args, "dry_run", False)
@@ -249,8 +232,6 @@ def _describe(plan: Plan) -> None:
             f"Public model files needed: ~{missing / 1e9:.2f} GB "
             "(excluding Python dependencies and optional presets)"
         )
-    if plan.editor == "ja-classic":
-        print("Private ja-integrated bundle required.")
     if plan.alignment:
         print("Standalone alignment:", plan.alignment)
         if plan.model_source == "huggingface":
@@ -273,7 +254,7 @@ def _check_system(plan: Plan) -> None:
         raise RuntimeError(
             f"Missing application dependencies: {', '.join(missing)}. Run ./install."
         )
-    if plan.editor in ("speech-syntax", "ja-classic"):
+    if plan.editor == "speech-syntax":
         from .speech_syntax.runtime import check_layout_runtime
 
         check_layout_runtime()
@@ -282,7 +263,7 @@ def _check_system(plan: Plan) -> None:
 
         if not torch.cuda.is_available():
             raise RuntimeError("CUDA unavailable. Check the NVIDIA driver or use --device cpu.")
-        if plan.editor in ("speech-syntax", "ja-classic") and not torch.cuda.is_bf16_supported(
+        if plan.editor == "speech-syntax" and not torch.cuda.is_bf16_supported(
             including_emulation=False
         ):
             raise RuntimeError(
@@ -310,17 +291,6 @@ def _worker(name: str, device: str, install: bool) -> None:
         runtime.install(**options)
     else:
         runtime.doctor(**options)
-
-
-def _classic(plan: Plan, install: bool) -> None:
-    from . import models
-
-    if install and (plan.source or plan.github):
-        src = ["--source", str(plan.source)] if plan.source else ["--github"]
-        if models.cli(["install", models.MODEL, *src]):
-            raise RuntimeError("Could not install the private Japanese bundle.")
-    else:
-        models.require_model()
 
 
 def _libraries(name: str, plan: Plan, install: bool) -> None:
@@ -370,17 +340,14 @@ def _steps(plan: Plan, install: bool) -> list[tuple[str, Callable[[], object]]]:
     steps: list[tuple[str, Callable[[], object]]] = [
         ("System and application", lambda: _check_system(plan))
     ]
-    if plan.editor == "ja-classic":
-        steps.append(("Private Japanese model", lambda: _classic(plan, install)))
     for name in plan.runtimes:
         steps.append((f"Runtime: {name}", lambda name=name: _libraries(name, plan, install)))
     for name in plan.asr:
         steps.append((f"Local ASR: {name}", lambda name=name: _worker(name, plan.device, install)))
-    if plan.editor in ("speech-syntax", "ja-classic"):
+    if plan.editor == "speech-syntax":
         if install:
             steps.append(("Shared audio models", lambda: models.install_external(plan.vad)))
         steps.append(("Verify audio models", lambda: audio.runtime_paths(plan.vad)))
-    if plan.editor == "speech-syntax":
         steps.append(("Syntax packs and text workers", lambda: _text(plan, install)))
     if plan.alignment:
         steps.append(("VAD and standalone alignment", lambda: _standalone(plan, install)))
