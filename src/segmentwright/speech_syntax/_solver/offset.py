@@ -1,12 +1,12 @@
-def _project(x, k, rows, owner, sound):
+def _project(x, k, rows):
+    from .speech import enforce, stage
+
     ac = x.ac[k]
     spans, alt = (ac["timeline"]["spans"], ac["alt"])
     affected = set()
     for e in rows:
         i, p = (e["head"], e["gap"])
         affected.update((i, p))
-        if not owner:
-            continue
         alt["paths"] = [(loss, tuple(q for q in pins if q != p)) for loss, pins in alt["paths"]]
         for n, a in enumerate(spans):
             if a["end"] == p:
@@ -17,8 +17,7 @@ def _project(x, k, rows, owner, sound):
                 break
         x.ls[k].pop(p, None)
         x.split21.add(i)
-    if owner:
-        sound.enforce(x, k)
+    enforce(x, k)
     prev = 0
     for n, s in enumerate(spans):
         p = s["end"]
@@ -32,4 +31,4 @@ def _project(x, k, rows, owner, sound):
         assert prev <= s["edge_ms"][0] <= s["edge_ms"][1] <= x.D
         prev = s["edge_ms"][1]
     assert "".join(t["text"] for t in spans) == x.text
-    sound.s.stage(x, k)
+    stage(x, k)

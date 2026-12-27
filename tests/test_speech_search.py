@@ -252,7 +252,7 @@ def test_saved_speech_renders_without_media_or_models(tmp_path, monkeypatch, cap
     original = subprocess.run
 
     def search_only(command, **kwargs):
-        assert command[4] in {"display", "syntax"}
+        assert command[4] == "syntax"
         assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == ""
         assert not list(kwargs["cwd"].rglob("*.wav"))
         return original(command, **kwargs)

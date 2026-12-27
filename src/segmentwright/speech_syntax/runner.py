@@ -67,10 +67,10 @@ def _inputs(root: Path, source: Path, requests: list[dict], language: str) -> di
     return texts
 
 
-def _limits(root: Path, texts: dict[str, str], dim: str) -> dict[str, list[int]]:
+def _limits(root: Path, texts: dict[str, str]) -> dict[str, list[int]]:
     limits = {}
     for key, raw in texts.items():
-        path = root / "layout/result" / f"{dim}/sound/03" / key / "3.json.gz"
+        path = root / "acoustic-state" / key / "meta.json.gz"
         with gzip.open(path, "rb") as stream:
             table = json.load(stream)["table"]
         if hashlib.sha256(raw.encode()).hexdigest() != table["text"]:
@@ -148,16 +148,11 @@ def _result(root, key, request, lang, spec, log):
 
 def render_saved(root, requests, lang, spec, log_path, progress):
     """Render directly from speech decisions, without starting model workers."""
-    legacy = json.loads((root / "chunks.json").read_bytes()).get("legacy_layout", False)
-
-    def render(key):
-        if legacy:
-            execute("display", key)
-        execute("syntax", key)
-
     with log_path.open("wb") as log, ThreadPoolExecutor(max_workers=3) as pool:
         execute = _executor(root, log, log_path, {})
-        jobs = {pool.submit(render, key): (key, request) for key, request in requests.items()}
+        jobs = {
+            pool.submit(execute, "syntax", key): (key, request) for key, request in requests.items()
+        }
         result = {}
         for job in as_completed(jobs):
             job.result()
@@ -180,7 +175,6 @@ def run(
         texts = _inputs(root, Path(paths["audio"]), requests, lang)
         execute = _executor(root, log, log_path, paths)
         spec = Layout(**json.loads(paths["layout"])) if "layout" in paths else resolve_spec(lang)
-        dim = spec.widths()[0]
 
         try:
             audio.prepare(
@@ -225,7 +219,7 @@ def run(
                     dict(language=lang, keys=list(texts), layout=spec._asdict()),
                 )
                 stage("display")
-                limits = _limits(root, texts, dim)
+                limits = _limits(root, texts)
             with phase(status, "udmono"):
                 for key, words in text.dependencies(texts, limits, lang, device=device).items():
                     _write(root / "tokens" / f"{key}.json", words)
@@ -242,7 +236,7 @@ def run(
                     if paths.get("save_analysis"):
                         from .analysis_store import capture
 
-                        pred["_analysis"] = capture(root, key, dim, request)
+                        pred["_analysis"] = capture(root, key, request)
                     result[request["id"]] = pred
                     progress(len(result))
                 # Report jobs in completion order but deliver subtitles in source order.

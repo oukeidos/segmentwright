@@ -54,10 +54,6 @@ def align(src, dst):
     return (result, best)
 
 
-def source(x):
-    raise RuntimeError("No observation input")
-
-
 def strong(q, n):
     order = q.argsort()
     return (
@@ -101,7 +97,7 @@ def gap(vad, a, b):
 
 
 class Index:
-    def __init__(self, x):
+    def __init__(self, x, observations):
         self.w = x.w
         self.D = x.D
         self.text = x.text
@@ -113,7 +109,7 @@ class Index:
         }
         self.turns = set(x.turns)
         self.stats.update(legal=len(x.legal), common=len(self.legal), turns=len(x.turns))
-        vad, self.tokens, self.moss, calls = source(x)
+        vad, self.tokens, self.moss, calls = observations
         self.vad = union(vad)
         self.vstarts = [v[0] for v in self.vad]
         self.vends = [v[1] for v in self.vad]
@@ -153,7 +149,6 @@ class Index:
         self.barrier = defaultdict(list)
         self.one = defaultdict(list)
         self._project(x)
-        self._index(x)
         self.stats.update(
             windows=len(self.moss),
             tokens=len(self.tokens),
@@ -679,6 +674,18 @@ class Index:
         assert out["steps"] <= 4096
         return out
 
-
-def build(x):
-    return Index(x)
+    def finalize(self, x):
+        """Index the confirmed turns and save the v2 snapshot's token continuity."""
+        self.turns = set(x.turns)
+        self._index(x)
+        self.stats["events"] = len(self.events)
+        x.continuous28 = frozenset(
+            p
+            for p, t in self.sites.items()
+            if t["token"]
+            and t["token"][0] == t["token"][1]
+            and not t["overlap"]
+            and not t["gapped"]
+            and t["relation"] in ("?", "S")
+            and "cohere" in x.join.get(p, ())
+        )

@@ -13,7 +13,7 @@ from .speaker_cost import speaker_costs, speaker_evidence, validate_evidence
 
 def _boundaries(key, source, words):
     path = D / "speakers" / f"{key}.json"
-    if "recordings" in manifest:
+    if manifest.get("replay"):
         return read(path)
     front = D / "raw/front"
     signals = front / "gpu" / key
@@ -31,8 +31,8 @@ def _boundaries(key, source, words):
 
 
 def run(key):
-    folder = D / "layout/result" / layout.widths()[0] / "sound/03" / key
-    source = read_worker_snapshot(folder / "3.bin.gz")
+    folder = D / "acoustic-state" / key
+    source = read_worker_snapshot(folder / "snapshot.bin.gz")
     words = read(D / "tokens" / f"{key}.json")
     evidence = _boundaries(key, source, words)
     costs = speaker_costs(evidence, layout.ms_per_char)

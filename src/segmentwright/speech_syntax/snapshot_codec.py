@@ -25,7 +25,7 @@ _FIELDS = frozenset(
     absent stats split21 strong21 options scores term conflict suspect hard phrase
     defend clash surface ls ac zones continuous28 same20 pairs20""".split()
 )
-_DERIVED = frozenset("text N D holes obs events middle graph alternatives tl".split())
+_DERIVED = frozenset("text N D holes obs events middle alternatives tl".split())
 _RAW = frozenset(
     """D Z events fixed_support holes input middle observations origin pcm
     support text times turns""".split()
@@ -41,9 +41,9 @@ class _WorkerReader(pickle.Unpickler):
     """Read only files produced inside this invocation's private worker tree."""
 
     def find_class(self, module, name):
-        from ._solver.graph import Graph, Source
+        from ._solver.graph import Source
 
-        for cls in (Source, Graph, defaultdict, list, set):
+        for cls in (Source, defaultdict, list, set):
             if (module, name) == (cls.__module__, cls.__name__):
                 return cls
         raise ValueError("Unexpected class in worker snapshot")
@@ -56,14 +56,13 @@ def _ordered(value):
 
 def read_worker_snapshot(path: Path):
     """Export a trusted worker snapshot. Never pass a user-supplied path here."""
-    from ._solver.graph import Graph, Source
+    from ._solver.graph import Source
 
     with gzip.open(path, "rb") as stream:
         data = stream.read(_MAX_BYTES + 1)
     _require(len(data) <= _MAX_BYTES)
     x = _WorkerReader(io.BytesIO(data)).load()
     _require(type(x) is Source and vars(x).keys() == _FIELDS | _DERIVED)
-    _require(type(x.graph) is Graph and x.graph.x is x)
     return x
 
 
@@ -189,7 +188,7 @@ def _check_scores(x):
 
 def _source(d):
     # graph has no dependency on the worker's current-directory profile.
-    from ._solver.graph import Graph, Source
+    from ._solver.graph import Source
 
     _require(type(d) is dict and d.keys() == _FIELDS)
     raw = d["raw"]
@@ -258,7 +257,6 @@ def _source(d):
             if "quality" in entry:
                 ledger[i] = dict(entry, quality=tuple(_array(entry["quality"])))
     x.tl, x.alternatives = x.ac[-1]["timeline"], x.ac[-1]["alt"]
-    x.graph = Graph(x)
     return x
 
 

@@ -35,7 +35,7 @@ def clocks(
     edge, prior, brief, limit, duration, maximum, opt, meta, left, right, voice, offsets, rate
 ):
     """Include onset/offset, reading, next-voice and remaining-space alternatives."""
-    first_count = _times(edge, prior, brief, limit, duration, maximum, opt)
+    first_count = _times(edge, prior, limit, duration, maximum, opt)
     price, minimum, onset, offset, future, turn, _, _ = edge
     read, on_screen, past, natural, reserved = meta
     if prior + minimum > duration or minimum > maximum:

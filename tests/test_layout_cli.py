@@ -51,7 +51,7 @@ def test_layout_and_analysis_are_opt_in(tmp_path):
     validate_config(config)
 
 
-@pytest.mark.parametrize("mode", ["keep-lines", "llm", "ja-classic", None])
+@pytest.mark.parametrize("mode", ["keep-lines", "llm", None])
 @pytest.mark.parametrize(
     "flags",
     [
@@ -203,18 +203,32 @@ def test_resolved_defaults_and_rate_rounding():
     assert strict.ms_per_char == 84 and strict.strict_cps
 
 
-def test_render_rejects_wrong_schema_before_starting_workers(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("schema", "error"),
+    [
+        ("segmentwright.speech-analysis.v1", "0.7.0"),
+        ("segmentwright.speech-analysis.v3", "Unsupported speech analysis"),
+        ("unrelated", "Unsupported speech analysis"),
+    ],
+)
+def test_render_rejects_wrong_schema_before_starting_workers(
+    tmp_path, monkeypatch, capsys, schema, error
+):
     import gzip
+    import json
 
     from segmentwright.speech_syntax import replay
 
     archive = tmp_path / "analysis.gz"
-    archive.write_bytes(gzip.compress(b'{"schema":"unrelated"}\n'))
+    data = gzip.compress(json.dumps({"schema": schema}).encode() + b"\n")
+    archive.write_bytes(data)
     output = tmp_path / "out.srt"
     output.write_text("previous result")
     monkeypatch.setattr(replay, "check_layout_runtime", lambda: None)
     monkeypatch.setattr(replay, "render_saved", lambda *a: pytest.fail("Unexpected search"))
     assert cli.main(["render", str(archive), str(output), "--overwrite"]) == 1
+    assert error in capsys.readouterr().err
+    assert archive.read_bytes() == data
     assert output.read_text() == "previous result"
 
 

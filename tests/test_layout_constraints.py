@@ -1,16 +1,10 @@
 """Exercise display limits on synthetic graphs with no models or media."""
 
 import importlib.util
-import json
-import os
-import subprocess
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-import segmentwright
 from segmentwright.speech_syntax._solver.capacity import (
     DisplayCapacityError,
     ReadingTimeShortfall,
@@ -36,58 +30,10 @@ def test_reading_shortfall_respects_both_limits_and_strict_mode():
         tail_schedule(1599, 12, screens, 150, **limits)
 
 
-@requires_numba
-def test_timing_kernel_reuses_compiled_code_across_profiles():
-    from segmentwright.speech_syntax._solver.clocks import INF, Plan
-
-    for span in (350, 8100, 650):
-        times = [0, span, 2 * span]
-        rows = [(0, i, i + 1, 0, times[i], times[i + 1]) for i in range(2)]
-        zero = [0, 0, 0]
-        plan = Plan(
-            times[-1],
-            rows,
-            times,
-            zero,
-            zero,
-            zero,
-            [0, 1],
-            [],
-            rate=100,
-            width=1,
-            min_ms=span,
-            max_ms=span,
-        )
-        cost, path = plan.solve(3, INF)
-        assert [row[1:3] for row in path] == [[0, span], [span, 2 * span]]
-        assert plan.score([0])[0] == cost
-        assert plan.solve(0, cost) == (cost, path)
-
-
-@requires_numba
-def test_display_and_syntax_use_the_same_layout(tmp_path):
-    # Profile loading is deliberately scoped to a worker's working directory.
-    layout = Layout(4, 100, max_lines=1, min_ms=600, max_ms=1200, strict_cps=True)
-    manifest = dict(language="en", keys=["1"], layout=layout._asdict())
-    (tmp_path / "chunks.json").write_text(json.dumps(manifest))
-    root = Path(segmentwright.__file__).resolve().parents[1]
-    subprocess.run(
-        [sys.executable, "-B", str(Path(__file__).resolve())],
-        cwd=tmp_path,
-        env=dict(os.environ, PYTHONPATH=str(root)),
-        check=True,
-    )
-
-
-def _screen(text, duration, *, turns=(), split=(), legal=()):
-    from segmentwright.speech_syntax._solver import profile
-    from segmentwright.speech_syntax._solver.graph import Graph
-    from segmentwright.speech_syntax._solver.rebuild import Screen
-
+def _source(text, duration, *, turns=(), split=(), legal=()):
     n = len(text)
     times = [(i * duration // n, (i + 1) * duration // n) for i in range(n)]
-    source = SimpleNamespace(
-        w="1",
+    return SimpleNamespace(
         text=text,
         N=n,
         D=duration,
@@ -97,63 +43,65 @@ def _screen(text, duration, *, turns=(), split=(), legal=()):
         surface=list(range(n + 1)),
         term=[0] * (n + 1),
         scores={},
-        Z=[dict(g=0, q=0) for _ in text],
-        zones=[],
-        conflict={},
+        Z={i: dict(g=0, q=0, r=times[i][0]) for i in range(1, n)},
         cut=lambda i: 0,
         hard=set(),
         suspect=set(),
-        legal=set(legal) | set(split),
+        legal=set(legal) | set(split) | set(turns),
         turns=set(turns),
         split21=set(split),
+        events=[],
+        obs={},
+        flank={},
+        join={},
+        alternatives={"paths": [(0, ())]},
     )
-    source.graph = Graph(source)
-    return Screen(source, profile.profile("1").widths()[0], "A")
 
 
-def _exercise():
-    from segmentwright.speech_syntax._solver import cost_audit, plan, profile, reserve, risks
-    from segmentwright.speech_syntax._solver.cue import C
-    from segmentwright.speech_syntax._solver.syntax_candidates import cuespan
+@requires_numba
+def test_timing_kernel_reuses_compiled_code_across_profiles():
+    from segmentwright.speech_syntax._solver.screen import solve_screens
 
-    for required in (dict(turns=[2]), dict(split=[2])):
-        screen = _screen("ABCD", 1200, **required)
-        assert screen.dim == "4x1" and set(screen.ids) == {(0, 2, 0), (2, 4, 0)}
-        screen.dead30 = reserve.deadlines(screen, "chain")
-        engine = plan.newplan(screen, (), screen.active, [])
-        cost, route = engine.solve(3, plan.INF)
-        cues = plan.path(screen, route)
-        assert cues == (C(0, 2, 0, 600), C(2, 4, 600, 1200))
-        assert not risks._valid(screen.x, cues, screen.dim)
-        assert cuespan("1", screen.x, cues)
-        assert not cuespan("1", screen.x, [C(0, 2, 0, 599)])
-        assert not cuespan("1", screen.x, [C(0, 2, 0, 1201)])
-        assert engine.score([route[0][0]])[0] == cost
-        for cue, (idx, *_) in zip(cues, route, strict=True):
-            a, z = screen.arr[idx][-2:]
-            opts = cost_audit.available(screen.x, cue, a, z, screen.tim, cue.s, False, set())
-            assert (cue.s, cue.e) in opts
+    for span in (350, 8100, 650):
+        source = _source("AB", 2 * span, split=[1])
+        layout = Layout(1, 100, max_lines=1, min_ms=span, max_ms=span)
+        path, rate = solve_screens(source, [], layout, [])
+        assert rate == 100
+        assert path == [(0, 1, 0, span, 0), (1, 2, span, 2 * span, 0)]
 
-    profile.layout = profile.layout._replace(max_lines=2)
-    assert (0, 4, 2) in _screen("ABCD", 1200, turns=[2]).ids
-    profile.layout = Layout(8, 150, max_lines=1, max_ms=600, strict_cps=True)
-    word = _screen("ABCDEFGH", 1200)
-    assert word.extra_display_points == {4}
-    assert set(word.ids) == {(0, 4, 0), (4, 8, 0)}
-    profile.layout = profile.layout._replace(strict_cps=False)
-    unbroken = _screen("ABCDEFGH", 1200)
-    assert not unbroken.extra_display_points
-    with pytest.raises(ReadingTimeShortfall) as error:
-        reserve.deadlines(unbroken, "chain")
-    assert error.value.ms_per_char == 75
-    profile.layout = Layout(8, 100, min_ms=12000, max_ms=12000)
-    slow = _screen("ABCD", 12000, legal=[1, 2, 3])
-    assert (0, 4) in slow.top
-    assert reserve.deadlines(slow, "chain")[0] == 0
-    profile.layout = Layout(1, 100)
+
+@requires_numba
+@pytest.mark.parametrize("required", [dict(turns=[2]), dict(split=[2])])
+def test_mandatory_break_survives_global_layout_and_timing(required):
+    from segmentwright.speech_syntax._solver.fit_timing import fit_timing
+    from segmentwright.speech_syntax._solver.screen import solve_screens
+
+    layout = Layout(4, 100, max_lines=1, min_ms=600, max_ms=1200, strict_cps=True)
+    source = _source("ABCD", 1200, **required)
+    path, rate = solve_screens(source, [], layout, [])
+    assert path == [(0, 2, 0, 600, 0), (2, 4, 600, 1200, 0)]
+    assert [tuple(t) for t in fit_timing(source, path, rate, layout)] == path
+    # Two lines can share the screen when there is room for their dialogue prefixes.
+    source = _source("ABCD", 900, **required)
+    two_lines = layout._replace(max_lines=2)
+    path, rate = solve_screens(source, [], two_lines, [])
+    assert len(path) == 1 and path[0][4] == 2
+
+
+@requires_numba
+def test_duration_limits_and_graphemes_apply_to_unbroken_words():
+    from segmentwright.speech_syntax._solver.screen import solve_screens
+
+    source = _source("ABCDEFGH", 1200)
+    layout = Layout(8, 150, max_lines=1, max_ms=600, strict_cps=True)
+    path, rate = solve_screens(source, [], layout, [])
+    assert path == [(0, 4, 0, 600, 0), (4, 8, 600, 1200, 0)]
+    assert rate == 150
+    path, rate = solve_screens(source, [], layout._replace(strict_cps=False), [])
+    assert rate == 75 and len(path) == 1
+
+    slow = _source("ABCD", 12000, legal=[1, 2, 3])
+    path, _ = solve_screens(slow, [], Layout(8, 100, min_ms=12000, max_ms=12000), [])
+    assert path == [(0, 4, 0, 12000, 0)]
     with pytest.raises(DisplayCapacityError, match="grapheme"):
-        _screen("e\u0301", 1000)
-
-
-if __name__ == "__main__":
-    _exercise()
+        solve_screens(_source("e\u0301", 1000), [], Layout(1, 100), [])

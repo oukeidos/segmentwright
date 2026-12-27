@@ -11,7 +11,7 @@ from segmentwright.speech_syntax import snapshot_codec as codec
 
 
 @pytest.fixture
-def snapshot(tmp_path, monkeypatch):
+def snapshot(tmp_path):
     pytest.importorskip("regex")
     from segmentwright.speech_syntax._solver import graph
 
@@ -33,8 +33,7 @@ def snapshot(tmp_path, monkeypatch):
         "middle": [],
         "holes": [],
     }
-    monkeypatch.setattr(graph, "read", lambda path: raw)
-    x = graph.Source("1")
+    x = graph.Source("1", raw)
     x.split21, x.strong21 = {1}, set()
     x.options = {"token": "full"}
     x.scores = {i: dict(available=False, inside=0, L=None, source="sample") for i in (1, 2)}
@@ -43,7 +42,6 @@ def snapshot(tmp_path, monkeypatch):
     x.flank[1].append(("a", "b", False, 500, 1000, True))
     x.phrase, x.defend, x.clash = {1: [(0, 500)]}, {0: (0, 500)}, set()
     x.surface = [0, 0.5, 1.0, 1.5]
-    x.graph = graph.Graph(x)
     x.ls = [{1: {"quality": (1, 2, 3, 4)}}]
     x.tl = dict(pcm=raw["pcm"], spans=[dict(start=0, end=3, text=x.text, edge_ms=[2400, 2400])])
     x.alternatives = dict(paths=[(1, (1,)), (2, ())], sites={1: {}})
@@ -65,10 +63,8 @@ def test_json_round_trip_restores_positions_types_and_solver_aliases(snapshot, t
     y = pickle.loads(gzip.decompress(target.read_bytes()))
     assert type(y) is type(x) and vars(y).keys() == vars(x).keys()
     for name, item in vars(x).items():
-        if name != "graph":
-            assert type(vars(y)[name]) is type(item)
-            assert vars(y)[name] == item
-    assert y.graph.x is y and y.graph.get((0, 2)) == x.graph.get((0, 2))
+        assert type(vars(y)[name]) is type(item)
+        assert vars(y)[name] == item
     assert y.tl is y.ac[-1]["timeline"] and y.alternatives is y.ac[-1]["alt"]
     assert y.obs["a"] is y.raw["observations"][0]
     assert y.join.default_factory is y.mapped.default_factory is set

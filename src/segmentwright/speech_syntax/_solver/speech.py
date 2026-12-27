@@ -2,15 +2,10 @@ import copy
 import gzip
 import json
 import pickle
-import resource
-import time
 from collections import defaultdict
 
-from . import acoustic_source as boot21
-from . import search as s
+from . import alignment
 from .graph import code, sha
-from .profile import D as D22
-from .rebuild import bill, enforce
 from .review import Acoustic, layer
 
 
@@ -37,10 +32,6 @@ def save_x(p, x):
     return sha(data)
 
 
-def canonical(q):
-    return {k: v for k, v in q.items() if k != "elapsed_us"}
-
-
 def table(x):
     return dict(
         text=sha(x.text.encode()),
@@ -55,15 +46,6 @@ def table(x):
         timeline=x.tl,
         ac=x.ac[-1]["alt"]["paths"],
     )
-
-
-def choose_mode(q):
-    es = q["result"]["edges"]
-    if any(z.get("overlap") or z["relation"] == "X" for z in es):
-        return "voice"
-    if q["event"]["kind"] == "middle" and any(not z["unique"] for z in es):
-        return 160
-    return 640 if any(z["m"] == "?" or z["n"] == "?" for z in es) else "corrected"
 
 
 def key(e, x):
@@ -95,43 +77,10 @@ def candidates(o, x):
     )
 
 
-def queue(fixed, history, adaptive):
-    used = {(a["id"], a["mode"]) for a in history}
-    pending = [(e, 320) for e in fixed if (e["id"], 320) not in used]
-    if not adaptive or not history:
-        return pending
-    again = []
-    for q in history:
-        e = q["event"]
-        es = q["result"]["edges"]
-        if not es or all(z["turn"] for z in es):
-            continue
-        if (
-            any(z["split"] for z in es)
-            and len(es) == 1
-            and (not any(z["relation"] == "X" for z in es))
-        ):
-            continue
-        m = choose_mode(q)
-        if (e["id"], m) in used:
-            continue
-        if not any(
-            z["m"] in ("D", "X") or z["n"] == "D" or z["phrase"] in ("D", "X") or z["independent"]
-            for z in es
-        ):
-            continue
-        again.append((e, m))
-        used.add((e["id"], m))
-    return sorted(again + pending, key=lambda t: (t[0]["priority"], int(t[1] == 320)))
-
-
 class Search(Acoustic):
     def until(self, lim, ddl):
         for c in range(len(self.log) + 1, lim + 1):
             if c in self.special:
-                if self.skip:
-                    bill(self, dict(site=0, steps=0, round=self.round), "opportunity")
-                    continue
                 if self.todo:
                     e, mode = self.todo.pop(0)
                     rec = self.obs.review(e, mode)
@@ -157,14 +106,13 @@ class Search(Acoustic):
                 break
 
 
-def authority(x, reviews, answers):
+def authority(x, reviews):
     by = defaultdict(list)
     record = []
     ghost = []
     intervals = []
     for q in reviews:
         e = q["event"]
-        a = answers.get(q["credit"], {})
         if e["no_text"]:
             ghost.append(dict(id=e["id"], ms=[e["a"], e["b"]], range=None, owner="unknown"))
             continue
@@ -173,18 +121,9 @@ def authority(x, reviews, answers):
             middle = e["i"] != e["j"]
             if p in x.turns or p not in x.legal:
                 continue
-            if a:
-                assert a["id"] == e["id"] and int(a["i"]) == e["i"] and (int(a["j"]) == e["j"])
-            extra = bool(
-                a.get("middle") and (a.get("left") if p == e["i"] else a.get("right"))
-                if middle
-                else a.get("left") and a.get("right")
-            )
-            against = bool(a.get("across")) and (not extra)
-            unique = bool(z["unique"] or extra)
             sound = bool(z["voiced"] and z["independent"] and (not z["overlap"]))
             channel = z["m"] == "D" or z["n"] == "D" or z["phrase"] == "D"
-            proposed = unique and sound and (not against) and (z["split"] or (extra and channel))
+            proposed = bool(z["unique"] and sound and z["split"])
             promote = (
                 proposed
                 and (not z.get("unmapped_middle"))
@@ -194,7 +133,7 @@ def authority(x, reviews, answers):
                 and (z["m"] == "D")
                 and (z["n"] == "D")
                 and (z["phrase"] not in ("X", "S"))
-                and (z["turn"] or extra)
+                and z["turn"]
             )
             t = dict(
                 p=p,
@@ -204,10 +143,8 @@ def authority(x, reviews, answers):
                 range=[e["i"], e["j"]],
                 raw=[e["a"], e["b"]],
                 bounds=[z["left"], z["right"]],
-                extra=extra,
-                against=against,
                 voiced=sound,
-                unique=unique,
+                unique=bool(z["unique"]),
                 channel=channel,
                 split=proposed,
                 turn=bool(promote),
@@ -232,7 +169,6 @@ def authority(x, reviews, answers):
             g,
             key=lambda z: (
                 z["split"],
-                z["extra"],
                 z["turn"],
                 z["unique"],
                 len(z["sources"]),
@@ -240,7 +176,7 @@ def authority(x, reviews, answers):
                 -z["credit"],
             ),
         )
-        if not z["split"] or any(u["against"] for u in g):
+        if not z["split"]:
             continue
         if not x.text[:p].strip() or not x.text[p:].strip():
             continue
@@ -286,24 +222,14 @@ def authority(x, reviews, answers):
     )
 
 
-def project(x, k, ac, decision, arm):
+def project(x, k, ac, decision):
     add = set(decision["accepted"])
-    turn = set(decision["turn"]) if arm in ("04", "05", "06", "mute", "cap05") else set()
-    split = add - turn if arm != "02" else set()
     if not add:
-        s.stage(x, k)
+        stage(x, k)
         return
     prev = x.ac[k]["alt"]["paths"][0]
     ledger = x.ls[k].copy()
-    for p in sorted(turn):
-        x.turns.add(p)
-        x.edges[p] = "turn"
-        x.raw["turns"][str(p)] = list(x.bounds(p))
-        x.term[p] = 0
-        x.conflict.pop(p, None)
-        x.same20.discard(p)
-        ledger.pop(p, None)
-    for p in sorted(add - turn):
+    for p in sorted(add):
         cand = next(t for t in decision["review"] if t["p"] == p and t["split"])
         ledger.setdefault(
             p,
@@ -319,9 +245,9 @@ def project(x, k, ac, decision, arm):
                 cross=[],
             ),
         )
-    x.split21 = split
+    x.split21 = add
     tl, alt = layer(x, ledger, ac._accepted(), ac.continuations)
-    pins = tuple(p for p in prev[1] if p not in turn)
+    pins = prev[1]
     if not any(pins == t[1] for t in alt["paths"]):
         v = sum((max(0, (-1 if p in pins else 1) * z["margin"]) for p, z in alt["sites"].items()))
         alt["paths"] = sorted(alt["paths"][:3] + [(v, pins)])
@@ -365,89 +291,97 @@ def project(x, k, ac, decision, arm):
         last = r
         prev = p
     tl["spans"] = spans
-    s.stage(x, k)
+    stage(x, k)
 
 
-def run(w, arm, root=D22, limits=None, observer=None, answers=None, mask=None):
-    start = time.perf_counter()
-    cpu = time.process_time()
-    x = boot21.make_source(w)
+def stage(x, k):
+    rec = x.ac[k]
+    x.tl = rec["timeline"]
+    x.alternatives = rec["alt"]
+    return x.ls[k]
+
+
+def enforce(x, k):
+    if not x.split21:
+        return
+    alt = x.ac[k]["alt"]
+    alt["paths"] = [(loss, tuple(sorted(set(pins) | x.split21))) for loss, pins in alt["paths"]]
+    tl = x.ac[k]["timeline"]
+    spans = tl["spans"]
+    for p in sorted(x.split21):
+        t = next((i for i, a in enumerate(spans) if a["end"] >= p))
+        cur = spans[t]
+        right = dict(
+            at=p,
+            kind="review",
+            evidence=["relation-pending"],
+            options=list(range(len(alt["paths"]))),
+        )
+        if cur["end"] == p:
+            cur.update(right=right, relation="undetermined")
+            continue
+        i = cur["start"]
+        assert i < p
+        lo = spans[t - 1]["edge_ms"][1] if t else 0
+        hi = cur["edge_ms"][0]
+        a, b = x.bounds(p)
+        a = max(lo, min(hi, a))
+        b = max(a, min(hi, b))
+        spans.insert(
+            t,
+            dict(
+                start=i,
+                end=p,
+                text=x.text[i:p],
+                edge_ms=[a, b],
+                relation="undetermined",
+                right=right,
+            ),
+        )
+        cur.update(start=p, text=x.text[p : cur["end"]])
+
+
+def bill(a, t, op):
+    pos = len(a.log) + 1
+    p = t["site"]
+    a.depth[pos] = 1
+    assert 0 <= t["steps"] <= 4096
+    a.log.append(
+        dict(
+            credit=pos,
+            site=p,
+            op=op,
+            parent=0,
+            depth=1,
+            steps=t["steps"],
+            children=[],
+            record=t,
+            reserved=pos % 4 == 0,
+        )
+    )
+
+
+def run(x, observer, moved, diag, folder):
+    """Accumulate three acoustic decisions and persist only the final state."""
     n = (x.D + 29999) // 30000
     initial = set(x.turns)
-    indexed = arm not in ("01", "slots")
-    t0 = time.perf_counter()
-    if indexed and observer is None:
-        from . import alignment_index as obs22
-
-        observer = obs22.build(x)
-    ti = time.perf_counter() - t0
+    corrections = list(alignment.recovery(x, observer))
     ac = Search(x, "A")
     ac.reviews = []
-    ac.skip = arm == "slots"
     ac.obs = observer
-    fixed = candidates(observer, x) if indexed else []
-    stages = []
-    spent = []
-    for k, lim in enumerate(limits or [n * 2, n * 4, n * 8]):
-        ac.todo = queue(fixed, ac.reviews, arm in ("05", "06", "mute", "cap05"))
-        ac.special = (
-            set(range([0, n * 2, n * 4][k] + 2, lim + 1, 4))
-            if arm not in ("01", "index")
-            else set()
-        )
-        if ac.skip:
-            ac.special = set(mask[k])
-        ac.advance(k, lim, set())
-        paid = [z["credit"] for z in ac.log if z["op"] == "read22" and z["credit"] > len(spent)]
-        spent = list(ac.log)
-        live = {c: a for c, a in (answers or {}).items() if a["round"] <= k + 1}
-        for a in list(live.values()):
-            for revised in a.get("supersedes", []):
-                live[revised["credit"]] = revised
-        decision = authority(x, ac.reviews, live)
-        y = copy.deepcopy(x)
-        project(y, k, ac, decision, arm)
-        assert initial <= y.turns and y.turns.isdisjoint(y.split21)
-        h = table(y)
-        suffix = root / "sound" / arm / w
-        filehash = save_x(suffix / f"{k + 1}.bin.gz", y)
-        owner = dict(
-            work=w,
-            round=k + 1,
-            arm=arm,
-            decision=decision,
-            table=h,
-            spent=len(ac.log),
-            clock_changed=ac.changed,
-            paid=paid,
-            request_hash=stamp([canonical(t) for t in ac.log]),
-            owner=stamp([h, decision]),
-            snapshot=filehash,
-        )
-        store(suffix / f"{k + 1}.json.gz", owner)
-        stages.append({t: v for t, v in owner.items() if t not in ("table", "decision")})
-        assert len(ac.log) <= lim
-    meta = dict(
-        work=w,
-        arm=arm,
-        chars=x.N,
-        legal=len(x.legal),
-        ms=x.D,
-        initial=len(initial),
-        wall=time.perf_counter() - start,
-        cpu=time.process_time() - cpu,
-        index=ti,
-        peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-        stages=stages,
-        events=len(fixed),
-    )
-    store(
-        suffix / "log.json.gz",
-        dict(
-            meta=meta,
-            logs=[canonical(z) for z in ac.log],
-            queries=ac.reviews,
-            answers=answers or {},
-        ),
-    )
-    return meta
+    fixed = candidates(observer, x)
+    # Defer events touching a relocated turn until the independent ones are checked.
+    fixed.sort(key=lambda e: e["i"] in moved or e["j"] in moved)
+    for k, limit in enumerate((n * 2, n * 4, n * 8)):
+        used = {r["id"] for r in ac.reviews}
+        ac.todo = [(e, 320) for e in fixed if e["id"] not in used]
+        ac.special = set(range((0, n * 2, n * 4)[k] + 2, limit + 1, 4))
+        ac.advance(k, limit, set())
+        assert len(ac.log) <= limit
+    decision = authority(x, ac.reviews)
+    result = copy.deepcopy(x)
+    project(result, 2, ac, decision)
+    alignment.revise(result, 2, observer, corrections, diag)
+    assert initial <= result.turns and result.turns.isdisjoint(result.split21)
+    snapshot = save_x(folder / "snapshot.bin.gz", result)
+    store(folder / "meta.json.gz", dict(table=table(result), snapshot=snapshot, changes=diag))

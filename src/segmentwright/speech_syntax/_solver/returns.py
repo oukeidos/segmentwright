@@ -251,10 +251,6 @@ class Evidence:
                 yield dict(p=p, side=side, uid=sorted(common), kind="unassigned")
 
 
-def locate(x, left_index, r, note):
-    return Evidence(x).locate(left_index, r, note)
-
-
 def decide(x):
     obs = Evidence(x)
     pairs, accepted, denied = ([], set(), set())
@@ -382,11 +378,3 @@ def local(x, splits, moves):
             ):
                 rejected.update((i, j))
     return (sorted(splits - denied), [m for i, m in enumerate(moves) if i not in rejected])
-
-
-def install():
-    from . import dialogue as dialogue31
-    from . import snapshots as pipeline32
-
-    dialogue31.anchors, dialogue31.locate, dialogue31.decide = (anchors, locate, decide)
-    pipeline32.decide = decide

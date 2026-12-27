@@ -136,80 +136,43 @@ def recovery(x, obs):
         yield max(rows, key=lambda e: (e["basis"] == "literal", e["onset"]))
 
 
-def install_audio(boot, sound, diag):
-    from . import alignment_index as obs22
+def revise(x, k, obs, candidates, diag):
+    from .graph import refresh
     from .offset import _project
 
-    build, project = (obs22.build, sound.project)
-    static = []
-
-    def index(x):
-        obs = build(x)
-        static.append((obs, list(recovery(x, obs))))
-        return obs
-
-    def revise(x, k, ac, decision, arm):
-        project(x, k, ac, decision, arm)
-        obs, candidates = static[0]
-        rows = []
-        changed = set()
-        for e in candidates:
-            i, p, u = (e["head"], e["gap"], e["follow"])
-            if any(i <= z <= p for z in x.turns | x.split21 | x.same20):
+    rows = []
+    changed = set()
+    for e in candidates:
+        i, p, u = (e["head"], e["gap"], e["follow"])
+        if any(i <= z <= p for z in x.turns | x.split21 | x.same20):
+            continue
+        if any(i < z["end"] < p for z in x.ac[k]["timeline"]["spans"]):
+            continue
+        paid = x.T[min(e["heads"])] != e["before"] or x.T[u] != e["next"]
+        if paid and (not e["onset"] <= x.T[min(e["heads"])][0] < x.T[u][0]):
+            continue
+        if not paid:
+            if not x.voice[u]:
                 continue
-            if any(i < z["end"] < p for z in x.ac[k]["timeline"]["spans"]):
-                continue
-            paid = x.T[min(e["heads"])] != e["before"] or x.T[u] != e["next"]
-            if paid and (not e["onset"] <= x.T[min(e["heads"])][0] < x.T[u][0]):
-                continue
-            if not paid:
-                if not x.voice[u]:
-                    continue
-                start, end = (x.voice[u][0][0], x.voice[u][-1][1])
-                for q in e["heads"]:
-                    x.voice[q] = []
-                    x.defend[q] = (start, end)
-                    x.clash.discard(q)
-                for q in range(i, p + 1):
-                    left_index = start if q > i else x.T[x.left[i]][1]
-                    x.Z[q] = dict(
-                        x.Z[q],
-                        l=left_index,
-                        r=start,
-                        g=start - left_index,
-                        q=obs.activity(left_index, start)["quiet"],
-                        J=0,
-                    )
-                    changed.add(q)
-            rows.append(e)
-            diag.append(dict(kind="anchored-prefix", stage=k + 1, paid=paid, **e))
-        if changed:
-            d = dict(
-                text=x.text,
-                scores={
-                    str(p): dict(
-                        available=True, usable=v["available"], inside=v["inside"], L=v["L"]
-                    )
-                    for p, v in x.scores.items()
-                },
-            )
-            z = copy(x)
-            prev = boot.g.read
-            try:
-                boot.g.read = lambda _: d
-                boot.g.prepare(z, x.options)
-            finally:
-                boot.g.read = prev
-            for p in changed:
-                x.term[p] = z.term[p]
-                x.hard.discard(p)
-                x.conflict.pop(p, None)
-                if p in z.hard:
-                    x.hard.add(p)
-                if p in z.conflict:
-                    x.conflict[p] = z.conflict[p]
-        if rows:
-            _project(x, k, rows, True, sound)
-
-    obs22.build = index
-    sound.project = revise
+            start, end = (x.voice[u][0][0], x.voice[u][-1][1])
+            for q in e["heads"]:
+                x.voice[q] = []
+                x.defend[q] = (start, end)
+                x.clash.discard(q)
+            for q in range(i, p + 1):
+                left_index = start if q > i else x.T[x.left[i]][1]
+                x.Z[q] = dict(
+                    x.Z[q],
+                    l=left_index,
+                    r=start,
+                    g=start - left_index,
+                    q=obs.activity(left_index, start)["quiet"],
+                    J=0,
+                )
+                changed.add(q)
+        rows.append(e)
+        diag.append(dict(kind="anchored-prefix", stage=k + 1, paid=paid, **e))
+    if changed:
+        refresh(x, changed)
+    if rows:
+        _project(x, k, rows)

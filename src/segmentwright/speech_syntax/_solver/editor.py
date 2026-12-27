@@ -1,71 +1,53 @@
-"""Build the acoustic timeline and support layout replay for older archives."""
-
-import gzip
-import hashlib
-import json
-import time
-from pathlib import Path
+"""Build a layout-independent acoustic timeline from the job's observations."""
 
 import numpy as np
 
-from .profile import D, corpus, profile
+from . import acoustics, alignment_index, graph, punctuation, relocation, speech
+from .profile import D
+from .unicode import View
 
 
-def sha(f):
-    return hashlib.sha256(f.read_bytes()).hexdigest()
-
-
-def get(f):
-    return json.loads(gzip.decompress(f.read_bytes()) if f.suffix == ".gz" else f.read_bytes())
-
-
-def sound(w):
-    from . import acoustics as input41
-    from . import alignment_index as obs22
-    from . import graph_input as core
-
-    k = corpus[w]["alias"]
-    fr = D / "raw/front"
+def sound(key):
+    front = D / "raw/front"
     bridge = D / "raw/bridge"
-    path = bridge / "neutral" / ("S" + k + ".json.gz")
-    proof = get(bridge / "proof" / (k + ".json"))["sha256"]
-    assert sha(path) == proof["neutral/" + path.name]
-    data = get(path)
-    m = get(fr / "parts.json")[k]
-    assert m["pcm"] == data["pcm"] and m["ms"] == data["D"]
-    assert (
-        data["text"]
-        == get(D / "scores/input" / (w + ".json"))["text"]
-        == get(fr / "preset" / (k + ".json"))["text"]
+    path = bridge / "neutral" / f"S{key}.json.gz"
+    proof = speech.read(bridge / "proof" / f"{key}.json")["sha256"]
+    assert graph.sha(path.read_bytes()) == proof["neutral/" + path.name]
+    data = speech.read(path)
+    part = speech.read(front / "parts.json")[key]
+    assert part["pcm"] == data["pcm"] and part["ms"] == data["D"]
+    assert data["text"] == speech.read(front / "preset" / f"{key}.json")["text"]
+
+    changes = acoustics.evidence(data)
+    diag = [dict(kind="literal", changes=dict(changes))]
+    x = graph.Source(key, data)
+    # Preserve the source's original flank evidence before applying language rules.
+    x.legal = set(View(x.text).slots.values()) | x.turns
+    x.stats["legal"] = len(x.legal)
+    x.split21 = set()
+    x.strong21 = set()
+    scores = punctuation.scores(x, speech.read(D / "scores/input" / f"{key}.json"))
+    gpu = front / "gpu" / key
+    observations = (
+        part["vad"],
+        speech.read(gpu / "S.align"),
+        speech.read(gpu / "moss.json"),
+        {0: np.load(gpu / "activity.npy", allow_pickle=False)},
     )
-
-    def obtain(p):
-        assert p == Path("source") / (w + ".json.gz")
-        return data
-
-    def obs(x):
-        assert x.text == data["text"]
-        g = fr / "gpu" / k
-        return (
-            m["vad"],
-            get(g / "S.align"),
-            get(g / "moss.json"),
-            {0: np.load(g / "activity.npy", allow_pickle=False)},
-        )
-
-    core.g.read = obtain
-    obs22.source = obs
-    fn = input41.lexical_cost
-    input41.lexical_cost = lambda t, p: bool(fn(t, p))
-    input41.run(w, "acoustics")
-
-
-def render(w, dim):
-    layout = profile(w)
-    primary = layout.widths()[0]
-    assert dim in layout.widths()
-    from . import compose as reduced43
-
-    time.monotonic()
-    root = D / "layout"
-    reduced43.render(w, dim, root, D / "acoustics/local", primary)
+    index = alignment_index.Index(x, observations)
+    moved = relocation.relocate(x, index, diag)
+    graph.prepare(x, dict(direct=True, token="full", mark="full"), scores)
+    x.ls = []
+    x.ac = []
+    x.zones = sorted(
+        {
+            (m["i"], m["j"])
+            for m in x.middle
+            if (m["paired"] or m["separate"])
+            and m["i"] in x.legal
+            and m["j"] in x.legal
+            and m["i"] < m["j"]
+        }
+    )
+    index.finalize(x)
+    speech.run(x, index, moved, diag, D / "acoustics" / key)

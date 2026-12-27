@@ -1,4 +1,4 @@
-"""Synthetic graphs for the Python subtitle timing search."""
+"""Clock proposals for the global layout search, using synthetic acoustic edges."""
 
 import importlib.util
 
@@ -9,67 +9,35 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def graph(reserve=False):
-    from segmentwright.speech_syntax._solver.clocks import Plan, ReservePlan
+def _options(*, prior=0, limit=550, duration=1050, minimum=500, maximum=7000):
+    import numpy as np
 
-    cls = ReservePlan if reserve else Plan
-    screens = [(0, 0, 1, 0, 0, 1000), (0, 1, 2, 0, 1000, 1050), (0, 0, 2, 1, 0, 1050)]
-    empty = [0, 0, 0]
-    return cls(1050, screens, [0, 1000, 1050], empty, empty, empty, [0, 1], [], rate=175, width=8)
+    from segmentwright.speech_syntax._solver.screen_clock import clocks
+
+    edge = np.asarray([0, minimum, 0, 1000, duration, 0, 1, 1], dtype=np.int64)
+    meta = np.asarray([175, 0, -1, -1, -1], dtype=np.int64)
+    voice = np.asarray([[0, 1000]], dtype=np.int64)
+    offsets = np.asarray([0, 1], dtype=np.int64)
+    options = np.empty((12, 3), dtype=np.int64)
+    count = clocks(
+        edge, prior, 0, limit, duration, maximum, options, meta, 0, 1, voice, offsets, 175
+    )
+    return options[:count].tolist()
 
 
 def test_reserving_time_for_the_last_cue_allows_completion():
-    from segmentwright.speech_syntax._solver.windows import request
-
-    assert not graph().solve(2, 1 << 60)[1]
-    fallback = graph(True)
-    fallback.reserve_tail([0, 550, 1050])
-    cost, path = fallback.solve(2, 1 << 60)
-    assert [row[0] for row in path] == [0, 1]
-    assert path[0][2] <= path[1][1] <= 550
-    assert fallback.score([0, 1])[0] == cost
-    assert fallback.solve(0, cost) == (cost, path)
-    task = (0, 0, 0, 2, 1, 0, 2, [0, 1], {})
-    rows, (used, prepared) = request([fallback], [task], 20)
-    assert 0 < used <= prepared
-    assert any(row[11] == [2] for row in rows)
-    fallback.register([2])
-    assert all(not row[11] for row in request([fallback], [task], 20)[0])
+    # With 1050 ms for two cues, the first cannot occupy the entire 1000 ms of voice.
+    assert any(start == 0 and end == 550 for start, end, _ in _options())
+    assert not any(end <= 550 for _, end, _ in _options(limit=1050))
 
 
-def test_invalid_paths_do_not_reach_the_numeric_loops():
-    plan = graph(True)
-    with pytest.raises(ValueError, match="schedule"):
-        plan.reserve_tail([0, 550])
-    with pytest.raises(ValueError, match="Disconnected"):
-        plan.score([1, 0])
-    with pytest.raises(IndexError):
-        plan.score([-1])
-    with pytest.raises(ValueError):
-        plan.score([0, 1, 0, 1])
+def test_impossible_duration_has_no_clock():
+    assert _options(prior=551) == []
+    assert _options(maximum=499) == []
 
 
-def test_three_screens_preserve_ties_and_full_timing_trace():
-    from segmentwright.speech_syntax._solver.clocks import Plan
-
-    edges = [(0, i, i + 1, 0, i * 1500, (i + 1) * 1500 - 240) for i in range(3)]
-    empty = [0] * 4
-    plan = Plan(
-        4500,
-        edges,
-        [0, 1500, 3000, 4500],
-        empty,
-        empty,
-        empty,
-        [0, 1, 2],
-        [[0, 1, 2]],
-        rate=100,
-        width=32,
-    )
-    cost, path = plan.solve(3, 1 << 57)
-    assert plan.solve(0, cost) == (cost, path)
-    assert [entry[0] for entry in path] == [0, 1, 2]
-    score = plan.score([0, 1, 2])
-    assert score[0] == cost == sum(score[1:4])
-    assert score[8:] == [t for row in path for t in row[1:3]]
-    assert plan.score([0])[0] == plan.score([0, 1])[0] == cost
+def test_clock_candidates_are_distinct_and_deterministic():
+    rows = _options(prior=25)
+    assert rows == _options(prior=25)
+    assert len({(a, b) for a, b, _ in rows}) == len(rows) > 1
+    assert all(25 <= start <= end - 500 and end <= 1050 for start, end, _ in rows)

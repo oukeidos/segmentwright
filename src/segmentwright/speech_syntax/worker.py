@@ -88,49 +88,27 @@ def main() -> None:
         return
     if key not in manifest["keys"] or not key.isdecimal():
         raise ValueError("Unknown speech chunk")
-    if stage in ("display", "syntax"):
+    if stage == "acoustics":
+        from ._solver import editor, observe
+
+        observe.derive(key)
+        editor.sound(key)
+    elif stage == "display":
+        from ._solver import compose
+
+        compose.prepare(key)
+    elif stage == "syntax":
+        from ._solver import layout
         from ._solver.capacity import DisplayCapacityError
 
         try:
-            _layout(stage, key)
+            layout.run(key)
         except DisplayCapacityError as exc:
             Path("errors").mkdir(exist_ok=True)
             (Path("errors") / f"{key}.json").write_text(
                 json.dumps({"message": str(exc)}), encoding="utf-8"
             )
             raise
-    elif stage == "acoustics":
-        from ._solver import editor, observe
-
-        observe.derive(key)
-        editor.sound(key)
-    else:
-        raise ValueError("Unknown speech stage")
-
-
-def _layout(stage: str, key: str) -> None:
-    if stage == "display":
-        from ._solver import editor, profile
-
-        if profile.manifest.get("legacy_layout"):
-            editor.render(key, profile.primary)
-        else:
-            from ._solver import compose
-
-            compose.prepare(
-                key, profile.primary, profile.D / "layout", profile.D / "acoustics/local"
-            )
-    elif stage == "syntax":
-        from ._solver import profile
-
-        if profile.manifest.get("legacy_layout"):
-            from ._solver import finalize
-
-            finalize.run(key)
-        else:
-            from ._solver import layout
-
-            layout.run(key)
     else:
         raise ValueError("Unknown speech stage")
 

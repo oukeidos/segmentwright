@@ -57,44 +57,21 @@ def plan(x, m, diag):
     return approved
 
 
-def install(mode, lay, sound, boot, diag):
-    from . import alignment_index as obs22
-
-    g = boot.g
-    previous = g.prepare
-    normal = obs22.Index
-
-    class Deferred(normal):
-        def _index(self, x):
-            pass
-
-    def prepare(x, opts):
-        g.prepare = previous
-        tmp = Deferred(x)
-        moves = plan(x, tmp, diag)
-        count = len(x.turns)
-        for p, q in moves:
-            del x.raw["turns"][str(p)]
-            x.raw["turns"][str(q)] = list(x.bounds(q))
-            x.turns.remove(p)
-            x.turns.add(q)
-            del x.edges[p]
-            x.edges[q] = "turn"
-            diag.append(dict(kind="moved", p=p, q=q))
-        assert set(map(int, x.raw["turns"])) == x.turns == set(x.edges) and len(x.turns) == count
-        tmp.turns = set(x.turns)
-        t = previous(x, opts)
-
-        def ready(y):
-            assert y is x
-            obs22.Index = normal
-            m = normal.__new__(normal)
-            m.__dict__.update(tmp.__dict__)
-            m._index(y)
-            m.stats["events"] = len(m.events)
-            return m
-
-        obs22.Index = ready
-        return t
-
-    g.prepare = prepare
+def relocate(x, index, diag):
+    """Move unambiguous turns before building the acoustic search index."""
+    count = len(x.turns)
+    moved = set()
+    for p, q in plan(x, index, diag):
+        if any(index._site(x, r)["overlap"] for r in (p, q)):
+            diag.append(dict(kind="overlap-hold", p=p, q=q))
+            continue
+        moved.add(p)
+        diag.append(dict(kind="moved", p=p, q=q))
+        del x.raw["turns"][str(p)]
+        x.raw["turns"][str(q)] = list(x.bounds(q))
+        x.turns.remove(p)
+        x.turns.add(q)
+        del x.edges[p]
+        x.edges[q] = "turn"
+    assert set(map(int, x.raw["turns"])) == x.turns == set(x.edges) and len(x.turns) == count
+    return moved

@@ -1,6 +1,5 @@
 """Speech observations, legal positions, and the bounded exploration queue."""
 
-import gzip
 import hashlib
 import json
 import resource
@@ -8,7 +7,6 @@ import time
 import unicodedata
 from collections import Counter, defaultdict
 from itertools import pairwise
-from pathlib import Path
 from typing import NamedTuple
 
 import regex
@@ -22,15 +20,6 @@ def code(x):
 
 def sha(x):
     return hashlib.sha256(x).hexdigest()
-
-
-def read(p):
-    return json.loads(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes())
-
-
-def write(p, x):
-    b = code(x)
-    p.write_bytes(gzip.compress(b, compresslevel=2, mtime=0) if p.suffix == ".gz" else b)
 
 
 def union(parts):
@@ -144,8 +133,8 @@ def lexical(ch):
 
 
 class Source:
-    def __init__(self, w):
-        d = tr = self.raw = read(Path("source") / (w + ".json.gz"))
+    def __init__(self, w, data):
+        d = tr = self.raw = data
         self.w = w
         self.text = t = d["text"]
         self.N = n = len(t)
@@ -486,23 +475,11 @@ class Speech(Queue):
         return picked
 
 
-class Graph:
-    def __init__(self, x):
-        self.x = x
-
-    def get(self, ij, *_):
-        i, j = ij
-        w = self.x.surface[j] - self.x.surface[i]
-        return self.x.term[j] + 350000 + round(2500 * (w - 11) ** 2) + round(110000 * max(0, 4 - w))
-
-
-def prepare(x, settings):
+def prepare(x, settings, scores):
     from .acoustics import explicit, lexical_cost
 
     x.options = settings
     local = {}
-    d = read(Path("text") / (x.w + ".json.gz"))
-    assert d["text"] == x.text
     x.scores = {}
     x.term = {}
     x.conflict = {}
@@ -528,7 +505,7 @@ def prepare(x, settings):
             x.hard.add(p)
         m = settings["mark"]
         o = local.get(p, {})
-        s = d["scores"][str(p)]
+        s = scores[p]
         token = s if settings["token"] == "full" else o
         ins = token.get("inside", 0) if token.get("available") else 0
         use = m == "full" or (m == "fill" and x.edges.get(p) in ("pause", "review"))
@@ -592,4 +569,23 @@ def prepare(x, settings):
             x.clash.add(i)
             continue
         x.defend[i] = (a, b)
-    x.graph = Graph(x)
+
+
+def refresh(x, positions):
+    """Recompute just the boundary scores affected by a timing correction."""
+    from copy import copy
+
+    scores = {
+        p: dict(available=True, usable=v["available"], inside=v["inside"], L=v["L"])
+        for p, v in x.scores.items()
+    }
+    revised = copy(x)
+    prepare(revised, x.options, scores)
+    for p in positions:
+        x.term[p] = revised.term[p]
+        x.hard.discard(p)
+        x.conflict.pop(p, None)
+        if p in revised.hard:
+            x.hard.add(p)
+        if p in revised.conflict:
+            x.conflict[p] = revised.conflict[p]
