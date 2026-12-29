@@ -2,18 +2,25 @@ from __future__ import annotations
 
 import base64
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
 import pytest
 
+from segmentwright.chunking import build_chunks
 from segmentwright.languages import CODES, LANGUAGES
+from segmentwright.scribe.cache import TranscriptCache
 from segmentwright.scribe.openrouter import (
     AsrRequest,
     OpenRouterError,
     OpenRouterTranscriber,
     build_payload,
+    extract_response_text,
 )
+from segmentwright.scribe.pipeline import transcribe_chunks
+
+from .jobs import transcription_job
 
 
 def test_build_payload_embeds_base64_wav(tmp_path: Path) -> None:
@@ -266,6 +273,78 @@ def test_request_profile_changes_with_route_and_prompt(monkeypatch):
     assert first != asr.request_profile("new/model", "en", 10)
     monkeypatch.setitem(PLAIN_PROMPTS, "en", "changed prompt")
     assert first != chat.request_profile("new/model", "en", 10)
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ({"text": ""}, ""),
+        ({"text": "sample"}, "sample"),
+        ({"transcript": "sample"}, "sample"),
+        ({"content": "sample"}, "sample"),
+        ({"choices": [{"text": "sample"}]}, "sample"),
+        ({"choices": [{"message": {"content": "sample"}}]}, "sample"),
+    ],
+)
+def test_generic_audio_requires_explicit_text(raw, expected):
+    assert extract_response_text(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "malformed", [{"text": None}, {"unknown": "sample"}, {"text": 7}, {"choices": [{}]}]
+)
+def test_invalid_audio_response_and_old_silence_cache_are_rejected(tmp_path, malformed):
+    audio = tmp_path / "source.wav"
+    audio.write_bytes(b"audio")
+    job = transcription_job(
+        audio,
+        tmp_path / "out.json",
+        "openrouter",
+        "--openrouter-model",
+        "new/model",
+        "--artifacts",
+        str(tmp_path / "job"),
+    )
+    (chunk,) = build_chunks(
+        duration_sec=2.0, split_times=[], source_id="example", candidates=[], sample_rate=16000
+    )
+    cache = TranscriptCache(job.cache_dir)
+    replies = iter([malformed, {"text": ""}, {"text": "recovered"}])
+
+    def handler(request):
+        if request.method == "GET":
+            return catalog()
+        return httpx.Response(200, json=next(replies))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        transcriber = OpenRouterTranscriber(
+            api_key="test", base_url="https://test/api/v1", max_retries=0, client=client
+        )
+
+        def run():
+            return transcribe_chunks(
+                config=job,
+                source_id=chunk.source_id,
+                chunks=[replace(chunk, audio_path=audio)],
+                cache=cache,
+                transcriber=transcriber,
+            )[0]
+
+        with pytest.raises(OpenRouterError, match="no text field"):
+            run()
+        assert not list(job.cache_dir.rglob("*.json"))
+        assert run()["text"] == ""
+        assert run()["metadata"]["cache_hit"]
+
+        # Reproduce an entry saved by a version that accepted malformed responses.
+        (path,) = job.cache_dir.rglob("*.json")
+        saved = json.loads(path.read_text())
+        saved["metadata"]["raw_response"] = malformed
+        path.write_text(json.dumps(saved))
+        fresh = run()
+        assert not fresh["metadata"]["cache_hit"]
+        assert fresh["text"] == "recovered"
+        assert run()["metadata"]["cache_hit"]
 
 
 @pytest.mark.parametrize("lang", CODES)

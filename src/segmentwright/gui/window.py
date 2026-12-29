@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from ..config import SUPPORTED_INPUT_EXTENSIONS
 from ..languages import LANGUAGES
+from ..logging_utils import format_count
 from .art import DARK, LIGHT, PRIMARY_BUTTON, Orbit, app_icon, icon, pen
 from .job import (
     LOCAL,
@@ -101,7 +102,7 @@ class Window(QWidget):
             self.choices.options["--openrouter-model"] = saved_id
         self.media = self.output = self.output_base = None
         self.mode = "idle"
-        self.last_message = ""
+        self.progress = Progress()
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.MergedChannels)
         self.process.setUnixProcessParameters(QProcess.UnixProcessFlag.CreateNewSession)
@@ -383,8 +384,8 @@ class Window(QWidget):
         self.title.setToolTip("")
         self.title.setEnabled(setup)
         self.hint.setIcon(icon("folder", self.theme.muted) if mode == "ready" else QIcon())
-        self.hint.setEnabled(setup)
-        self.hint.setToolTip("")
+        self.hint.setEnabled(mode != "running")
+        self.hint.setToolTip("Job details" if mode in ("done", "error") else "")
         if mode == "idle":
             title = "Open media"
             self.orbit.setText(title)
@@ -400,12 +401,15 @@ class Window(QWidget):
             self.cancel.setText("Stop")
             self.cancel.setEnabled(True)
         elif mode == "done":
-            title, hint = self.output.name, f"Saved   ·   {self.clock()}"
+            title = self.output.name
+            warnings = self.progress.warning_count
+            summary = format_count(warnings, "warning") if warnings else self.clock()
+            hint = f"{self.progress.result}   ·   {summary}"
             self.title.setToolTip(str(self.output))
             self.action.setText("Show folder")
         else:
             title = "Could not finish"
-            hint = "See details for the error."
+            hint = "View error details"
             self.action.setText("Back to file")
         for widget, text in ((self.title, title), (self.hint, hint)):
             name = widget.fontMetrics().elidedText(text, Qt.ElideMiddle, 310)
@@ -416,6 +420,9 @@ class Window(QWidget):
         self.orbit.setToolTip((tip if mode == "idle" else target) if setup else "")
 
     def hint_clicked(self):
+        if self.mode in ("done", "error"):
+            self.show_details()
+            return
         if self.mode == "ready":
             file, _ = QFileDialog.getSaveFileName(
                 self,
@@ -450,7 +457,7 @@ class Window(QWidget):
             return
         self.clear_file_options()
         self.media = self.output = self.output_base = None
-        self.last_message = ""
+        self.progress = Progress()
         self.show_mode("idle")
 
     def pick_media(self):
@@ -472,7 +479,7 @@ class Window(QWidget):
             self.clear_file_options()
         self.media = self.output_base = path.absolute()
         self.output = destination(self.media, self.choices.suffix)
-        self.last_message = ""
+        self.progress = Progress()
         self.show_mode("ready")
 
     def dragEnterEvent(self, event):
@@ -530,7 +537,6 @@ class Window(QWidget):
             return
         if not self.confirm_job():
             return
-        self.last_message = ""
         self.progress = Progress()
         self.stopping = False
         self.closing = False
@@ -543,8 +549,6 @@ class Window(QWidget):
     def read_log(self):
         while self.process.canReadLine():
             line = bytes(self.process.readLine()).decode("utf-8", "replace").rstrip()
-            if line:
-                self.last_message = line
             self.progress.read(line)
 
     def clock(self):
@@ -589,7 +593,7 @@ class Window(QWidget):
 
     def process_error(self, error):
         if error == QProcess.FailedToStart:
-            self.last_message = self.process.errorString()
+            self.progress.failure = self.process.errorString()
             self.finished(1)
 
     def finished(self, code, status=QProcess.NormalExit):
@@ -597,8 +601,8 @@ class Window(QWidget):
         self.kill_timer.stop()
         self.read_log()
         tail = bytes(self.process.readAllStandardOutput()).decode("utf-8", "replace")
-        if tail:
-            self.last_message = tail.strip()
+        for line in tail.splitlines():
+            self.progress.read(line)
         if self.closing:
             self.close()
         elif code == 0 and status == QProcess.NormalExit and self.output.is_file():
@@ -606,23 +610,55 @@ class Window(QWidget):
         elif self.stopping:
             self.show_mode("ready")
         else:
+            if code == 0 and status == QProcess.NormalExit:
+                self.progress.failure = "The output file is missing. Check the destination."
             self.show_mode("error")
+
+    def failure_details(self):
+        p = self.progress
+        message = p.failure or "The job stopped unexpectedly. Check the model and media file."
+        stage = p.stage
+        if "API key not found" in message or "Gemini env file not found" in message:
+            message = (
+                "API key not found. Open Settings → Transcription → API access, "
+                "choose a key file and select Check key."
+            )
+        elif "CUDA" in message and "--device cpu" in message:
+            message = "CUDA is unavailable. Choose CPU in Settings → Processing → Device."
+        elif message.startswith("TranscriptChunksError: "):
+            stage = stage or "Import transcript"
+            message = message.removeprefix("TranscriptChunksError: ")
+            message += "\nCheck the JSON or choose another file in Settings → Transcription."
+        return "\n\n".join(filter(None, (stage, readable_text(message))))
 
     def show_details(self):
         box = QMessageBox(self)
         box.setWindowTitle("Job details")
         box.setTextFormat(Qt.PlainText)
+        p = self.progress
         if self.mode == "error":
             box.setText("Could not process " + self.media.name)
-            box.setInformativeText(
-                readable_text(self.last_message) or "Check your model and media file."
-            )
+            details = self.failure_details()
         else:
             box.setText(self.output.name if self.mode == "done" else self.media.name)
-            box.setInformativeText(
-                f"{self.choices.model_name}  ·  {self.clock()}\n"
-                + (str(self.output) if self.mode == "done" else self.progress.stage or "Starting…")
-            )
+            details = f"{self.choices.model_name}  ·  {self.clock()}\n"
+            if self.mode == "done":
+                details += f"{p.result}\n{self.output}"
+                if p.cue_count == 0:
+                    details += "\n\nNo subtitles were generated. Check the audio and transcript."
+            else:
+                details += p.stage or "Starting…"
+        if p.warnings:
+            warnings = [readable_text(w) for w in p.warnings]
+            details += "\n\n" + format_count(p.warning_count, "warning")
+            if len(warnings) > 2:
+                omitted = p.warning_count - len(warnings)
+                if omitted:
+                    warnings.insert(-1, f"… {format_count(omitted, 'warning')} omitted …")
+                box.setDetailedText("\n".join(warnings))
+                warnings = [warnings[0], warnings[-1]]
+            details += "\n" + "\n".join(warnings)
+        box.setInformativeText(details)
         box.exec()
 
     def closeEvent(self, event):

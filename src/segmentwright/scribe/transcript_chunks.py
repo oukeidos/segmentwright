@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..file_output import write_text
 from ..transcript_chunks import (
     TranscriptChunksError as TranscriptChunksError,
 )
@@ -21,6 +22,7 @@ def write_transcript_chunks(
     language: str,
     metadata: dict[str, Any],
     chunks: list[dict[str, Any]],
+    overwrite: bool = False,
 ) -> dict[str, Any]:
     payload = {
         "schema": "segmentwright.transcript_chunks.v1",
@@ -34,8 +36,7 @@ def write_transcript_chunks(
         duration_sec=max((float(chunk["end"]) for chunk in chunks), default=0.0),
         supported_languages={language},
     )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_text(path, json.dumps(payload, ensure_ascii=False, indent=2), overwrite=overwrite)
     return payload
 
 

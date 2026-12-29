@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .file_output import write_text
+
 
 @dataclass
 class ModelLifecycleRecorder:
@@ -44,12 +46,10 @@ class ModelLifecycleRecorder:
         )
 
     def write(self) -> None:
-        self.output_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "schema": "segmentwright.model_lifecycle.v1",
             "events": self.events,
         }
-        self.output_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
+        write_text(
+            self.output_path, json.dumps(payload, ensure_ascii=False, indent=2), overwrite=True
         )

@@ -119,6 +119,7 @@ def test_final_assembly_respects_repair_and_uses_neighbors_across_chunks(tmp_pat
     config = SimpleNamespace(
         segmentation="keep-lines",
         repair=enabled,
+        overwrite=False,
         artifacts_dir=tmp_path,
         output_path=tmp_path / "output.srt",
         long_omission_sec=60.0,

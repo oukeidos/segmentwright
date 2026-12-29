@@ -14,6 +14,7 @@ import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ..file_output import publish
 from ..languages import LANGUAGES
 from ..subtitle_spec import resolve_spec
 from .snapshot_codec import pack_snapshot, unpack_snapshot
@@ -77,9 +78,7 @@ def save(
             stream.write(_line(header, _HEADER_LIMIT))
             for chunk in chunks:
                 stream.write(chunk)
-        if not overwrite and (path.exists() or path.is_symlink()):
-            raise FileExistsError(f"Analysis already exists: {path}")
-        new.replace(path)
+        publish(new, path, overwrite=overwrite)
 
 
 def _require(condition):

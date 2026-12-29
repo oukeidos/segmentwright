@@ -5,6 +5,7 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
+from ..file_output import write_text
 from .projection import ResegmentationResult
 
 
@@ -14,10 +15,10 @@ def write_resegmentation_artifacts(
     result: ResegmentationResult,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "input.txt").write_text(result.source_text, encoding="utf-8")
+    write_text(output_dir / "input.txt", result.source_text, overwrite=True)
     prompt = extract_prompt(result.suggestion.raw)
     if prompt is not None:
-        (output_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+        write_text(output_dir / "prompt.txt", prompt, overwrite=True)
     write_json(output_dir / "suggestions.json", result.suggestion.to_dict())
     write_json(output_dir / "text_edit_report.json", result.text_edit_report.to_dict())
     write_json(output_dir / "projection.json", result.projection_report.to_dict())
@@ -33,7 +34,7 @@ def write_resegmentation_artifacts(
 
 def write_json(path: Path, payload: Any) -> None:
     text = json.dumps(serializable(payload), ensure_ascii=False, indent=2)
-    path.write_text(text, encoding="utf-8")
+    write_text(path, text, overwrite=True)
 
 
 def extract_prompt(raw: dict[str, Any] | None) -> str | None:

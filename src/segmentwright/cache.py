@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from .file_output import write_text
 from .transcript import Transcript, parse_plain_text_transcript, parse_transcript
 
 
@@ -107,7 +108,6 @@ class TranscriptCache:
         metadata: dict[str, Any],
     ) -> Path:
         path = self.path_for(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "schema": "segmentwright.gemini_transcript_cache.v1",
             "key": asdict(key),
@@ -116,7 +116,7 @@ class TranscriptCache:
             "lines": transcript.lines,
             "raw_json": transcript.raw_json,
         }
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_text(path, json.dumps(payload, ensure_ascii=False, indent=2), overwrite=True)
         return path
 
 

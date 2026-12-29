@@ -154,6 +154,40 @@ def test_speech_syntax_honors_explicit_gemini_options(tmp_path):
     assert explicit.response_format == "json_lines"
 
 
+@pytest.mark.parametrize(
+    "mode",
+    [
+        ("--segmentation", "speech-syntax"),
+        ("--segmentation", "llm"),
+        ("--segmentation", "keep-lines"),
+        ("--transcribe-only",),
+    ],
+)
+@pytest.mark.parametrize(
+    "preset,parser", [("subtitle-lines", "json_lines"), ("plain-transcript", "plain_text")]
+)
+def test_gemini_builtin_prompt_and_parser_stay_paired(tmp_path, mode, preset, parser):
+    from segmentwright.gemini import parse_raw_transcript
+    from segmentwright.transcript import ENGLISH_NO_SPEECH_SENTINEL
+
+    for flag, value in (("--prompt-preset", preset), ("--response-format", parser)):
+        job = config(tmp_path, "--language", "en", *mode, flag, value)
+        assert (job.prompt_preset, job.response_format) == (preset, parser)
+        if preset == "subtitle-lines":
+            speech, silence = '{"lines":[{"text":"Test"}]}', '{"lines":[]}'
+        else:
+            speech, silence = "Test", ENGLISH_NO_SPEECH_SENTINEL
+        assert parse_raw_transcript(speech, job.response_format).lines == ["Test"]
+        assert parse_raw_transcript(silence, job.response_format).lines == []
+
+    other = "plain_text" if parser == "json_lines" else "json_lines"
+    flags = ("--prompt-preset", preset, "--response-format", other)
+    with pytest.raises(ValueError, match=f"--prompt-preset {preset} requires --response-format"):
+        config(tmp_path, *mode, *flags)
+    custom = config(tmp_path, *mode, *flags, "--prompt-text", "Custom instruction")
+    assert custom.response_format == other
+
+
 def test_imported_english_uses_default(tmp_path, monkeypatch):
     media = tmp_path / "source.wav"
     media.touch()

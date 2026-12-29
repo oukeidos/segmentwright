@@ -234,14 +234,16 @@ def qwen_no_words_response(response: httpx.Response) -> dict[str, Any] | None:
         data = response.json()
     except ValueError:
         return None
+    return data if is_qwen_no_words(data) else None
+
+
+def is_qwen_no_words(data: Any) -> bool:
     error = data.get("error") if isinstance(data, dict) else None
-    if (
+    return (
         isinstance(error, dict)
         and error.get("code") == 400
         and error.get("message") == "HTTP 400: ASR_RESPONSE_HAVE_NO_WORDS"
-    ):
-        return data
-    return None
+    )
 
 
 def build_payload(
@@ -417,4 +419,20 @@ def extract_response_text(data: dict[str, Any]) -> str:
         if chunks:
             return "".join(chunks)
 
-    return ""
+    raise OpenRouterError("OpenRouter transcription response has no text field")
+
+
+def valid_cached_silence(raw: Any, model: str, language: str) -> bool:
+    """Old generic audio calls cached missing text as if it were silence."""
+    if not isinstance(raw, dict):
+        return False
+    if raw.get("error"):
+        return model == PRESETS["qwen-audio-3.1-asr-flash"].model and is_qwen_no_words(raw)
+    try:
+        text = extract_response_text(raw).strip()
+        if not text or text == NO_SPEECH.get(language):
+            return True
+        # Certain chat presets encode silence as an empty lines array.
+        return "choices" in raw and json_string_lines(text) == ""
+    except OpenRouterError:
+        return False

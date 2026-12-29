@@ -7,6 +7,7 @@ from typing import Any
 
 from ..cache import hash_file
 from ..chunking import ChunkPlannerConfig, PlannedChunk, plan_chunks
+from ..file_output import write_text
 from ..media import normalize_to_wav, probe_duration, require_ffmpeg, split_wav
 from ..model_download import ensure_vad_directory
 from ..vad import FireRedVadBackend
@@ -125,6 +126,7 @@ def transcribe(config: AppConfig) -> ScribeResult:
     }
     payload = write_transcript_chunks(
         config.output_path,
+        overwrite=config.overwrite,
         language=config.language,
         metadata=metadata,
         chunks=transcript_chunks,
@@ -345,10 +347,10 @@ def build_run_config(config: AppConfig) -> dict[str, Any]:
 
 
 def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
+    write_text(
+        path,
         json.dumps(serializable(payload), ensure_ascii=False, indent=2),
-        encoding="utf-8",
+        overwrite=True,
     )
 
 

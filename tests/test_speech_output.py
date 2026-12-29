@@ -65,7 +65,7 @@ def test_failed_pair_export_restores_previous_files(tmp_path, monkeypatch, exist
     monkeypatch.setattr(Path, "write_text", stage)
     monkeypatch.setattr(Path, "replace", publish)
     with pytest.raises(OSError):
-        export_subtitles(srt, "new", speaker_report=(meta, {"cues": []}))
+        export_subtitles(srt, "new", overwrite=True, speaker_report=(meta, {"cues": []}))
     if exists:
         assert (srt.read_text(), meta.read_text()) == ("old", "old meta")
     assert set(tmp_path.iterdir()) == ({srt, meta.parent} if exists else {meta.parent})

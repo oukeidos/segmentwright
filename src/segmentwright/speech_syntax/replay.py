@@ -39,6 +39,7 @@ def render_file(analysis: Path, output: Path, *, args: Namespace) -> None:
             input_path=analysis,
             output_path=output,
             language=language,
+            overwrite=args.overwrite,
             env_file=DEFAULT_ENV_FILE,
             artifacts_explicit=args.artifacts is not None,
             artifacts_dir=artifacts,
@@ -60,6 +61,7 @@ def render_file(analysis: Path, output: Path, *, args: Namespace) -> None:
             layout,
             artifacts / "speech-syntax.log",
             lambda done: reporter.stage_progress(name, done, len(rows)),
+            overwrite=args.overwrite,
         )
         cues, chunks = [], []
         for key, row in rows.items():

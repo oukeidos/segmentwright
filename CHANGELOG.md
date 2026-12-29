@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.1] - 2026-12-30
+
+- Jobs now reject conflicts between input files, outputs and generated diagnostics before processing, even with `--overwrite`. Only one job can use an `--artifacts` directory at a time.
+- Without `--overwrite`, subtitle generation and `render` now preserve files saved by another process while the job was running. The same protection applies to transcript JSON, speaker reports and saved analyses.
+- Transcript and SRT exports now finish writing a temporary file before replacing an existing result. A failed write leaves the previous file intact.
+- The desktop app now shows the failed stage, error details and recovery steps. Completed subtitle jobs show the cue count and review warnings, including a notice when no cues were generated.
+- Fixed a crash in `speech-syntax` when a leading or trailing symbol lacked timing data at a potential speaker change.
+- Imported transcript chunks now use numbered audio and diagnostic files to avoid filename collisions and length limits. Metadata retains each original chunk ID.
+- Fixed an audio ordering error in Gemini and OpenRouter jobs with 1,001 or more chunks. The splitter now checks for missing segments and ignores files left by earlier runs.
+- OpenRouter now rejects responses with missing or invalid transcript fields and skips older empty cache entries that lack evidence of silence.
+- Gemini now pairs each built-in `--prompt-preset` with its matching `--response-format`. Setting either option selects the other. Conflicting choices stop the job before upload.
+- If Gemini upload cleanup fails, Segmentwright retries deletion once and warns if it cannot confirm removal. The transcript or original transcription error is preserved.
+
 ## [0.8.0] - 2026-12-28
 
 - `render` now requires speech analysis v2, first saved by Segmentwright 0.7.0. To use an analysis from 0.6.0, render it with 0.7.0 or run `--save-analysis` again with the original recording and transcript. Transcript JSON and matching ASR caches remain usable.

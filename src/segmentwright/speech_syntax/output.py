@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ..file_output import publish
 from ..subtitle_spec import Layout
 from ..vad.base import VadSegment
 from .reading import validate_adjustments
@@ -79,14 +81,18 @@ def display_rows(pred: dict, text: str, layout: Layout) -> list[tuple[str, int, 
 
 
 def export_subtitles(
-    output: Path, text: str, *, speaker_report: tuple[Path, dict] | None = None
+    output: Path,
+    text: str,
+    *,
+    overwrite: bool = False,
+    speaker_report: tuple[Path, dict] | None = None,
 ) -> None:
     """Stage each file on its destination filesystem. Publish the SRT last."""
     with TemporaryDirectory(prefix=".segmentwright-", dir=output.parent) as folder:
         srt = Path(folder) / "srt"
         srt.write_text(text, encoding="utf-8")
         if speaker_report is None:
-            srt.replace(output)
+            publish(srt, output, overwrite=overwrite)
             return
         speaker, payload = speaker_report
         if speaker == output:
@@ -96,15 +102,22 @@ def export_subtitles(
             meta.write_text(
                 json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
             )
-            previous = speaker.exists() or speaker.is_symlink()
+            previous = overwrite and (speaker.exists() or speaker.is_symlink())
             if previous:
                 shutil.copy2(speaker, saved, follow_symlinks=False)
-            meta.replace(speaker)
+            staged_info = meta.stat()
+            publish(meta, speaker, overwrite=overwrite)
             try:
-                srt.replace(output)
+                publish(srt, output, overwrite=overwrite)
             except BaseException:
-                if previous:
-                    saved.replace(speaker)
-                else:
-                    speaker.unlink(missing_ok=True)
+                # Never roll back a report another job published in the meantime.
+                try:
+                    current = speaker.lstat()
+                except FileNotFoundError:
+                    current = None
+                if current is not None and os.path.samestat(staged_info, current):
+                    if previous:
+                        saved.replace(speaker)
+                    else:
+                        speaker.unlink(missing_ok=True)
                 raise

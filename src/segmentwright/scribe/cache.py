@@ -6,6 +6,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from ..file_output import write_text
+from .openrouter import valid_cached_silence
+
 
 @dataclass(frozen=True)
 class TranscriptCacheKey:
@@ -46,6 +49,10 @@ class TranscriptCache:
         if not isinstance(text, str):
             return None
         metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+        if not text.strip() and not valid_cached_silence(
+            metadata.get("raw_response"), key.model, key.language
+        ):
+            return None
         return CachedTranscript(text=text, metadata=metadata, path=path)
 
     def save(
@@ -56,12 +63,11 @@ class TranscriptCache:
         metadata: dict[str, Any],
     ) -> Path:
         path = self.path_for(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "schema": "segmentwright_scribe.openrouter_transcript_cache.v1",
             "key": asdict(key),
             "metadata": metadata,
             "text": text,
         }
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_text(path, json.dumps(payload, ensure_ascii=False, indent=2), overwrite=True)
         return path

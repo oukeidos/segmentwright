@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .. import cli
 from ..config import DEFAULT_GEMINI_MODEL, DEFAULT_SEGMENTATION, validate_config
+from ..logging_utils import format_count
 from ..scribe import defaults
 from ..scribe.presets import PRESETS, asr_languages
 from ..subtitle_spec import SUBTITLE_STYLES
@@ -18,6 +19,7 @@ LOCAL = tuple(sorted(key for key, preset in PRESETS.items() if preset.output_mod
 OPENROUTER = (*(key for key in PRESETS if key not in LOCAL), "openrouter")
 MODELS = (*LOCAL, "gemini", *OPENROUTER)
 OUTPUTS = (*SUBTITLE_STYLES, "json")
+MAX_WARNINGS = 100
 MODEL_NAMES = {
     "cohere": "Cohere Transcribe 2.0",
     "granite": "Granite",
@@ -250,13 +252,44 @@ class Choices:
 
 @dataclass
 class Progress:
-    """A fraction is always local to the named stage. Never estimate total work."""
+    """Keep stage progress and bounded job diagnostics without retaining the CLI log."""
 
     stage: str = ""
     done: int = 0
     total: int = 0
+    failure: str = ""
+    cue_count: int | None = None
+    warnings: list[str] = field(default_factory=list)
+    warning_count: int = 0
+
+    @property
+    def result(self) -> str:
+        if self.cue_count is None:
+            return "Saved"
+        count = format_count(self.cue_count, "cue")
+        return f"Saved · {count}" if self.cue_count else "0 cues · Check input"
 
     def read(self, line: str) -> None:
+        if line.startswith(("Failed: ", "segmentwright: ")):
+            self.failure = line.partition(": ")[2][:512]
+            return
+        if result := re.match(r"^Success: wrote (\d+) cues? to ", line):
+            self.cue_count = int(result[1])
+            return
+        # Transcript validation is emitted by both logging and ConsoleReporter.
+        if line.startswith("WARNING Transcript validation warning"):
+            return
+        if line.startswith(
+            ("Warning: ", "WARNING ", "Cohere warning: ", "Haas warning: ", "Kanaria warning: ")
+        ):
+            self.warning_count += 1
+            warning = line.removeprefix("Warning: ").removeprefix("WARNING ")[:256]
+            if len(self.warnings) < MAX_WARNINGS:
+                self.warnings.append(warning)
+            else:
+                # Retain early upload warnings as well as the final timing check.
+                self.warnings[-1] = warning
+            return
         stage = re.match(r"^\[\d+\] (.+?)\.\.\.", line)
         phase = re.match(r"^  \d+/\d+ (.+?)\.\.\.", line)
         chunks = re.match(

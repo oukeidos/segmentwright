@@ -10,6 +10,7 @@ import pytest
 from segmentwright import cli
 from segmentwright.gui.job import (
     FLAGS,
+    MAX_WARNINGS,
     MODELS,
     OPENROUTER,
     TRANSCRIPT,
@@ -188,6 +189,23 @@ def test_fraction_is_not_carried_between_stages():
     assert p == Progress("Finalize")
 
 
+def test_progress_keeps_job_diagnostics_only():
+    p = Progress()
+    p.read("WARNING Transcript validation warning: Check the imported text")
+    p.read("Warning: transcript: Check the imported text")
+    p.read("Cohere warning: empty chunks ['a']")
+    assert p.warning_count == 2
+    for index in range(MAX_WARNINGS):
+        p.read(f"Warning: Inspect chunk {index}")
+    assert p.warning_count == MAX_WARNINGS + 2
+    assert len(p.warnings) == MAX_WARNINGS
+    assert p.warnings[0] == "transcript: Check the imported text"
+    assert p.warnings[-1] == f"Inspect chunk {MAX_WARNINGS - 1}"
+    p.read("segmentwright: Output already exists")
+    p.read("Unrelated worker chatter")
+    assert p.failure == "Output already exists"
+
+
 @pytest.fixture
 def window(tmp_path, monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -206,6 +224,111 @@ def window(tmp_path, monkeypatch):
         ui.stop()
         ui.process.waitForFinished(5000)
     ui.close()
+
+
+def test_cli_import_error_and_retry(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    # The actual CLI rejects malformed JSON before loading any audio models.
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    media, transcript = tmp_path / "clip.wav", tmp_path / "text.json"
+    media.touch()
+    transcript.write_text('{"version":')
+    window.select(media)
+    window.apply_choices(Choices("", TRANSCRIPT, options={"--transcript": str(transcript)}))
+    messages = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: messages.append(box.informativeText()))
+    window.action.click()
+    assert window.process.waitForFinished(10000)
+    assert window.mode == "error"
+    window.hint.click()
+    assert "Import transcript" in messages[-1]
+    assert "line 1 column 12" in messages[-1]
+    assert "Settings" in messages[-1] and "Verbose" not in messages[-1]
+
+    window.action.click()
+    assert window.mode == "ready"
+    # Simulate an otherwise successful silent job, including a final unterminated log line.
+    worker = """
+import pathlib, sys
+pathlib.Path(sys.argv[1]).write_text("\\n")
+print("Warning: transcript: All transcript chunks are empty", file=sys.stderr)
+print("Success: wrote 0 cues to file.srt in 1.0s", end="", file=sys.stderr)
+"""
+    start = window.process.start
+    monkeypatch.setattr(
+        window.process,
+        "start",
+        lambda exe, args: start(exe, ["-c", worker, str(window.output)]),
+    )
+    window.action.click()
+    assert window.process.waitForFinished(5000)
+    assert window.mode == "done" and "0 cues" in window.hint.text()
+    window.tools["info"].click()
+    assert "No subtitles were generated" in messages[-1]
+    assert "All transcript chunks are empty" in messages[-1]
+    assert "line 1 column 12" not in messages[-1] and not window.progress.failure
+    window.reset.click()
+    assert window.progress == Progress()
+
+
+@pytest.mark.parametrize(
+    ("failure", "help_text"),
+    [
+        ("CUDA is not available. Use --device cpu for speech-syntax.", "Processing → Device"),
+        ("Gemini env file not found: secret-path", "Check key"),
+        ("OpenRouter API key not found; expected secret-path", "Check key"),
+    ],
+)
+def test_job_details_keep_actionable_preflight_error(window, failure, help_text):
+    window.progress.read("[1] Preflight... (en)")
+    window.progress.read("Failed: RuntimeError: " + failure)
+    window.progress.read("Rerun with --artifacts PATH to preserve diagnostic files.")
+    window.progress.read("Run again with --verbose for full logs.")
+    details = window.failure_details()
+    assert "Preflight" in details and help_text in details
+    assert all(word not in details for word in ("Verbose", "Artifacts", "secret-path"))
+
+
+def test_review_warning_on_success(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    media = tmp_path / "clip.wav"
+    media.touch()
+    window.select(media)
+    window.output.touch()
+    window.progress.read("Warning: Check timing on 1 cue(s), starting at cue 1.")
+    window.progress.read("Success: wrote 1 cue to clip.srt in 1.0s")
+    window.show_mode("done")
+    assert "1 cue" in window.hint.text() and "1 warning" in window.hint.text()
+    messages = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: messages.append(box.informativeText()))
+    window.hint.click()
+    assert "Check timing" in messages[-1] and str(window.output) in messages[-1]
+
+
+def test_many_warnings_keep_early_and_final_diagnostics(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    media = tmp_path / "clip.wav"
+    media.touch()
+    window.select(media)
+    window.progress.read("Warning: Could not confirm deletion of Gemini upload.")
+    for index in range(MAX_WARNINGS):
+        window.progress.read(f"Warning: Check reading speed in chunk {index}")
+    window.progress.read("Warning: Check timing on cue 1.")
+    window.show_mode("done")
+    messages = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "exec",
+        lambda box: messages.append((box.informativeText(), box.detailedText())),
+    )
+    window.tools["info"].click()
+    summary, details = messages[0]
+    assert "Gemini upload" in summary and "Check timing" in summary
+    assert "reading speed" not in summary and "reading speed" in details
+    assert "2 warnings omitted" in details
 
 
 def test_app_icons_and_theme_switch(window, monkeypatch):

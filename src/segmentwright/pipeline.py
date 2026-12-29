@@ -20,8 +20,10 @@ from .config import (
     alignment_backend,
     resolve_alignment_model,
     resolve_segmentation,
+    validate_job_paths,
 )
 from .env import load_gemini_api_key
+from .file_output import write_text
 from .gemini import GeminiTranscriber, GeminiTranscriptionError
 from .languages import LANGUAGES, join_text
 from .lifecycle import ModelLifecycleRecorder
@@ -158,6 +160,7 @@ def engine_selection(config: AppConfig) -> str:
 
 
 def run_pipeline(config: AppConfig) -> None:
+    validate_job_paths(config)
     config.artifacts_dir.mkdir(parents=True, exist_ok=True)
     config.output_path.parent.mkdir(parents=True, exist_ok=True)
     reporter = ConsoleReporter(verbose=config.verbose, artifacts_dir=config.artifacts_dir)
@@ -334,6 +337,7 @@ def run_pipeline_with_gemini(config: AppConfig, *, reporter: ConsoleReporter) ->
             )
             write_transcript_chunks(
                 config.output_path,
+                overwrite=config.overwrite,
                 language=config.language,
                 chunks=[
                     TranscriptChunkModel(
@@ -765,7 +769,7 @@ def materialize_imported_chunks(
             cut_source="external_transcript",
             audio_path=None,
         )
-        output_path = config.artifacts_dir / "chunks" / f"audio_{safe_chunk_id(chunk.chunk_id)}.wav"
+        output_path = config.artifacts_dir / "chunks" / f"audio_{chunk_file_key(chunk)}.wav"
         extract_wav_segment(
             normalized_wav,
             start_sec=chunk.start_sec,
@@ -1039,7 +1043,7 @@ def write_alignment_and_srt_artifacts(
             config, stable_cues, predictions, vad_result.speech_segments, duration_sec, reporter
         )
     else:
-        config.output_path.write_text(format_srt(stable_cues), encoding="utf-8")
+        write_text(config.output_path, format_srt(stable_cues), overwrite=config.overwrite)
     return stable_cues
 
 
@@ -1129,6 +1133,7 @@ def export_editor(
         write_json(
             config.artifacts_dir / "speech-syntax.json",
             dict(schema="segmentwright.speech-syntax.v1", engine=info, chunks=chunks),
+            overwrite=config.overwrite,
         )
         report = (
             speaker_path,
@@ -1139,6 +1144,7 @@ def export_editor(
     output.export_subtitles(
         config.output_path,
         format_srt(stable_cues, preserve_spaces=True),
+        overwrite=config.overwrite,
         speaker_report=report,
     )
     return stable_cues
@@ -1337,6 +1343,7 @@ def run_transcription_stage(
         api_key = load_gemini_api_key(config.env_file)
         transcriber = GeminiTranscriber(
             api_key=api_key,
+            warning=reporter.warning,
             model=config.gemini_model,
             prompt=prompt_spec.text,
             response_format=config.response_format,
@@ -2684,7 +2691,7 @@ def materialize_retry_children(
     retry_dir = config.artifacts_dir / "retry_chunks"
     materialized_children: list[PlannedChunk] = []
     for child in children:
-        output_path = retry_dir / f"audio_{safe_chunk_id(child.chunk_id)}.wav"
+        output_path = retry_dir / f"audio_{chunk_file_key(child)}.wav"
         extract_wav_segment(
             normalized_wav,
             start_sec=child.start_sec,
@@ -2696,18 +2703,18 @@ def materialize_retry_children(
 
 
 def gemini_call_metadata_path(artifacts_dir: Path, chunk: PlannedChunk) -> Path:
-    return artifacts_dir / "gemini_calls" / f"chunk_{safe_chunk_id(chunk.chunk_id)}.json"
+    return artifacts_dir / "gemini_calls" / f"chunk_{chunk_file_key(chunk)}.json"
 
 
 def external_transcript_chunk_metadata_path(
     artifacts_dir: Path,
     chunk: PlannedChunk,
 ) -> Path:
-    return artifacts_dir / "external_transcript" / f"chunk_{safe_chunk_id(chunk.chunk_id)}.json"
+    return artifacts_dir / "external_transcript" / f"chunk_{chunk_file_key(chunk)}.json"
 
 
 def resegmentation_artifact_dir(artifacts_dir: Path, chunk: PlannedChunk) -> Path:
-    return artifacts_dir / "resegmentation" / f"chunk_{safe_chunk_id(chunk.chunk_id)}"
+    return artifacts_dir / "resegmentation" / f"chunk_{chunk_file_key(chunk)}"
 
 
 def build_ollama_runtime_config(config: AppConfig) -> OllamaRuntimeConfig:
@@ -2952,8 +2959,12 @@ def merge_int_dict(target: dict[str, int], source: Any) -> None:
             target[str(key)] = target.get(str(key), 0) + value
 
 
-def safe_chunk_id(chunk_id: str) -> str:
-    return "".join(char if char.isalnum() or char in {"-", "_"} else "_" for char in chunk_id)
+def chunk_file_key(chunk: PlannedChunk) -> str:
+    # Imported IDs are arbitrary user text. Only the manifest needs to carry them.
+    if chunk.cut_reason == "external_transcript":
+        return f"{chunk.original_index + 1:04d}"
+    # Gemini's generated IDs also encode the retry tree (e.g. 1.2.1).
+    return "".join(char if char.isalnum() or char in {"-", "_"} else "_" for char in chunk.chunk_id)
 
 
 def attach_audio_paths(chunks: list[PlannedChunk], audio_paths: list[Path]) -> list[PlannedChunk]:
@@ -3104,7 +3115,7 @@ def write_run_summary_artifact(
             "message": str(error),
             "stage": failed_stage or reporter.current_stage,
         }
-    write_json(config.artifacts_dir / "run_summary.json", payload)
+    write_json(config.artifacts_dir / "run_summary.json", payload, overwrite=config.overwrite)
 
 
 def write_error_artifact(
@@ -3128,12 +3139,12 @@ def write_error_artifact(
                 **({"alignment": error.context} if isinstance(error, ChunkAlignmentError) else {}),
             },
         },
+        overwrite=config.overwrite,
     )
 
 
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+def write_json(path: Path, payload: Any, *, overwrite: bool = True) -> None:
+    write_text(path, json.dumps(payload, ensure_ascii=False, indent=2), overwrite=overwrite)
 
 
 def serializable(value: Any) -> Any:

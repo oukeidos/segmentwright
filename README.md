@@ -173,7 +173,9 @@ segmentwright panel.wav panel.srt --asr openrouter --language es
 | OpenRouter | `--asr openrouter` uses `microsoft/mai-transcribe-2.5` by default. Set `--openrouter-model ID` for another model. |
 | OpenRouter presets | Use `--asr` with `mai-transcribe-2.5`, `scribe-v2`, `qwen-audio-3.1-asr-flash`, `astra` or `qwen-3.8-omni-flash`. |
 
-Gemini accepts `--prompt-preset plain-transcript` or `subtitle-lines`, a custom `--prompt-file` or `--prompt-text`, and `--response-format plain_text` or `json_lines`. Its target and maximum chunk lengths default to 180 seconds. Use `--target-chunk-sec` and `--max-chunk-sec` to change them.
+Gemini pairs `--prompt-preset plain-transcript` with `--response-format plain_text` and `subtitle-lines` with `json_lines`. Setting either option selects its match. Conflicting built-in options stop the job before any audio is sent. For a custom `--prompt-file` or `--prompt-text`, choose the response format your instructions request.
+
+The target and maximum Gemini chunk lengths default to 180 seconds. Use `--target-chunk-sec` and `--max-chunk-sec` to change them.
 
 Use the same `--cache-dir DIR` across jobs to reuse Gemini transcripts when switching segmentation engines. Switching engines can change the default prompt and response format. Set both explicitly to keep the request identical for the same audio chunks, language, model and generation settings.
 
@@ -399,7 +401,9 @@ segmentwright meeting.webm resumed.srt \
   --transcript meeting-run/asr/transcript_chunks.json --artifacts resumed-run
 ```
 
-Use a fresh output name and artifacts directory for each run. `--overwrite` permits replacement.
+Use a fresh output name and artifacts directory for each run. Keep source media, input transcripts and custom prompts outside the generated diagnostic files and subdirectories. Only one job can use an artifacts directory at a time.
+
+`--overwrite` permits replacement of previous results and diagnostics. It cannot override a conflict with an input file. Without it, a result saved by another job during processing is preserved.
 
 The desktop app and CLI enable the transcript cache by default. It lets matching audio and recognition settings reuse a transcription. By default the cache lives in the temporary job folder, which is removed when the job finishes. This is separate from installed models. On the command line, `--cache-dir DIR` keeps results for future jobs, `--artifacts DIR` keeps the job folder including its default cache, and `--no-cache` disables transcript caching.
 

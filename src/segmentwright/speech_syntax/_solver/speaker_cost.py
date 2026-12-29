@@ -191,9 +191,13 @@ def speaker_evidence(x, words, activity, alignment, vad):
         stop = any(terminal(x.text, p) for p in range(lo, hi))
         bound = any(member(words, prev, hi))
         joined = bool(x.join.get(k))
+        # A leading or trailing symbol can be a lexical unit without a speech clock.
         local = 0
-        if stop and not (mandatory or joined or bound or k in inside):
-            local = _local_limit(activity, left, right, x.D, k, x.N)
+        pause = 0.0
+        if left is not None and right is not None:
+            pause = min(1.0, max(0, right - left) / 500)
+            if stop and not (mandatory or joined or bound or k in inside):
+                local = _local_limit(activity, left, right, x.D, k, x.N)
         candidates.append((lo, hi, mandatory, local))
 
         # The same soft transition model is used for every source language.
@@ -206,7 +210,6 @@ def speaker_evidence(x, words, activity, alignment, vad):
             - 0.18 * len(sources[hi])
             - 0.18 * (x.scores[k].get("L") or 0)
         )
-        pause = min(1.0, max(0, right - left) / 500)
         majority = (votes[hi] > 0) - (votes[hi] < 0)
         transitions.append(_SWITCH + syntax - 0.30 * pause - 1.5 * mandatory - 1.8 * majority)
 

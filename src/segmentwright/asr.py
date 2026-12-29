@@ -124,7 +124,10 @@ def job_for(config: AppConfig) -> scribe.AppConfig:
     if source is None:
         raise ValueError("Local or OpenRouter ASR source required")
     artifacts = config.artifacts_dir.resolve() / "asr"
-    output = config.output_path.resolve()
+    # Keep the final component intact so a late symlink cannot redirect publication.
+    output = config.output_path.parent.resolve() / config.output_path.name
+    if output.is_symlink():
+        raise ValueError(f"Output must not be a symbolic link: {output}")
     transcript = artifacts / "transcript_chunks.json"
     if artifacts.is_symlink():
         raise ValueError("The ASR artifacts directory must not be a symbolic link")
@@ -140,6 +143,7 @@ def job_for(config: AppConfig) -> scribe.AppConfig:
         source,
         artifacts_dir=artifacts,
         cache_dir=config.resolved_cache_dir.resolve(),
+        overwrite=config.overwrite,
         output_path=output if config.transcribe_only else transcript,
     )
     scribe.validate_path_collisions(replace(job, output_path=output))

@@ -12,9 +12,11 @@ import sys
 import wave
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ..file_output import publish
 from ..subtitle_spec import Layout, resolve_spec
 from ..worker_progress import Receiver, forward
 from . import LAYOUTS as LAYOUTS
@@ -146,9 +148,22 @@ def _result(root, key, request, lang, spec, log):
     return pred
 
 
-def render_saved(root, requests, lang, spec, log_path, progress):
+@contextmanager
+def _render_log(path: Path, *, overwrite: bool):
+    # Keep the live log available on failure without truncating another file via a link.
+    with TemporaryDirectory(prefix=".segmentwright-", dir=path.parent) as tmp:
+        staged = Path(tmp) / "log"
+        with staged.open("xb") as log:
+            publish(staged, path, overwrite=overwrite)
+            yield log
+
+
+def render_saved(root, requests, lang, spec, log_path, progress, *, overwrite=False):
     """Render directly from speech decisions, without starting model workers."""
-    with log_path.open("wb") as log, ThreadPoolExecutor(max_workers=3) as pool:
+    with (
+        _render_log(log_path, overwrite=overwrite) as log,
+        ThreadPoolExecutor(max_workers=3) as pool,
+    ):
         execute = _executor(root, log, log_path, {})
         jobs = {
             pool.submit(execute, "syntax", key): (key, request) for key, request in requests.items()

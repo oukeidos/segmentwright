@@ -106,6 +106,49 @@ def test_evidence_uses_larger_charge_once_and_never_changes_fixed_boundaries():
     assert roles.speaker_evidence(source, [], activity, [], []) == []
 
 
+@pytest.mark.parametrize(
+    "text, cut, left, right",
+    [
+        ("A+", 1, 900, None),
+        ("$5", 1, None, 900),
+        ("Q? 😊", 2, 900, None),
+        ("+? B", 2, None, 900),
+        ("++", 1, None, None),
+    ],
+)
+def test_untimed_symbols_do_not_supply_pause_or_local_channel_evidence(text, cut, left, right):
+    source = SimpleNamespace(
+        text=text,
+        N=len(text),
+        D=1800,
+        legal={cut},
+        turns=set(),
+        split21=set(),
+        obs={},
+        raw={"turns": {}},
+        join={},
+        scores={cut: {}},
+        left={cut: 0},
+        right={cut: len(text) - 1},
+        Z={cut: {"l": left, "r": right}},
+        voice=[[] for _ in text],
+        T=[[0, 900], *[[900, 900] for _ in text[1:-1]], [900, 1800]],
+    )
+    activity = np.zeros((180, 2))
+    activity[:90, 0] = activity[90:, 1] = 1
+    before = deepcopy(source)
+    assert roles.speaker_evidence(source, [], activity, [], []) == []
+    assert source == before
+
+    # A missing boundary clock must not discard independent voiced channel evidence.
+    source.voice[0] = [(0, 900)]
+    source.voice[-1] = [(900, 1800)]
+    ((lo, hi, charge, limit),) = roles.speaker_evidence(source, [], activity, [], [])
+    assert (lo, hi) == (1, len(text) - 1)
+    assert charge >= roles.TURN
+    assert limit == 0
+
+
 def test_punctuation_time_recovery_respects_speech_holes_and_prior_corrections():
     source = SimpleNamespace(
         text="A!",

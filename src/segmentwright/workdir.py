@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -13,6 +14,27 @@ from pathlib import Path
 TEMP_WORKDIR_PREFIX = "segmentwright-"
 TEMP_WORKDIR_MARKER = ".segmentwright-workdir.json"
 DEFAULT_STALE_WORKDIR_AGE_SEC = 24 * 60 * 60
+
+
+@contextmanager
+def exclusive_artifacts(path: Path | None, *, overwrite: bool) -> Iterator[None]:
+    """Two processes must not mix intermediate audio and reports in a shared job."""
+    if path is None:
+        yield
+        return
+    path.mkdir(parents=True, exist_ok=True)
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(f"Another job is using this artifacts directory: {path}") from exc
+        # The other process may have finished between validation and locking.
+        if not overwrite and any(path.iterdir()):
+            raise ValueError(f"Artifacts directory is not empty. Choose a new directory: {path}")
+        yield
+    finally:
+        os.close(directory)
 
 
 @contextmanager

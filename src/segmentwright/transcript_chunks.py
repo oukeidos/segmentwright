@@ -9,6 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .file_output import write_text
+
 
 class TranscriptChunksError(ValueError):
     """Raised when an imported transcript file is invalid."""
@@ -84,10 +86,10 @@ class TranscriptChunksValidation:
 
 
 def write_transcript_chunks(
-    path: Path, *, language: str, chunks: list[TranscriptChunkModel]
+    path: Path, *, language: str, chunks: list[TranscriptChunkModel], overwrite: bool = False
 ) -> None:
     document = TranscriptChunksModel(version=1, language=language, chunks=chunks)
-    path.write_text(document.model_dump_json(indent=2, exclude_none=True), encoding="utf-8")
+    write_text(path, document.model_dump_json(indent=2, exclude_none=True), overwrite=overwrite)
 
 
 def load_transcript_chunks(path: Path) -> TranscriptChunksDocument:

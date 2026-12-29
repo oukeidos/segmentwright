@@ -148,7 +148,11 @@ def run(config) -> ScribeResult:
     )
     validate_coverage(chunks, duration)
     payload = write_transcript_chunks(
-        config.output_path, language=config.language, metadata=metadata, chunks=chunks
+        config.output_path,
+        language=config.language,
+        metadata=metadata,
+        chunks=chunks,
+        overwrite=config.overwrite,
     )
     atomic_json(config.artifacts_dir / "repair-audit.json", audit)
     atomic_json(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import stat
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -160,7 +161,7 @@ def _validate_destination(
             or source.is_relative_to(dest)
             or (exists and source.exists() and dest.samefile(source))
         ):
-            raise ValueError(f"{label} conflicts with a job path: {other}")
+            raise ValueError(f"{label} {path} conflicts with a job path: {other}")
 
 
 _RENDER_ARTIFACTS = ("speech-syntax.json", "speakers.json", "speech-syntax.log")
@@ -186,11 +187,12 @@ def validate_render_paths(
     for name in _RENDER_ARTIFACTS:
         path = artifacts / name
         _validate_destination(path, name, overwrite=overwrite, protected=protected)
+        _check_artifact_links(path)
         protected += (path,)
 
 
 # Leave room for an explicitly saved analysis alongside the run diagnostics.
-_SPEECH_ARTIFACTS = (
+_JOB_ARTIFACTS = (
     *_RENDER_ARTIFACTS,
     "alignment.json",
     "asr",
@@ -204,6 +206,8 @@ _SPEECH_ARTIFACTS = (
     "gemini_calls",
     "media.json",
     "model_lifecycle.json",
+    "ollama",
+    "ollama.json",
     "qa_report.json",
     "resegmentation",
     "retry_chunks",
@@ -215,6 +219,71 @@ _SPEECH_ARTIFACTS = (
     "transcripts.json",
     "vad.json",
 )
+
+
+def _job_inputs(config: AppConfig) -> tuple[Path | None, ...]:
+    return (
+        config.input_path,
+        config.transcript_path,
+        config.prompt_file,
+        config.env_file,
+        config.scribe.fallback_env_file if config.scribe else None,
+    )
+
+
+def _check_artifact_links(path: Path) -> None:
+    """An old diagnostic file can alias an input outside the job directory."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(info.st_mode):
+        raise ValueError(f"Run artifacts must not be symbolic links: {path}")
+    if stat.S_ISDIR(info.st_mode):
+        for child in path.iterdir():
+            _check_artifact_links(child)
+    elif not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+        raise ValueError(f"Expected an independent regular file for run artifact: {path}")
+
+
+def validate_job_paths(config: AppConfig) -> None:
+    """Reserve generated paths before normalization or even failure reporting can write."""
+    inputs = _job_inputs(config)
+    _validate_destination(
+        config.output_path, "Output", overwrite=config.overwrite, protected=inputs
+    )
+    root = config.artifacts_dir.resolve()
+    if root.exists() and not root.is_dir():
+        raise ValueError(f"Expected an artifacts directory: {root}")
+    output = config.output_path.resolve()
+    protected = [p.resolve() for p in inputs if p is not None]
+    if config.cache_enabled and config.transcript_path is None:
+        cache = config.resolved_cache_dir.resolve()
+        if cache.exists() and not cache.is_dir():
+            raise ValueError(f"Expected a cache directory: {cache}")
+        if config.source == "gemini":
+            bucket = (cache / "gemini_transcripts").resolve()
+            for path in (*protected, output):
+                if path.is_relative_to(bucket) or bucket.is_relative_to(path):
+                    raise ValueError(f"Job path {path} conflicts with the Gemini cache: {bucket}")
+        if cache != root and cache.is_relative_to(root):
+            protected.append(cache)
+    for name in _JOB_ARTIFACTS:
+        if name == "asr" and not config.scribe:
+            # An import can resume from the previous job's ASR transcript.
+            continue
+        artifact = root / name
+        for path in (*protected, output):
+            if (
+                name == "asr"
+                and config.transcribe_only
+                and path == output == artifact / "transcript_chunks.json"
+            ):
+                continue
+            if path.is_relative_to(artifact) or artifact.is_relative_to(path):
+                raise ValueError(f"Job path {path} conflicts with run artifact: {artifact}")
+        if config.overwrite:
+            _check_artifact_links(artifact)
 
 
 def _validate_layout(config: AppConfig) -> None:
@@ -243,15 +312,11 @@ def _validate_layout(config: AppConfig) -> None:
             "--save-analysis",
             overwrite=config.overwrite,
             protected=(
-                config.input_path,
+                *_job_inputs(config),
                 config.output_path,
-                config.transcript_path,
-                config.prompt_file,
-                config.env_file,
-                config.scribe.fallback_env_file if config.scribe else None,
                 config.firered_vad_model_dir,
                 config.resolved_cache_dir,
-                *(config.artifacts_dir / name for name in _SPEECH_ARTIFACTS),
+                *(config.artifacts_dir / name for name in _JOB_ARTIFACTS),
             ),
         )
 
@@ -386,19 +451,6 @@ def validate_config(config: AppConfig) -> None:
     output_suffix = ".json" if config.transcribe_only else ".srt"
     if config.output_path.suffix.lower() != output_suffix:
         raise ValueError(f"Output path must end with {output_suffix}: {config.output_path}")
-    if config.transcribe_only and config.output_path.parent == config.artifacts_dir:
-        if config.output_path.name in {
-            "run_config.json",
-            "run_summary.json",
-            "errors.json",
-            "media.json",
-            "vad.json",
-            "model_lifecycle.json",
-            "chunk_manifest.json",
-            "token_usage.json",
-        }:
-            raise ValueError("Transcript output conflicts with a run artifact")
-
     if config.output_path.is_dir():
         raise ValueError(f"Output path is a directory: {config.output_path}")
     if config.output_path.exists() and config.input_path.samefile(config.output_path):
@@ -492,10 +544,7 @@ def validate_config(config: AppConfig) -> None:
         from .asr import job_for
 
         job_for(config)
-    if config.output_path.exists() and not config.overwrite:
-        raise ValueError(
-            f"Output already exists; pass --overwrite to replace it: {config.output_path}"
-        )
+    validate_job_paths(config)
     if (
         config.artifacts_explicit
         and config.artifacts_dir.exists()

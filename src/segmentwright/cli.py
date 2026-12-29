@@ -35,7 +35,7 @@ from .model_source import add_model_source, using_model_source
 from .pipeline import run_pipeline
 from .prompts import PLAIN_TRANSCRIPT_PROMPT_PRESET, PROMPT_PRESETS, SUBTITLE_LINES_PROMPT_PRESET
 from .subtitle_spec import SUBTITLE_STYLES
-from .workdir import cleanup_stale_temp_workdirs, temporary_artifacts_dir
+from .workdir import cleanup_stale_temp_workdirs, exclusive_artifacts, temporary_artifacts_dir
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -71,7 +71,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             from .speech_syntax.replay import render_file
 
-            render_file(args.analysis, args.output, args=args)
+            with exclusive_artifacts(args.artifacts, overwrite=args.overwrite):
+                render_file(args.analysis, args.output, args=args)
             return 0
         config = build_config(args)
         configure_logging(config.verbose)
@@ -106,12 +107,14 @@ def run_with_artifacts_policy(config: AppConfig) -> int:
 
 def run_validated_pipeline(config: AppConfig) -> int:
     validate_config(config)
-    try:
-        run_pipeline(config)
-    except Exception:
-        if (config.artifacts_dir / "errors.json").exists():
-            return 1
-        raise
+    artifacts = config.artifacts_dir if config.artifacts_explicit else None
+    with exclusive_artifacts(artifacts, overwrite=config.overwrite):
+        try:
+            run_pipeline(config)
+        except Exception:
+            if (config.artifacts_dir / "errors.json").exists():
+                return 1
+            raise
     return 0
 
 
@@ -267,14 +270,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--prompt-preset",
         choices=sorted(PROMPT_PRESETS),
-        help="Select a built-in transcription prompt.",
+        help="Select a built-in transcription prompt and its matching response format.",
     )
     parser.add_argument("--prompt-file", type=Path, help="Read a custom prompt from a UTF-8 file.")
     parser.add_argument("--prompt-text", help="Use a custom prompt string.")
     parser.add_argument(
         "--response-format",
         choices=sorted(RESPONSE_FORMATS),
-        help="Gemini uses plain_text with speech-syntax and llm, json_lines otherwise.",
+        help=(
+            "Gemini uses plain_text with plain-transcript and json_lines with subtitle-lines. "
+            "Specifying either option selects the matching default for the other."
+        ),
     )
     parser.add_argument(
         "--segmentation",
@@ -504,6 +510,18 @@ def build_config(args: argparse.Namespace) -> AppConfig:
     )
     config = resolve_segmentation(config)
     plain = config.segmentation in ("speech-syntax", "llm")
+    # Built-in instructions and parsing must agree even when only one option
+    # was supplied. Custom instructions keep the caller's choice of parser.
+    if args.prompt_file is None and args.prompt_text is None:
+        if args.prompt_preset is not None:
+            plain = args.prompt_preset == PLAIN_TRANSCRIPT_PROMPT_PRESET
+            expected = "plain_text" if plain else "json_lines"
+            if args.response_format is not None and args.response_format != expected:
+                raise ValueError(
+                    f"--prompt-preset {args.prompt_preset} requires --response-format {expected}"
+                )
+        elif args.response_format is not None:
+            plain = args.response_format == "plain_text"
     return replace(
         config,
         prompt_preset=args.prompt_preset

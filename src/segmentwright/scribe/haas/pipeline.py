@@ -196,7 +196,11 @@ def run(config) -> ScribeResult:
         "timing": "audio_chunk_boundaries",
     }
     payload = write_transcript_chunks(
-        config.output_path, language="ja", metadata=metadata, chunks=chunks
+        config.output_path,
+        language="ja",
+        metadata=metadata,
+        chunks=chunks,
+        overwrite=config.overwrite,
     )
     atomic_json(
         config.artifacts_dir / "run_summary.json",

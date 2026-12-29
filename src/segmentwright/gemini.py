@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 import mimetypes
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,7 @@ from .transcript import (
 )
 
 GeminiTranscriptionResult = TranscriptionResult
+logger = logging.getLogger(__name__)
 
 
 class GeminiTranscriptionError(RuntimeError):
@@ -36,6 +39,7 @@ class GeminiTranscriber:
         temperature: float | None = None,
         file_processing_timeout_sec: float = 300.0,
         file_poll_interval_sec: float = 5.0,
+        warning: Callable[[str], None] = logger.warning,
     ) -> None:
         from google import genai
 
@@ -47,13 +51,15 @@ class GeminiTranscriber:
         self.temperature = temperature
         self.file_processing_timeout_sec = file_processing_timeout_sec
         self.file_poll_interval_sec = file_poll_interval_sec
+        self.warning = warning
 
     def transcribe(self, audio_path: Path) -> GeminiTranscriptionResult:
         from google.genai import types
 
-        uploaded = self.client.files.upload(file=str(audio_path))
+        upload = self.client.files.upload(file=str(audio_path))
+        metadata = None
         try:
-            uploaded = self._wait_until_active(uploaded)
+            uploaded = self._wait_until_active(upload)
             mime_type = getattr(uploaded, "mime_type", None) or guess_mime_type(audio_path)
             generate_config_kwargs: dict[str, Any] = {
                 "system_instruction": self.prompt,
@@ -61,9 +67,7 @@ class GeminiTranscriber:
                 # models are expected to use provider defaults unless the product
                 # has a model-specific reason to override them.
             }
-            response_mime_type, response_schema = response_contract_for_format(
-                self.response_format
-            )
+            response_mime_type, response_schema = response_contract_for_format(self.response_format)
             if response_mime_type is not None:
                 generate_config_kwargs["response_mime_type"] = response_mime_type
                 generate_config_kwargs["response_schema"] = response_schema
@@ -144,7 +148,9 @@ class GeminiTranscriber:
             metadata = mark_success_metadata(metadata, transcript=transcript)
             return GeminiTranscriptionResult(transcript=transcript, metadata=metadata)
         finally:
-            self._delete_uploaded_file(uploaded)
+            deleted = self._delete_uploaded_file(upload)
+            if metadata is not None:
+                metadata["uploaded_file"]["deletion_confirmed"] = deleted
 
     def _wait_until_active(self, uploaded: Any) -> Any:
         name = getattr(uploaded, "name", None)
@@ -164,10 +170,23 @@ class GeminiTranscriber:
             f"Gemini file processing timeout after {self.file_processing_timeout_sec}s"
         )
 
-    def _delete_uploaded_file(self, uploaded: Any) -> None:
+    def _delete_uploaded_file(self, uploaded: Any) -> bool:
+        """Retry only the deletion. Never discard a paid result or mask its error."""
         name = getattr(uploaded, "name", None)
         if name:
-            self.client.files.delete(name=name)
+            for _ in range(2):
+                try:
+                    self.client.files.delete(name=name)
+                    return True
+                except Exception as exc:
+                    # A timed-out first request may already have deleted it.
+                    if getattr(exc, "code", None) == 404:
+                        return True
+        self.warning(
+            f"Could not confirm deletion of Gemini upload {name or '(unknown file)'}. "
+            "Check your Gemini files and delete the upload if it remains."
+        )
+        return False
 
     def close(self) -> None:
         close = getattr(self.client, "close", None)
@@ -368,9 +387,7 @@ def mark_success_metadata(
         "finish_reason_class": response.get("finish_reason_class"),
         "empty_transcript": empty_transcript,
         "empty_acceptance_reason": (
-            empty_acceptance_reason(sentinel_empty=sentinel_empty)
-            if empty_transcript
-            else None
+            empty_acceptance_reason(sentinel_empty=sentinel_empty) if empty_transcript else None
         ),
         "normalized_from_no_speech_sentinel": sentinel_empty,
         "post_transcription_action": (
@@ -542,9 +559,5 @@ def jsonable(value: Any) -> Any:
     if hasattr(value, "to_json_dict"):
         return jsonable(value.to_json_dict())
     if hasattr(value, "__dict__"):
-        return {
-            key: jsonable(item)
-            for key, item in vars(value).items()
-            if not key.startswith("_")
-        }
+        return {key: jsonable(item) for key, item in vars(value).items() if not key.startswith("_")}
     return str(value)

@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from segmentwright import pipeline
 from segmentwright.cache import TranscriptCache, TranscriptCacheKey
+from segmentwright.chunking import build_chunks
+from segmentwright.cli import build_config, build_parser
 from segmentwright.gemini import (
+    GeminiTranscriber,
+    GeminiTranscriptionError,
     build_call_metadata,
     classify_finish_reasons,
     extract_response_text,
@@ -14,6 +21,7 @@ from segmentwright.gemini import (
     mark_success_metadata,
     parse_raw_transcript,
 )
+from segmentwright.prompts import resolve_prompt
 from segmentwright.transcript import (
     ENGLISH_NO_SPEECH_SENTINEL,
     Transcript,
@@ -178,6 +186,83 @@ def test_plain_text_empty_transcript_cache_round_trips(tmp_path: Path) -> None:
 
     assert loaded is not None
     assert loaded.transcript == transcript
+
+
+@pytest.mark.parametrize("finish", ["STOP", "MAX_TOKENS"])
+@pytest.mark.parametrize("deletion", ["success", "timeout", "second_attempt"])
+def test_gemini_cleanup_preserves_result_and_original_error(
+    tmp_path, monkeypatch, finish, deletion
+):
+    audio = tmp_path / "test.wav"
+    audio.write_bytes(b"audio")
+    job = build_config(
+        build_parser().parse_args(
+            [
+                str(audio),
+                str(tmp_path / "out.srt"),
+                "--asr",
+                "gemini",
+                "--language",
+                "en",
+                "--prompt-preset",
+                "subtitle-lines",
+                "--artifacts",
+                str(tmp_path / "run"),
+            ]
+        )
+    )
+    prompt = resolve_prompt(prompt_preset=job.prompt_preset, language=job.language)
+    (chunk,) = build_chunks(
+        duration_sec=2.0, split_times=[], source_id="example", candidates=[], sample_rate=16000
+    )
+    chunk = replace(chunk, audio_path=audio)
+    client = Mock()
+    monkeypatch.setattr("google.genai.Client", Mock(return_value=client))
+    client.files.upload.return_value = SimpleNamespace(
+        name="files/example", uri="test://example", mime_type="audio/wav", state="ACTIVE"
+    )
+    client.models.generate_content.return_value = fake_response(
+        finish_reason=finish, text='{"lines":[{"text":"A sample"}]}'
+    )
+    if deletion == "timeout":
+        client.files.delete.side_effect = TimeoutError("private error")
+    elif deletion == "second_attempt":
+        client.files.delete.side_effect = [TimeoutError(), None]
+    warnings = []
+    transcriber = GeminiTranscriber(
+        api_key="test",
+        model=job.gemini_model,
+        prompt=prompt.text,
+        response_format=job.response_format,
+        warning=warnings.append,
+    )
+    cache = TranscriptCache(job.resolved_cache_dir)
+
+    def run():
+        return pipeline.transcribe_one_chunk(
+            job, chunk, chunk.source_id, transcriber, cache, prompt_spec=prompt
+        )
+
+    if finish == "STOP":
+        result = run()
+        metadata = result.metadata
+        assert result.transcript.lines == ["A sample"]
+        assert run().metadata["cache_hit"] is True
+    else:
+        with pytest.raises(GeminiTranscriptionError, match="did not finish") as exc:
+            run()
+        metadata = exc.value.metadata
+        assert metadata["finish_reason"] == "MAX_TOKENS"
+        assert not job.resolved_cache_dir.exists()
+
+    assert metadata["uploaded_file"]["deletion_confirmed"] == (deletion != "timeout")
+    assert client.files.delete.call_count == (1 if deletion == "success" else 2)
+    assert client.files.upload.call_count == client.models.generate_content.call_count == 1
+    if deletion == "timeout":
+        assert len(warnings) == 1 and "files/example" in warnings[0]
+        assert "private error" not in warnings[0]
+    else:
+        assert warnings == []
 
 
 def fake_response(*, finish_reason: str, text: str) -> SimpleNamespace:

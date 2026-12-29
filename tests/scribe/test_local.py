@@ -184,6 +184,7 @@ def test_local_cache_hit_skips_all_workers(tmp_path, monkeypatch, language):
         source,
         tmp_path / "out.json",
         "granite",
+        "--overwrite",
         "--artifacts",
         str(tmp_path / "artifacts"),
         "--cache-dir",
