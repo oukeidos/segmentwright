@@ -65,9 +65,6 @@ def test_desktop_options_match_cli(tmp_path, mode):
 
 def test_incompatible_sources_stay_unavailable():
     assert available("kanaria", "ja", "cpu")
-    assert available("haas-ja", "ja", "auto")
-    assert not available("haas-ja", "ja", "cpu")
-    assert not available("granite", "ko", "auto")
     assert not available("kanaria", "en", "cpu")
     assert not available("missing", "en", "auto")
     with pytest.raises(ValueError, match="--device"):
@@ -75,10 +72,20 @@ def test_incompatible_sources_stay_unavailable():
 
 
 def test_desktop_sources_and_temporary_files(tmp_path, capsys):
-    assert set(MODELS) == set(FLAGS["--asr"].choices)
+    assert (
+        set(MODELS)
+        == set(FLAGS["--asr"].choices)
+        == {"cohere", "kanaria", "gemini", "openrouter", "astra", "mai-transcribe-2.5", "scribe-v2"}
+    )
     with pytest.raises(SystemExit):
         cli.main(["--list-asr"])
-    assert "beta" not in capsys.readouterr().out.lower()
+    listing = capsys.readouterr().out
+    assert "beta" not in listing.lower()
+    assert {
+        line.split()[0]
+        for line in listing.splitlines()
+        if line and not line.startswith((" ", "zh "))
+    } == set(MODELS)
     excluded = {
         "--no-cache",
         "--cache-dir",

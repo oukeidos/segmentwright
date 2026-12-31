@@ -21,7 +21,7 @@ GEMINI_JA = ("--asr", "gemini", "--language", "ja")
         (["--language", "en", "--gemini-model", "custom"], "--asr"),
         (["--asr", "gemini"], "--language"),
         (["--asr", "cohere"], "--language"),
-        (["--asr", "haas-ja"], "--language"),
+        (["--asr", "kanaria"], "--language"),
     ],
 )
 @pytest.mark.parametrize("export", [False, True])

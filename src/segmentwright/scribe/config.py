@@ -46,8 +46,6 @@ class AppConfig:
     cache_enabled: bool
     overwrite: bool
     verbose: bool
-    haas_speaker_split: bool = True
-    haas_batch_size: int = 4
     preset: str | None = None
     artifacts_explicit: bool = True
     cohere_batch_size: int = 8
@@ -67,18 +65,12 @@ def parse_config(args: argparse.Namespace, *, artifacts_dir: Path) -> AppConfig:
             vad_dir = defaults.DEFAULT_FIRE_RED_VAD_MODEL_DIR
     if preset and preset not in PRESETS:
         raise ConfigError(f"Unknown preset: {preset}")
-    if args.haas_batch_size is not None and preset != "haas-ja":
-        raise ConfigError("--haas-batch-size requires --asr haas-ja")
-    if args.no_haas_speaker_split and preset != "haas-ja":
-        raise ConfigError("--no-haas-speaker-split requires --asr haas-ja")
     batch = args.cohere_batch_size
     if batch is not None and preset != "cohere":
         raise ConfigError("--cohere-batch-size requires --asr cohere")
     maximum = DEFAULT_MAX_CHUNK_SEC
     target = DEFAULT_TARGET_CHUNK_SEC
     minimum = DEFAULT_MIN_RETRY_SPLIT_SEC
-    if preset == "haas-ja":
-        maximum, target, minimum = 29.5, 25.0, 1.0
     if preset in {"cohere", "kanaria"}:
         maximum = 32.0 if args.max_chunk_sec is None else args.max_chunk_sec
         target, minimum = maximum * 0.85, maximum / 3
@@ -121,8 +113,6 @@ def parse_config(args: argparse.Namespace, *, artifacts_dir: Path) -> AppConfig:
         min_retry_split_sec=(
             args.min_retry_split_sec if args.min_retry_split_sec is not None else minimum
         ),
-        haas_speaker_split=not args.no_haas_speaker_split,
-        haas_batch_size=(4 if args.haas_batch_size is None else args.haas_batch_size),
         timeout_sec=args.timeout_sec,
         max_request_retries=args.max_request_retries
         if args.max_request_retries is not None
@@ -156,8 +146,6 @@ def validate_asr(config: AppConfig) -> None:
                 f"does not support --language {config.language}. Supported: {', '.join(supported)}"
             )
         raise ConfigError(f"--asr {config.preset} {reason}. Try --asr cohere instead.")
-    if config.preset in ("granite", "haas-ja") and config.device == "cpu":
-        raise ConfigError(f"--asr {config.preset} requires CUDA; use --device auto or cuda")
     if config.preset == "kanaria" and config.device == "cuda":
         raise ConfigError("--asr kanaria requires --device auto or cpu")
 
@@ -199,11 +187,6 @@ def validate_config(config: AppConfig) -> None:
             raise ConfigError("--cohere-batch-size must be positive")
         if not 0 < config.min_retry_split_sec <= config.max_chunk_sec:
             raise ConfigError("Invalid Cohere minimum chunk length")
-    if config.preset == "haas-ja":
-        if not 0 < config.target_chunk_sec <= config.max_chunk_sec <= 29.5:
-            raise ConfigError("Haas requires 0 < target-chunk-sec <= max-chunk-sec <= 29.5")
-        if config.haas_batch_size < 1:
-            raise ConfigError("--haas-batch-size must be positive")
     if config.target_chunk_sec <= 0:
         raise ConfigError("--target-chunk-sec must be greater than 0")
     if config.max_chunk_sec <= 0:

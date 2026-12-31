@@ -13,7 +13,7 @@ def document(tmp_path, rows, language="ja"):
     return load_transcript_chunks(path)
 
 
-def test_haas_short_answer_joins_shorter_feasible_neighbor(tmp_path):
+def test_short_answer_joins_shorter_feasible_neighbor(tmp_path):
     rows = [(0, 12.805, "あ" * 35), (12.805, 13.155, "はい"), (13.155, 20.875, "い" * 37)]
     doc = document(tmp_path, rows)
     out, joins = repair_import(doc, 20.875, language="ja")

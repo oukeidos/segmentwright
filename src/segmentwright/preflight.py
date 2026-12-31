@@ -55,10 +55,7 @@ def run_preflight_checks(config: AppConfig) -> PreflightReport:
         )
     local_asr = config.source if config.scribe and config.scribe.local else None
     editor = config.segmentation if not config.transcribe_only else None
-    if local_asr in ("haas-ja", "granite"):
-        if config.device == "cpu" or not cuda_available():
-            raise RuntimeError(f"--asr {local_asr} requires CUDA")
-    elif local_asr == "cohere" and config.device != "cpu":
+    if local_asr == "cohere" and config.device != "cpu":
         if not cuda_available():
             raise RuntimeError("--asr cohere requires CUDA by default. Use --device cpu.")
     elif config.device == "cuda":

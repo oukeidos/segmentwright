@@ -58,9 +58,9 @@ run `export SEGMENTWRIGHT_MODEL_SOURCE=modelscope`. An explicit
 subtitle job selects the source for missing FireRedVAD or standalone alignment
 files. Use `setup` to install the editor and local transcription workers first.
 
-ModelScope covers all ten `speech-syntax` languages, Cohere and Haas-ja
-transcription, and the built-in standalone aligners. Granite and Kanaria
-require Hugging Face for automatic installation. Install Ollama models
+ModelScope covers all ten `speech-syntax` languages, Cohere
+transcription and the built-in standalone aligners. Kanaria requires
+Hugging Face for automatic installation. Install Ollama models
 separately for [local LLM segmentation](SEGMENTATION.md#split-with-a-local-llm).
 
 The model source setting leaves uv, PyPI, PyTorch indexes and the pinned
@@ -141,12 +141,9 @@ To include an editor, add `--segmentation ENGINE`. The checkout installer
 | Command | Device | Source languages |
 | --- | --- | --- |
 | `segmentwright setup --asr cohere` | CUDA, or add `--device cpu` | All ten |
-| `segmentwright setup --asr granite` | CUDA | `ja en de fr es it pt` |
-| `segmentwright setup --asr haas-ja` | CUDA | `ja` |
 | `segmentwright setup --asr kanaria` | CPU | `ja` |
 
-Granite detects the spoken language. Set `--language` to match it for
-subtitle editing. Kanaria transcribes on CPU even when you use a GPU
+Kanaria transcribes on CPU even when you use a GPU
 for alignment. See `segmentwright --list-asr` for all transcript sources.
 
 For example, to use Japanese Kanaria transcription with CPU alignment,
@@ -298,15 +295,13 @@ to prevent this. The separate `--cache-dir` option controls transcript reuse.
 ### Share existing audio weights
 
 New installations reuse matching files in the shared audio cache automatically.
-If you already have Scribe workers, run the matching command for each installed
-preset to share Cohere weights or the Nemotron diarization weights used by Haas-ja.
+To share weights from an existing Cohere installation, run the following command.
 
 ```bash
 segmentwright models asr share cohere
-segmentwright models asr share haas-ja
 ```
 
-For a CPU Cohere installation, add `--device cpu` to the first command.
+For a CPU Cohere installation, add `--device cpu`.
 Use the same shared cache directory for setup and transcription. Segmentwright
 checks the SHA-256 manifest before sharing files. Keep linked files read-only.
 Sharing uses hard links when supported on the same filesystem. Other installations

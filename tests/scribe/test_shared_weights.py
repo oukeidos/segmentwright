@@ -7,7 +7,6 @@ import pytest
 from segmentwright import shared_weights
 from segmentwright.cli import main
 from segmentwright.scribe.cohere import runtime as cohere
-from segmentwright.scribe.haas import runtime as haas
 from segmentwright.scribe.weight_install import install_weights, share_active
 
 
@@ -52,35 +51,20 @@ def test_cross_device_copy_and_missing_source(weights, tmp_path, monkeypatch):
         install_weights(tmp_path / "b", "cohere", hashes, "repo", "rev", local=source / "missing")
 
 
-@pytest.mark.parametrize("preset", ["haas-ja", "cohere"])
-def test_offline_share_existing_installation(weights, tmp_path, monkeypatch, preset):
+def test_offline_share_existing_installation(weights, tmp_path, monkeypatch):
     source, hashes = weights
-    if preset == "haas-ja":
-        monkeypatch.setattr(haas, "DIAR_FILES", hashes)
-        monkeypatch.setattr(haas, "load_installation", lambda: dict(directory=str(tmp_path)))
-        directory, group = tmp_path / "models/diarization", "nemotron"
-    else:
-        monkeypatch.setitem(cohere.MODEL, "sha256", hashes)
-        monkeypatch.setattr(cohere, "load_installation", lambda: tmp_path)
-        directory, group = tmp_path / "model", "cohere"
+    monkeypatch.setitem(cohere.MODEL, "sha256", hashes)
+    monkeypatch.setattr(cohere, "load_installation", lambda: tmp_path)
+    directory, group = tmp_path / "model", "cohere"
     directory.mkdir(parents=True)
     target = directory / "weight"
     target.write_bytes(b"tested")
     cache = shared_weights.publish(group, hashes, source.joinpath)
-    assert main(["models", "asr", "share", preset]) == 0
+    assert main(["models", "asr", "share", "cohere"]) == 0
     assert target.samefile(cache / "weight")
-    assert share_active(preset)["linked"] == 1
+    assert share_active("cohere")["linked"] == 1
     target.unlink()
     target.write_bytes(b"wrong")
     with pytest.raises(RuntimeError, match="integrity"):
-        share_active(preset)
+        share_active("cohere")
     assert target.read_bytes() == b"wrong"
-
-
-def test_haas_legacy_profile_still_checks_worker(monkeypatch):
-    before = haas.profile(legacy_install=True)
-    original = haas.digest
-    monkeypatch.setattr(
-        haas, "digest", lambda p: "changed" if p.name == "worker.py" else original(p)
-    )
-    assert haas.profile(legacy_install=True) != before

@@ -44,41 +44,6 @@ PRESETS = {
         request_options={},
         output_mode="local",
     ),
-    "haas-ja": Preset(
-        model="third-intelligence/Haas-ja-v1.0",
-        languages=("ja",),
-        description="Offline Japanese Haas transcription with Nemotron speaker-turn chunks",
-        output_version="haas-ja-transcript-v1",
-        request_options={},
-        output_mode="local",
-    ),
-    "granite": Preset(
-        model="local/granite",
-        languages=("ja", "en", "de", "fr", "es", "it", "pt"),
-        description="Offline Granite transcription with selective Granite gap repair",
-        output_version="local-transcript-v1",
-        request_options={},
-        output_mode="local",
-    ),
-    "qwen-audio-3.1-asr-flash": Preset(
-        model="qwen/qwen-audio-3.1-asr-flash",
-        description="Plain ASR text with timed empty chunks for no-speech responses",
-        output_mode="text",
-        output_version="qwen-asr-text-v1",
-        request_options={},
-    ),
-    "qwen-3.8-omni-flash": Preset(
-        model="qwen/qwen3.8-omni-flash",
-        description="Subtitle lines as JSON strings; preserve returned text and line breaks",
-        output_mode="json_string_lines",
-        output_version="subtitle-string-lines-v1",
-        request_options={
-            "response_format": {"type": "json_object"},
-            "reasoning": {"enabled": False},
-            "max_tokens": 8192,
-            "provider": {"require_parameters": True},
-        },
-    ),
     "mai-transcribe-2.5": Preset(
         model="microsoft/mai-transcribe-2.5",
         description="Verbatim transcription with profanity preserved and speaker-based line breaks",
@@ -132,8 +97,6 @@ def asr_language_hint(preset: str | None) -> str:
         return "language code or prompt"
     if preset == "gemini" or PRESETS[preset].output_mode == "json_string_lines":
         return "language prompt"
-    if preset == "granite":
-        return "auto-detect"
     if asr_languages(preset) == ("ja",):
         return "Japanese only"
     return "language code"

@@ -5,12 +5,11 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 
 from segmentwright.chunking import PlannedChunk
 from segmentwright.scribe.cache import TranscriptCache
-from segmentwright.scribe.openrouter import AsrResult, OpenRouterTranscriber
+from segmentwright.scribe.openrouter import AsrResult
 from segmentwright.scribe.pipeline import timeout_for_chunk, transcribe_chunks
 
 from .jobs import transcription_job
@@ -200,75 +199,3 @@ def test_work_file_lifecycle(tmp_path, monkeypatch, failure, preserve_artifacts,
     assert source.read_bytes() == b"wav"
     if preserve_artifacts and failure is RuntimeError:
         assert (artifacts / "errors.json").exists()
-
-
-@pytest.mark.parametrize("use_preset", [True, False])
-def test_qwen_no_words_preserves_chunk_and_continues(tmp_path, use_preset):
-    name = "qwen-audio-3.1-asr-flash"
-    model = f"qwen/{name}"
-    config = replace(make_config(tmp_path), model=model, preset=name if use_preset else None)
-    first = PlannedChunk(
-        chunk_id="1",
-        parent_id="1",
-        source_id="source",
-        start_sec=1.25,
-        end_sec=3.5,
-        start_sample=20000,
-        end_sample=56000,
-        depth=0,
-        retry_count=0,
-        original_index=0,
-        cut_reason="silence",
-        cut_quality=None,
-        cut_source="vad",
-        audio_path=config.input_path,
-    )
-    second = replace(
-        first, chunk_id="2", start_sec=3.5, end_sec=5, start_sample=56000, end_sample=80000
-    )
-    raw = {"error": {"code": 400, "message": "HTTP 400: ASR_RESPONSE_HAVE_NO_WORDS"}}
-    responses = iter(
-        [httpx.Response(400, json=raw), httpx.Response(200, json={"text": "次です。"})]
-    )
-
-    def handler(request):
-        if request.method == "GET":
-            return httpx.Response(
-                200,
-                json={
-                    "data": [
-                        {
-                            "id": model,
-                            "architecture": {
-                                "input_modalities": ["audio"],
-                                "output_modalities": ["transcription"],
-                            },
-                        }
-                    ]
-                },
-            )
-        assert request.url.path.endswith("/audio/transcriptions")
-        payload = json.loads(request.content)
-        assert set(payload) == {"model", "input_audio", "language"}
-        assert (payload["model"], payload["language"]) == (model, "ja")
-        return next(responses)
-
-    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        transcriber = OpenRouterTranscriber(
-            api_key="test", base_url=config.openrouter_base_url, max_retries=2, client=client
-        )
-        chunks = transcribe_chunks(
-            config=config,
-            source_id="source",
-            chunks=[first, second],
-            cache=TranscriptCache(config.cache_dir),
-            transcriber=transcriber,
-        )
-
-    assert [(c["start"], c["end"], c["text"]) for c in chunks] == [
-        (1.25, 3.5, ""),
-        (3.5, 5, "次です。"),
-    ]
-    call = json.loads((config.artifacts_dir / "openrouter_calls/chunk_0001.json").read_text())
-    assert call["http"] == {"status_code": 400, "attempts": 1}
-    assert call["response"] == {"text": "", "raw": raw}

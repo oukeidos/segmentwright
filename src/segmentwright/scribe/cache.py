@@ -50,7 +50,7 @@ class TranscriptCache:
             return None
         metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
         if not text.strip() and not valid_cached_silence(
-            metadata.get("raw_response"), key.model, key.language
+            metadata.get("raw_response"), key.language
         ):
             return None
         return CachedTranscript(text=text, metadata=metadata, path=path)

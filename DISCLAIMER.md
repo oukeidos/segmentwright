@@ -80,7 +80,7 @@ include:
 - Ollama for local LLM resegmentation
 - Gemma-family local models selected through Ollama
 - Cohere, NVIDIA NeMo / Parakeet and optional Nemotron alignment components
-- Local Granite, Haas, Cohere and Kanaria transcription workers
+- Local Cohere and Kanaria transcription workers
 - Nemotron diarization, MOSS, Horizon Small and UDMono for the default
   `speech-syntax` editor
 - FireRedVAD for local speech-region detection

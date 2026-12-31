@@ -498,11 +498,11 @@ def test_scribe_preset_http_contract(tmp_path):
 
 @pytest.mark.parametrize("lang", CODES)
 @pytest.mark.parametrize("lines", [[], ["  Hello,  world! ", " はい。\t", "Again…"]])
-def test_qwen_preset_preserves_json_lines_and_options(tmp_path, lang, lines, monkeypatch):
+def test_astra_preset_preserves_json_lines_and_options(tmp_path, lang, lines, monkeypatch):
     from segmentwright.scribe.prompts import SUBTITLE_LINES_PROMPTS
 
-    model = "qwen/qwen3.8-omni-flash"
-    preset = "qwen-3.8-omni-flash"
+    model = "openai/gpt-6.3-astra"
+    preset = "astra"
     audio = tmp_path / "a.wav"
     audio.write_bytes(b"audio")
 
@@ -512,15 +512,9 @@ def test_qwen_preset_preserves_json_lines_and_options(tmp_path, lang, lines, mon
         assert request.url.path.endswith("/chat/completions")
         body = json.loads(request.content)
         assert body["response_format"] == {"type": "json_object"}
-        assert body["reasoning"] == {"enabled": False}
-        assert body["max_tokens"] == 8192
-        assert body["provider"] == {"require_parameters": True}
-        assert body["messages"][0]["content"] == SUBTITLE_LINES_PROMPTS[lang]
-        assert LANGUAGES[lang].name in body["messages"][0]["content"]
-        assert "array of strings" in body["messages"][0]["content"]
-        assert body["messages"][1]["content"][0]["text"] == (
-            "Strictly follow the transcription instruction."
-        )
+        prompt = body["messages"][0]["content"][0]["text"]
+        assert prompt == SUBTITLE_LINES_PROMPTS[lang]
+        assert LANGUAGES[lang].name in prompt and "array of strings" in prompt
         return httpx.Response(
             200,
             json={
@@ -561,19 +555,19 @@ def test_qwen_preset_preserves_json_lines_and_options(tmp_path, lang, lines, mon
         '{"lines":["hi"],"extra":""}',
     ],
 )
-def test_qwen_rejects_invalid_contract_without_rewriting(raw):
+def test_astra_rejects_invalid_contract_without_rewriting(raw):
     from segmentwright.scribe.openrouter import json_string_lines
 
     with pytest.raises(OpenRouterError):
         json_string_lines(raw)
 
 
-def test_qwen_metadata_route_mismatch_never_uploads(tmp_path):
+def test_astra_metadata_route_mismatch_never_uploads(tmp_path):
     calls = []
 
     def handler(request):
         calls.append(request.method)
-        return catalog("qwen/qwen3.8-omni-flash", outputs=["transcription"])
+        return catalog("openai/gpt-6.3-astra", outputs=["transcription"])
 
     t = OpenRouterTranscriber(
         api_key="secret",
@@ -586,26 +580,19 @@ def test_qwen_metadata_route_mismatch_never_uploads(tmp_path):
             AsrRequest(
                 "1",
                 tmp_path / "absent.wav",
-                "qwen/qwen3.8-omni-flash",
+                "openai/gpt-6.3-astra",
                 "en",
                 10,
-                "qwen-3.8-omni-flash",
+                "astra",
             )
         )
     assert calls == ["GET"]
 
 
-@pytest.mark.parametrize(
-    "model,status,code,message",
-    [
-        ("qwen/qwen-audio-3.1-asr-flash", 400, 400, "Invalid audio format"),
-        ("qwen/qwen-audio-3.1-asr-flash", 400, 400, "HTTP 400: ASR_RESPONSE_HAVE_NO_WORDS_EXTRA"),
-        ("qwen/qwen-audio-3.1-asr-flash", 400, 403, "HTTP 400: ASR_RESPONSE_HAVE_NO_WORDS"),
-        ("qwen/qwen-audio-3.1-asr-flash", 503, 400, "HTTP 400: ASR_RESPONSE_HAVE_NO_WORDS"),
-        ("microsoft/mai-transcribe-2.5", 400, 400, "HTTP 400: ASR_RESPONSE_HAVE_NO_WORDS"),
-    ],
-)
-def test_no_words_exception_is_model_and_error_specific(tmp_path, model, status, code, message):
+@pytest.mark.parametrize("status", [400, 503])
+def test_audio_errors_are_not_silence(tmp_path, status):
+    model = "microsoft/mai-transcribe-2.5"
+    message = "Invalid audio format"
     audio = tmp_path / "audio.wav"
     audio.write_bytes(b"audio")
     preset = model.split("/")[1]
@@ -613,7 +600,7 @@ def test_no_words_exception_is_model_and_error_specific(tmp_path, model, status,
     def handler(request):
         if request.method == "GET":
             return catalog(model)
-        return httpx.Response(status, json={"error": {"code": code, "message": message}})
+        return httpx.Response(status, json={"error": {"code": status, "message": message}})
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         transcriber = OpenRouterTranscriber(
@@ -658,7 +645,7 @@ def test_mai_lines_preserve_source_spacing():
 
 
 @pytest.mark.parametrize("lang", CODES)
-@pytest.mark.parametrize("preset", ["scribe-v2", "qwen-audio-3.1-asr-flash"])
+@pytest.mark.parametrize("preset", ["scribe-v2", "mai-transcribe-2.5"])
 def test_language_code_for_audio_endpoints(tmp_path, lang, preset):
     from segmentwright.scribe.presets import PRESETS
 

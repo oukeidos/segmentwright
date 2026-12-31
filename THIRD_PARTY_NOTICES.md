@@ -5,12 +5,10 @@
 | Component | Included in source and wheel | Where to find its terms |
 | --- | --- | --- |
 | Segmentwright and integrated Segmentwright Scribe 0.7.1 | Project code, CLI, manifests and worker setup files | [MIT](LICENSE), copyright 2026 oukeidos |
-| Third Intelligence Haas-ASR | Pinned inference source and supporting files, even when the worker is unused | [Apache-2.0](src/segmentwright/scribe/haas/vendor/LICENSE) and [source inventory](src/segmentwright/scribe/haas/vendor/ORIGIN.json) |
 | Kanaria and MOSS | Worker integrations, manifests and notices | [Apache-2.0](licenses/Apache-2.0.txt), [Kanaria NOTICE](licenses/kanaria/NOTICE), [SB Intuitions MIT notice](licenses/kanaria/LICENSE-MIT-ModernBERT-Ja-70M.txt) |
 
 The wheel stores this document, the project license and the `licenses/` tree
-under `segmentwright-*.dist-info/licenses/`. The Haas copy also stays beside
-the source at `segmentwright/scribe/haas/vendor/LICENSE`. Relative source
+under `segmentwright-*.dist-info/licenses/`. Relative source
 links in this document refer to the root of the source checkout.
 
 Model weights, external model code downloaded at setup, dependency wheels
@@ -329,7 +327,6 @@ neither uploader affiliation nor redistribution rights.
 | Horizon Small | [paincupid/punctuation-restoration-small](https://modelscope.cn/models/paincupid/punctuation-restoration-small) |
 | XLM-R large | [FacebookAI/xlm-roberta-large](https://modelscope.cn/models/FacebookAI/xlm-roberta-large) |
 | UDMono | [TurkuNLP/udmono-models](https://modelscope.cn/models/TurkuNLP/udmono-models) |
-| Haas-ja | [third-intelligence/Haas-ja-v1.0](https://modelscope.cn/models/third-intelligence/Haas-ja-v1.0) |
 | Parakeet English | [nv-community/parakeet-ctc-0.6b](https://modelscope.cn/models/nv-community/parakeet-ctc-0.6b) |
 | Parakeet Japanese | [nv-community/parakeet-tdt_ctc-0.6b-ja](https://modelscope.cn/models/nv-community/parakeet-tdt_ctc-0.6b-ja) |
 | Nemotron Ultra V2 forced aligner and companion wheel | [ayuannn/Nemotron-3.5-ForcedAligner-Ultra-V2](https://modelscope.cn/models/ayuannn/Nemotron-3.5-ForcedAligner-Ultra-V2) |
@@ -441,32 +438,6 @@ Segmentwright Scribe 0.7.1 (MIT, copyright 2026 oukeidos) is included in this di
 HTTPX (BSD-3-Clause) handles OpenRouter requests. [OpenRouter](https://openrouter.ai/terms)
 and the selected upstream provider apply their own service terms. Model weights are installed separately.
 
-## Optional local workers
-
-The optional local installer uses separately resolved dependencies and model
-weights outside the base environment. The [Granite worker](src/segmentwright/scribe/local/runtime.py)
-pins [IBM Granite Speech 5.0 470M TurboCTC](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/tree/1dd23f46f6d4e6eae2531982ba2e33220086dd97)
-and [FireRedVAD](https://huggingface.co/FireRedTeam/FireRedVAD/tree/7990aaccc6b7aec1e527743bd30201f2c4a03b8c).
-Both model cards declare Apache-2.0. Consult the downloaded model documentation,
-the [Granite lockfile](src/segmentwright/scribe/local/granite.lock) and the
-licenses in the installed distributions.
-
-## Optional Haas Japanese runtime
-
-The bundled `src/segmentwright/scribe/haas/vendor/` contains unmodified inference
-source, README, dependency project and lockfile from
-[Third Intelligence Haas-ASR](https://github.com/third-intelligence/Haas-ASR/tree/acc614f68769dcbfae9dba96b48439c4a66295af),
-commit `acc614f68769dcbfae9dba96b48439c4a66295af`. Its Apache-2.0 license is retained
-in `vendor/LICENSE`. File hashes and source identity are in `vendor/ORIGIN.json`.
-The worker installs this bundled source into an isolated environment when
-the Haas preset is set up.
-
-The separately downloaded [Haas-ja-v1.0](https://huggingface.co/third-intelligence/Haas-ja-v1.0/tree/660728d39019e5e065046154beca44ac9a66a540) model is pinned to
-revision `660728d39019e5e065046154beca44ac9a66a540` and declares Apache-2.0.
-NeMo, flash-linear-attention, Triton, PyTorch and their dependencies retain their
-own licenses. Versions and distribution hashes are recorded in the bundled
-upstream `uv.lock`. The Segmentwright wheel excludes weights and dependency binaries.
-
 ## Cohere worker
 
 The default editor uses the local Cohere worker to recheck short audio
@@ -506,7 +477,7 @@ wheel notices, including those for embedded libraries, if shipping this runtime.
 ## Redistribution Guidance
 
 - For the public source or wheel, preserve the project copyright and MIT
-  license, this notice, the `licenses/` tree and the Haas license and provenance.
+  license, this notice and the `licenses/` tree.
 - For Apache-2.0 components, follow [section 4](https://www.apache.org/licenses/LICENSE-2.0).
   Include the license, retain applicable attribution and source notices,
   identify modified files and reproduce applicable upstream NOTICE content.

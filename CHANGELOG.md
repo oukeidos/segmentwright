@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Removed the `granite`, `haas-ja`, `qwen-audio-3.1-asr-flash` and `qwen-3.8-omni-flash` ASR presets. Use `cohere` or Japanese-only `kanaria` for local transcription. For custom OpenRouter models, use `--asr openrouter --openrouter-model ID`.
+
 ## [0.8.1] - 2026-12-30
 
 - Jobs now reject conflicts between input files, outputs and generated diagnostics before processing, even with `--overwrite`. Only one job can use an `--artifacts` directory at a time.

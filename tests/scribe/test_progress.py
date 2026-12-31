@@ -2,7 +2,6 @@
 
 import json
 import os
-import runpy
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 
 from segmentwright import worker_progress
-from segmentwright.scribe.haas import contract
 from segmentwright.scribe.local.runtime import execute
 from segmentwright.scribe.local_dp import transcript_cache
 from segmentwright.scribe.progress import TranscriptionProgress
@@ -74,38 +72,6 @@ def test_single_chunk_and_recovery_do_not_repeat_or_invent_completions(capsys):
     assert "transcribing chunk 1/1..." in err
     assert err.count("transcribed") == 1
     assert "checking speech gap 2/3" in err
-
-
-@pytest.mark.parametrize("fail", [False, True])
-def test_haas_observes_one_native_call_and_restores_generator(monkeypatch, fail):
-    events = []
-    monkeypatch.setattr(sys, "path", sys.path.copy())
-    monkeypatch.setitem(sys.modules, "contract", contract)
-    monkeypatch.setitem(sys.modules, "worker_progress", worker_progress)
-    monkeypatch.setattr(worker_progress, "emit", lambda *event: events.append(event))
-    transcribe = runpy.run_path(str(Path(contract.__file__).with_name("worker.py")))["transcribe"]
-    parts = ["a", "b", "c"]
-
-    def batches(inputs):
-        yield inputs[:2]
-        if fail:
-            raise RuntimeError("decoder stopped")
-        yield inputs[2:]
-
-    model = SimpleNamespace(transcribe_generator=batches)
-
-    def decode(instance, inputs, batch_size):
-        assert instance is model and inputs is parts and batch_size == 2
-        return [answer for group in instance.transcribe_generator(inputs) for answer in group]
-
-    if fail:
-        with pytest.raises(RuntimeError, match="decoder stopped"):
-            transcribe(model, parts, 2, decode)
-    else:
-        assert transcribe(model, parts, 2, decode) == parts
-    assert model.transcribe_generator is batches
-    expected = [("batch", 2, 3), ("decoded", 1, 3), ("decoded", 2, 3), ("start", 3, 3)]
-    assert events == expected + ([] if fail else [("decoded", 3, 3)])
 
 
 @pytest.mark.parametrize("preset", ["cohere", "kanaria"])

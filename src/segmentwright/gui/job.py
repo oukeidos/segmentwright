@@ -22,14 +22,10 @@ OUTPUTS = (*SUBTITLE_STYLES, "json")
 MAX_WARNINGS = 100
 MODEL_NAMES = {
     "cohere": "Cohere Transcribe 2.0",
-    "granite": "Granite",
     "kanaria": "Kanaria Q8",
-    "haas-ja": "Haas JA",
     "gemini": "Gemini",
     "openrouter": "Custom model",
     "astra": "Astra",
-    "qwen-audio-3.1-asr-flash": "Qwen Audio 3.1 ASR Flash",
-    "qwen-3.8-omni-flash": "Qwen 3.8 Omni Flash",
     "mai-transcribe-2.5": "MAI Transcribe 2.5",
     "scribe-v2": "Scribe v2",
     TRANSCRIPT: "Existing transcript",
@@ -51,8 +47,6 @@ def available(model: str, language: str, device: str) -> bool:
     if model == TRANSCRIPT:
         return True
     if model not in MODELS or language not in asr_languages(model):
-        return False
-    if device == "cpu" and model in ("granite", "haas-ja"):
         return False
     return not (model == "kanaria" and device == "cuda")
 
@@ -185,8 +179,6 @@ class Choices:
         hardware = ["--device"]
         if self.model == "cohere":
             hardware.append("--cohere-batch-size")
-        elif self.model == "haas-ja":
-            hardware.extend(["--haas-batch-size", "--no-haas-speaker-split"])
         if self.engine == "speech-syntax":
             hardware.append("--speech-batch-size")
         pages["Processing"] = {"Local processing": hardware}
@@ -201,8 +193,7 @@ class Choices:
             if self.language not in asr_languages(self.model):
                 codes = ", ".join(asr_languages(self.model))
                 raise ValueError(f"Supported languages for {self.model} are {codes}.")
-            device = "cpu" if self.model == "kanaria" else "cuda"
-            raise ValueError(f"For {self.model}, set --device to auto or {device}.")
+            raise ValueError("For kanaria, set --device to auto or cpu.")
         if self.model == TRANSCRIPT and not self.options.get("--transcript"):
             raise ValueError("Choose a transcript JSON file.")
         if self.model == "openrouter" and not re.fullmatch(r"[\w.-]+/[\w.:-]+", self.model_id):
@@ -279,9 +270,7 @@ class Progress:
         # Transcript validation is emitted by both logging and ConsoleReporter.
         if line.startswith("WARNING Transcript validation warning"):
             return
-        if line.startswith(
-            ("Warning: ", "WARNING ", "Cohere warning: ", "Haas warning: ", "Kanaria warning: ")
-        ):
+        if line.startswith(("Warning: ", "WARNING ", "Cohere warning: ", "Kanaria warning: ")):
             self.warning_count += 1
             warning = line.removeprefix("Warning: ").removeprefix("WARNING ")[:256]
             if len(self.warnings) < MAX_WARNINGS:

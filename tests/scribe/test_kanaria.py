@@ -50,7 +50,6 @@ def test_cpu_defaults(tmp_path):
         ("--max-chunk-sec", "61"),
         ("--min-retry-split-sec", "nan"),
         ("--cohere-batch-size", "4"),
-        ("--haas-batch-size", "1"),
     ],
 )
 def test_invalid(tmp_path, args):

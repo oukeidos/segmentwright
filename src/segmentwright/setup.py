@@ -15,7 +15,7 @@ from .engines import DEFAULT_SEGMENTATION, SEGMENTATION_MODES
 from .languages import CODES
 from .media import require_ffmpeg
 from .model_source import add_model_source, using_model_source
-from .scribe.local_management import LOCAL_PRESETS, validate_asr_source
+from .scribe.local_management import LOCAL_PRESETS, local_runtime, validate_asr_source
 from .scribe.presets import asr_languages
 
 
@@ -92,8 +92,6 @@ def parse(action: str, argv: list[str]) -> tuple[Plan, bool]:
     editor = args.segmentation
     if editor is None and (fresh or not args.asr):
         editor = DEFAULT_SEGMENTATION
-    if args.device == "cpu" and args.asr in ("granite", "haas-ja"):
-        parser.error("The selected component requires CUDA.")
     if args.all and editor != "speech-syntax":
         parser.error("--all selects speech-syntax packs only")
     if not editor and args.firered_vad_model_dir:
@@ -272,14 +270,9 @@ def _check_system(plan: Plan) -> None:
 
 
 def _worker(name: str, device: str, install: bool) -> None:
-    from importlib import import_module
-
-    from .scribe import cohere, haas, kanaria, local
-
-    package = {"cohere": cohere, "haas-ja": haas, "kanaria": kanaria, "granite": local}[name]
-    runtime = import_module(".runtime", package.__name__)
+    runtime = local_runtime(name)
     options = {}
-    root = runtime.home() if name == "granite" else runtime.root()
+    root = runtime.root()
     active = root / "active.json"
     if name == "cohere":
         options["device"] = device

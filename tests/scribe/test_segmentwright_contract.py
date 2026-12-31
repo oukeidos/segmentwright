@@ -15,21 +15,17 @@ EXAMPLES = {
     "astra": "はい。\nそうですか。",
     "scribe-v2": "え？\nはい",
     "mai-transcribe-2.5": "おはよう\nうん",
-    "qwen-audio-3.1-asr-flash": "続きです",
-    "qwen-3.8-omni-flash": "なるほど。\nそうか。",
     "kanaria": "そう。\nわかった。",
     "cohere": "はい。\n続きです。",
-    "granite": "こんにちは。",
-    "haas-ja": "はい",
 }
 
 
 @pytest.fixture
 def documents(tmp_path):
     for preset, text in EXAMPLES.items():
-        for language in ["ja"] if preset in {"kanaria", "haas-ja"} else ["ja", "en"]:
+        for language in ["ja"] if preset == "kanaria" else ["ja", "en"]:
             path = tmp_path / f"{preset}-{language}.json"
-            first = 0.35 if preset == "haas-ja" else 2.0
+            first = 0.35 if preset == "kanaria" else 2.0
             chunks = [
                 dict(id="a", start=0, end=first, text=text if language == "ja" else "Yes.\nHello."),
                 dict(id="b", start=first, end=4.0, text="そう" if language == "ja" else "OK"),
@@ -51,7 +47,7 @@ def documents(tmp_path):
 
 def test_all_presets_export_v1(documents):
     assert EXAMPLES.keys() == PRESETS.keys()
-    assert len(list(documents.glob("*.json"))) == 16
+    assert len(list(documents.glob("*.json"))) == 9
 
 
 def test_segmentwright_import(documents):
@@ -66,7 +62,7 @@ for path in Path(sys.argv[1]).glob('*.json'):
     validate_transcript_chunks(doc, duration_sec=5.0, language=doc.language,
         language_explicit=False, supported_languages={'ja','en'}, warn_chunk_sec=180)
     repaired, merges = repair_import(doc, 5.0, language=doc.language)
-    assert bool(merges) == (doc.metadata["preset"] == "haas-ja")
+    assert bool(merges) == (doc.chunks[0].duration_sec == 0.35)
     assert repaired.chunks[-1].text == ""
 """
     subprocess.run(

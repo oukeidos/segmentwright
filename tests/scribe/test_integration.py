@@ -13,8 +13,6 @@ from segmentwright.config import validate_config
 from segmentwright.ollama import OllamaRuntimeStatus
 from segmentwright.scribe import pipeline as scribe
 from segmentwright.scribe.config import resolve_openrouter_api_key
-from segmentwright.scribe.haas import runtime as haas
-from segmentwright.scribe.local import runtime as granite
 from segmentwright.scribe.presets import PRESETS
 from segmentwright.scribe.result import ScribeResult
 from segmentwright.vad import VadResult
@@ -34,15 +32,6 @@ def config(tmp_path, *flags):
     return build_config(build_parser().parse_args([str(media), str(tmp_path / output), *flags]))
 
 
-def test_released_profiles():
-    assert granite.profile(before_languages=True) == "bd939135d5f49b80ecbb"
-    assert granite.profile(before_progress=True) == "e00b357b7a7faa342ff3"
-    assert haas.profile(before_progress=True) == "cdb7e3659c134b212c47"
-    assert granite.profile(scribe_071=True) == "fb4c39baaee7520e9094"
-    assert haas.profile(legacy_install=False, before_progress=True) == "461b922fa95a64fd3b0a"
-    assert haas.profile(legacy_install=True, before_progress=True) == "2da743e54c7d1c1ed042"
-
-
 def test_explicit_gemini(tmp_path):
     cfg = config(tmp_path, "--asr", "gemini", "--gemini-model", "custom")
     assert cfg.source == "gemini" and cfg.scribe is None
@@ -55,8 +44,8 @@ def test_sources_and_defaults(tmp_path):
         cfg = config(tmp_path, "--asr", name)
         assert cfg.scribe.model == preset.model
         assert cfg.source == name and cfg.segmentation == "speech-syntax"
-        assert cfg.max_chunk_sec == {"cohere": 32, "kanaria": 32, "haas-ja": 29.5}.get(name, 180)
-        if name not in {"kanaria", "haas-ja"}:
+        assert cfg.max_chunk_sec == {"cohere": 32, "kanaria": 32}.get(name, 180)
+        if name != "kanaria":
             assert (
                 config(tmp_path, "--asr", name, "--language", "en").segmentation == "speech-syntax"
             )
@@ -74,12 +63,11 @@ def test_sources_and_defaults(tmp_path):
     [
         ["--asr", "gemini", "--transcript", "input.json"],
         ["--asr", "cohere", "--gemini-model", "foo"],
-        ["--asr", "granite", "--force-gemini"],
+        ["--asr", "cohere", "--force-gemini"],
         ["--asr", "cohere", "--openrouter-api-key-env", "KEY"],
         ["--asr", "astra", "--openrouter-model", "custom"],
-        ["--asr", "astra", "--haas-batch-size", "2"],
+        ["--asr", "astra", "--cohere-batch-size", "2"],
         ["--asr", "kanaria", "--language", "en"],
-        ["--asr", "haas-ja", "--device", "cpu"],
         ["--asr", "cohere", "--transcribe-only", "--alignment-model", "cohere"],
         ["--asr", "openrouter", "--transcribe-only", "--segmentation", "llm"],
         ["--openrouter-model", "custom"],
@@ -192,7 +180,7 @@ def predictions(paths, requests, *args):
 CASES = [
     (name, lang, engine)
     for name in EXAMPLES
-    for lang in (["ja"] if name in {"haas-ja", "kanaria"} else ["ja", "en"])
+    for lang in (["ja"] if name == "kanaria" else ["ja", "en"])
     for engine in ["speech-syntax", "keep-lines", "llm"]
 ]
 
@@ -204,9 +192,9 @@ def test_one_step_matches_json_import(documents, monkeypatch, name, lang, engine
     src.touch()
     payload = json.loads((root / f"{name}-{lang}.json").read_text())
     payload["metadata"].update(source_id="sample", backend=name)
-    # Model the local sources whose VAD always runs on CPU, even for GPU editing.
+    # Kanaria VAD always runs on CPU, even for GPU editing.
     gpu = engine == "speech-syntax"
-    reuse = not gpu or name not in {"granite", "kanaria"}
+    reuse = not gpu or name != "kanaria"
     device = "cuda" if gpu and reuse else "cpu"
     vad = VadResult(5.0, [], dict(model_dir=str(root), device=device))
 

@@ -87,7 +87,7 @@ def test_openrouter_model_override(audio, tmp_path):
     [
         ("mai-transcribe-2.5", "microsoft/mai-transcribe-2.5"),
         ("scribe-v2", "elevenlabs/scribe-v2"),
-        ("qwen-3.8-omni-flash", "qwen/qwen3.8-omni-flash"),
+        ("astra", "openai/gpt-6.3-astra"),
     ],
 )
 def test_preset_resolves_model(audio, tmp_path, preset, model):
@@ -99,8 +99,6 @@ def test_preset_resolves_model(audio, tmp_path, preset, model):
     "preset,languages",
     [
         ("kanaria", {"ja"}),
-        ("haas-ja", {"ja"}),
-        ("granite", {"ja", "en", "de", "fr", "es", "it", "pt"}),
         ("cohere", {"ja", "en", "ko", "zh", "de", "fr", "es", "it", "pt", "nl"}),
     ],
 )
@@ -115,8 +113,3 @@ def test_local_language_preflight(audio, tmp_path, preset, languages):
         else:
             with pytest.raises(ValueError, match=rf"{preset} .*--language"):
                 transcription_job(audio, tmp_path / "out.json", preset, language=code)
-
-
-def test_granite_cpu_rejected_at_preflight(audio, tmp_path):
-    with pytest.raises(ConfigError, match="granite requires CUDA"):
-        transcription_job(audio, tmp_path / "out.json", "granite", "--device", "cpu")

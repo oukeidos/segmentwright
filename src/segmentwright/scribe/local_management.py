@@ -10,8 +10,18 @@ from .presets import PRESETS, asr_language_hint, asr_languages
 LOCAL_PRESETS = sorted(k for k, v in PRESETS.items() if v.output_mode == "local")
 
 
+def local_runtime(preset: str):
+    if preset == "cohere":
+        from .cohere import runtime
+    elif preset == "kanaria":
+        from .kanaria import runtime
+    else:
+        raise ValueError(f"Unknown local ASR preset: {preset}")
+    return runtime
+
+
 def validate_asr_source(preset: str) -> None:
-    if model_source() == "modelscope" and preset not in ("cohere", "haas-ja"):
+    if model_source() == "modelscope" and preset != "cohere":
         raise ValueError(
             f"ModelScope has no verified download for {preset}. Use --model-source huggingface."
         )
@@ -49,14 +59,7 @@ def manage(command: str, preset: str, prog: str, *, device: str | None = None) -
 
             result = share_active(preset, **options)
         else:
-            if preset == "granite":
-                from .local import runtime
-            elif preset == "cohere":
-                from .cohere import runtime
-            elif preset == "kanaria":
-                from .kanaria import runtime
-            else:
-                from .haas import runtime
+            runtime = local_runtime(preset)
             action = runtime.install if command == "install" else runtime.doctor
             result = action(**options) or {}
             result.update(languages=asr_languages(preset), language_hint=asr_language_hint(preset))

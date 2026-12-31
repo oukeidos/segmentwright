@@ -42,12 +42,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--timeout-sec", type=float, help="OpenRouter request or local worker timeout in seconds."
     )
     group.add_argument("--max-request-retries", type=int, help="OpenRouter request retries.")
-    group.add_argument("--haas-batch-size", type=int, help="Haas batch size (4).")
-    group.add_argument(
-        "--no-haas-speaker-split",
-        action="store_true",
-        help="Use FireRedVAD alone for Haas chunk planning.",
-    )
     group.add_argument(
         "--cohere-batch-size", type=int, help="Initial Cohere ASR batch size (CUDA 8, CPU 1)."
     )
@@ -91,14 +85,7 @@ def parse_source(args: argparse.Namespace, *, artifacts_dir: Path) -> scribe.App
     ):
         raise ValueError("OpenRouter options require an OpenRouter ASR source")
     if args.transcript or args.asr == "gemini":
-        if args.no_haas_speaker_split or any(
-            x is not None
-            for x in (
-                args.haas_batch_size,
-                args.cohere_batch_size,
-                args.timeout_sec,
-            )
-        ):
+        if args.cohere_batch_size is not None or args.timeout_sec is not None:
             raise ValueError("Worker and timeout options require a local or OpenRouter ASR source")
         return None
     if args.force_gemini or any(

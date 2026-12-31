@@ -54,7 +54,6 @@ def test_defaults(tmp_path):
         ("--max-chunk-sec", "36"),
         ("--cohere-batch-size", "0"),
         ("--target-chunk-sec", "33"),
-        ("--haas-batch-size", "1"),
     ],
 )
 def test_invalid(tmp_path, args):

@@ -12,7 +12,8 @@ from pathlib import Path
 
 from ...media import require_ffmpeg
 from ...model_download import FIRERED_VAD_HASHES, locked_file
-from ..local.runtime import MODELS, atomic_json, digest, execute, home
+from ...models.pins import SOURCES
+from ..local.runtime import atomic_json, digest, execute, home
 from ..progress import TranscriptionProgress
 
 PACKAGE = Path(__file__).parent
@@ -34,7 +35,7 @@ def profile(*, previous=False, before_progress=False):
         # Compatible installations before the optional CPU thread argument.
         pins[1] = "285931207897ae9792cb37c319dedb099ac83a1947db67e83296fedc72a902eb"
     return hashlib.sha256(
-        json.dumps([pins, MODELS["vad"], FIRERED_VAD_HASHES]).encode()
+        json.dumps([pins, SOURCES["vad"], FIRERED_VAD_HASHES]).encode()
     ).hexdigest()
 
 
@@ -137,7 +138,7 @@ def install():
             )
             shutil.copyfile(src, directory / "model" / name)
         (directory / "vad").mkdir()
-        repo, rev = MODELS["vad"]
+        repo, rev = SOURCES["vad"]
         for name in FIRERED_VAD_HASHES:
             src = hf_hub_download(repo, f"VAD/{name}", revision=rev)
             shutil.copyfile(src, directory / "vad" / name)

@@ -29,14 +29,6 @@ def transcribe(config: AppConfig) -> ScribeResult:
         from .cohere.pipeline import run as run_cohere
 
         return run_cohere(config)
-    if config.preset == "haas-ja":
-        from .haas.pipeline import run as run_haas
-
-        return run_haas(config)
-    if config.preset == "granite":
-        from .local.pipeline import run as run_local
-
-        return run_local(config)
     require_ffmpeg()
     api_key = resolve_openrouter_api_key(config)
     model_dir = ensure_vad_directory(

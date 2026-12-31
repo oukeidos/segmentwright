@@ -57,10 +57,6 @@ _MIRRORS = {
         "TurkuNLP/udmono-models",
         "217399ed0d533b89bebb8cd70ba849babfe52307",
     ),
-    ("third-intelligence/Haas-ja-v1.0", "660728d39019e5e065046154beca44ac9a66a540"): (
-        "third-intelligence/Haas-ja-v1.0",
-        "54910b30b9ec170037d4f6b7e43a175074758c45",
-    ),
 }
 
 

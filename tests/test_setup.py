@@ -95,6 +95,7 @@ def test_doctor_verifies_exact_subset(monkeypatch):
 
 
 def test_component_selection():
+    assert setup.LOCAL_PRESETS == ["cohere", "kanaria"]
     for asr in setup.LOCAL_PRESETS:
         plan, _ = setup.parse("setup", ["--asr", asr])
         assert plan.asr == (asr,) and plan.editor is None and not plan.runtimes
@@ -114,7 +115,6 @@ def test_component_selection():
     "args",
     [
         "--language ja --all",
-        "--asr granite --device cpu",
         "--github",
         "--source x",
         "--asr kanaria --language ko",
@@ -193,11 +193,10 @@ def test_source_flag_overrides_environment_for_one_command(tmp_path, monkeypatch
     assert model_source() == other
 
 
-@pytest.mark.parametrize("args", ["--asr kanaria", "--asr granite"])
-def test_unsupported_modelscope_install_fails_before_bootstrap(tmp_path, monkeypatch, capsys, args):
+def test_unsupported_modelscope_install_fails_before_bootstrap(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(setup, "_base", lambda *a: pytest.fail("unexpected environment changes"))
     with pytest.raises(SystemExit) as exc:
-        setup.bootstrap(tmp_path, ["--model-source", "modelscope", *args.split()])
+        setup.bootstrap(tmp_path, ["--model-source", "modelscope", "--asr", "kanaria"])
     assert exc.value.code == 2
     assert "ModelScope has no verified download" in capsys.readouterr().err
 

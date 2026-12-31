@@ -134,17 +134,15 @@ Automatic speech recognition (ASR) supplies the transcript. The default installa
 | Local model | Languages | Device |
 | --- | --- | --- |
 | `cohere` | All ten | CUDA or CPU |
-| `granite` | `ja en de fr es it pt` | CUDA |
-| `haas-ja` | `ja` | CUDA |
 | `kanaria` | `ja` | CPU |
 
 ```bash
 segmentwright --list-asr
-segmentwright setup --asr granite
-segmentwright lecture.mkv lecture.srt --asr granite --language de
+segmentwright setup --asr kanaria
+segmentwright lecture.mkv lecture.srt --asr kanaria --language ja
 ```
 
-Granite detects the language for transcription. Specify the matching `--language` for subtitle processing. Kanaria transcribes on CPU even if the subtitle engine uses CUDA. An unsupported local language stops the job without switching providers.
+Kanaria transcribes on CPU even if the subtitle engine uses CUDA. An unsupported local language stops the job without switching providers.
 
 On CUDA, the default engine runs model workers in sequence. To lower peak VRAM use, reduce the initial Cohere batch and the batches used for MOSS and short audio checks separately.
 
@@ -171,7 +169,7 @@ segmentwright panel.wav panel.srt --asr openrouter --language es
 | --- | --- |
 | Gemini | `--asr gemini` uses `gemini-4-helium` by default. Select a model with `--gemini-model ID`. |
 | OpenRouter | `--asr openrouter` uses `microsoft/mai-transcribe-2.5` by default. Set `--openrouter-model ID` for another model. |
-| OpenRouter presets | Use `--asr` with `mai-transcribe-2.5`, `scribe-v2`, `qwen-audio-3.1-asr-flash`, `astra` or `qwen-3.8-omni-flash`. |
+| OpenRouter presets | Use `--asr` with `mai-transcribe-2.5`, `scribe-v2` or `astra`. |
 
 Gemini pairs `--prompt-preset plain-transcript` with `--response-format plain_text` and `subtitle-lines` with `json_lines`. Setting either option selects its match. Conflicting built-in options stop the job before any audio is sent. For a custom `--prompt-file` or `--prompt-text`, choose the response format your instructions request.
 
@@ -448,8 +446,6 @@ For automation, pass an explicit source and language, check the exit status and 
 ## License and third-party components
 
 Segmentwright and the integrated Scribe code use the [MIT License](LICENSE).
-The bundled [Haas-ASR source](src/segmentwright/scribe/haas/vendor/ORIGIN.json)
-retains its [Apache-2.0 license](src/segmentwright/scribe/haas/vendor/LICENSE).
 Model weights are installed separately. See [third-party notices](THIRD_PARTY_NOTICES.md)
 for licenses, attribution and distribution terms and [usage notes](DISCLAIMER.md) for
 media rights and remote services.
